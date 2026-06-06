@@ -1,0 +1,231 @@
+// Package index walks a directory tree of Guitar Pro files and upserts their
+// lightweight metadata into the store, concurrently and incrementally.
+package index
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"unicode"
+
+	"songbook/internal/gpx"
+	"songbook/internal/store"
+)
+
+// supportedExt are the Guitar Pro container extensions we index.
+var supportedExt = map[string]bool{".gpx": true, ".gp": true, ".gp5": true}
+
+// Stats reports the outcome of a run.
+type Stats struct {
+	Scanned int64 // files visited with a supported extension
+	Indexed int64 // files parsed and upserted
+	Skipped int64 // unchanged since last index
+	Errors  int64 // files that failed to parse
+}
+
+// Options configures a run.
+type Options struct {
+	Root     string
+	Workers  int
+	Full     bool                         // reindex even if mtime/size unchanged
+	Progress func(s Stats, path string)   // optional, called per processed file
+	OnError  func(path string, err error) // optional, called per file that failed
+}
+
+// Run scans opt.Root and indexes every supported file into st.
+func Run(st *store.Store, opt Options) (Stats, error) {
+	if opt.Workers <= 0 {
+		opt.Workers = 8
+	}
+	// A full reindex re-derives metadata; drop stale per-song JSON caches so the
+	// served song JSON reflects the current converter output (e.g. new fields).
+	if opt.Full {
+		_ = st.ClearCaches()
+	}
+	var stats Stats
+
+	paths := make(chan string, 256)
+	var wg sync.WaitGroup
+	for i := 0; i < opt.Workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for p := range paths {
+				processFile(st, opt, p, &stats)
+			}
+		}()
+	}
+
+	walkErr := filepath.WalkDir(opt.Root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil // tolerate unreadable dirs (e.g. NAS hiccups)
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if !supportedExt[strings.ToLower(filepath.Ext(path))] {
+			return nil
+		}
+		paths <- path
+		return nil
+	})
+	close(paths)
+	wg.Wait()
+	return stats, walkErr
+}
+
+func processFile(st *store.Store, opt Options, path string, stats *Stats) {
+	atomic.AddInt64(&stats.Scanned, 1)
+
+	info, err := os.Stat(path)
+	if err != nil {
+		atomic.AddInt64(&stats.Errors, 1)
+		if opt.OnError != nil {
+			opt.OnError(path, err)
+		}
+		return
+	}
+	mtime, size := info.ModTime().Unix(), info.Size()
+	rel, _ := filepath.Rel(opt.Root, path)
+
+	if !opt.Full {
+		if om, os_, found, err := st.IndexState(rel); err == nil && found && om == mtime && os_ == size {
+			atomic.AddInt64(&stats.Skipped, 1)
+			if opt.Progress != nil {
+				opt.Progress(snapshot(stats), path)
+			}
+			return
+		}
+	}
+
+	meta, format, err := gpx.LoadMetadata(path)
+	if err != nil {
+		atomic.AddInt64(&stats.Errors, 1)
+		if opt.OnError != nil {
+			opt.OnError(path, err)
+		}
+		if opt.Progress != nil {
+			opt.Progress(snapshot(stats), path)
+		}
+		return
+	}
+
+	base := strings.TrimSuffix(filepath.Base(path), filepath.Ext(filepath.Base(path)))
+	// The effective title is the score title, or the file name when blank.
+	title := strings.TrimSpace(meta.Title)
+	titleFromFile := title == ""
+	if titleFromFile {
+		title = base
+	}
+	// Many files leave Artist blank and pack the name as "Artist - Title" or, in
+	// this collection, the slug "artist_title-official-<id>". Derive artist (and
+	// title when the score had none) so search-by-artist works.
+	artist := strings.TrimSpace(meta.Artist)
+	if artist == "" {
+		if a, t, ok := splitArtistTitle(title); ok {
+			artist, title = a, t
+		} else if a, t, ok := parseSlug(base); ok {
+			artist = a
+			if titleFromFile {
+				title = t
+			}
+		}
+	}
+	// Last resort: the artist folder name (e.g. ".../david_bowie_9864/...").
+	if artist == "" {
+		if a := artistFromDir(path); a != "" {
+			artist = a
+		}
+	}
+
+	song := store.Song{
+		RelPath:        rel,
+		Filename:       filepath.Base(path),
+		Title:          title,
+		Artist:         artist,
+		Album:          meta.Album,
+		TempoBPM:       meta.TempoBPM,
+		TimeSignatures: strings.Join(meta.TimeSignatures, " "),
+		Key:            meta.Key,
+		Bars:           meta.Bars,
+		Format:         format,
+		Mtime:          mtime,
+		Size:           size,
+	}
+	if err := st.Upsert(song); err != nil {
+		atomic.AddInt64(&stats.Errors, 1)
+		if opt.OnError != nil {
+			opt.OnError(path, err)
+		}
+	} else {
+		atomic.AddInt64(&stats.Indexed, 1)
+	}
+	if opt.Progress != nil {
+		opt.Progress(snapshot(stats), path)
+	}
+}
+
+// slugID matches this collection's filename slug: "artist_title-official-<id>"
+// or "artist_title-<id>" (the "-official" part is optional).
+var slugID = regexp.MustCompile(`^(.+?)_(.+?)(?:-official)?-\d+$`)
+
+// parseSlug extracts artist + title from a filename slug. Tries the id-anchored
+// pattern first, then a plain "artist_title" split on the first underscore.
+func parseSlug(base string) (artist, title string, ok bool) {
+	if m := slugID.FindStringSubmatch(base); m != nil {
+		return deslug(m[1]), deslug(m[2]), true
+	}
+	if i := strings.Index(base, "_"); i > 0 && i < len(base)-1 {
+		return deslug(base[:i]), deslug(base[i+1:]), true
+	}
+	return "", "", false
+}
+
+// artistFromDir derives an artist from the parent folder name, dropping a
+// trailing numeric id ("david_bowie_9864" -> "David Bowie").
+func artistFromDir(path string) string {
+	dir := filepath.Base(filepath.Dir(path))
+	dir = regexp.MustCompile(`_\d+$`).ReplaceAllString(dir, "")
+	return deslug(dir)
+}
+
+// deslug turns "david-bowie" / "david_bowie" into "David Bowie".
+func deslug(s string) string {
+	s = strings.ReplaceAll(s, "-", " ")
+	s = strings.ReplaceAll(s, "_", " ")
+	words := strings.Fields(s)
+	for i, w := range words {
+		r := []rune(w)
+		r[0] = unicode.ToUpper(r[0])
+		words[i] = string(r)
+	}
+	return strings.Join(words, " ")
+}
+
+// splitArtistTitle splits "Artist - Title" on the first " - ", returning ok only
+// when both sides are non-empty.
+func splitArtistTitle(s string) (artist, title string, ok bool) {
+	i := strings.Index(s, " - ")
+	if i < 0 {
+		return "", "", false
+	}
+	artist = strings.TrimSpace(s[:i])
+	title = strings.TrimSpace(s[i+3:])
+	if artist == "" || title == "" {
+		return "", "", false
+	}
+	return artist, title, true
+}
+
+func snapshot(s *Stats) Stats {
+	return Stats{
+		Scanned: atomic.LoadInt64(&s.Scanned),
+		Indexed: atomic.LoadInt64(&s.Indexed),
+		Skipped: atomic.LoadInt64(&s.Skipped),
+		Errors:  atomic.LoadInt64(&s.Errors),
+	}
+}

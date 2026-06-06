@@ -1,0 +1,788 @@
+package gpx
+
+import (
+	"bytes"
+	"math"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/beevik/etree"
+)
+
+func init() { Register(gpifParser{}) }
+
+// gpifParser handles GP6/GP7 score.gpif documents (the format the reference
+// converter targets). Additional formats register their own Parser.
+type gpifParser struct{}
+
+func (gpifParser) Name() string { return "gpif" }
+
+func (gpifParser) CanParse(doc []byte) bool {
+	d := bytes.TrimLeft(doc, "\x00 \t\r\n")
+	// score.gpif documents have a <GPIF> root.
+	return bytes.HasPrefix(d, []byte("<?xml")) && bytes.Contains(d[:min(512, len(d))], []byte("<GPIF")) ||
+		bytes.HasPrefix(d, []byte("<GPIF"))
+}
+
+// noteValueQuarters maps a GPIF NoteValue to its length in quarter notes.
+var noteValueQuarters = map[string]float64{
+	"Whole": 4.0, "Half": 2.0, "Quarter": 1.0, "Eighth": 0.5,
+	"16th": 0.25, "32nd": 0.125, "64th": 0.0625, "128th": 0.03125,
+}
+
+func parseRoot(doc []byte) (*etree.Element, error) {
+	d := bytes.TrimLeft(doc, "\x00 \t\r\n")
+	xdoc := etree.NewDocument()
+	xdoc.ReadSettings.Permissive = true
+	if err := xdoc.ReadFromBytes(d); err != nil {
+		return nil, err
+	}
+	return xdoc.Root(), nil
+}
+
+// --- small ElementTree-style helpers -------------------------------------- //
+
+// text returns the stripped direct text of an element (Python _text / .text).
+func text(el *etree.Element) string {
+	if el == nil {
+		return ""
+	}
+	return strings.TrimSpace(el.Text())
+}
+
+// findtext returns the raw text of a direct child (Python findtext).
+func findtext(el *etree.Element, tag string) string {
+	if el == nil {
+		return ""
+	}
+	c := el.SelectElement(tag)
+	if c == nil {
+		return ""
+	}
+	return c.Text()
+}
+
+func attr(el *etree.Element, key string) string {
+	if el == nil {
+		return ""
+	}
+	return el.SelectAttrValue(key, "")
+}
+
+func atoi(s string) int { n, _ := strconv.Atoi(strings.TrimSpace(s)); return n }
+
+// indexByID maps the id attribute of each child of root/tag to that child.
+func indexByID(root *etree.Element, tag string) map[string]*etree.Element {
+	out := map[string]*etree.Element{}
+	el := root.SelectElement(tag)
+	if el != nil {
+		for _, e := range el.ChildElements() {
+			out[attr(e, "id")] = e
+		}
+	}
+	return out
+}
+
+func fields(s string) []string { return strings.Fields(s) }
+
+// --- the parser ----------------------------------------------------------- //
+
+func (gpifParser) ParseMetadata(doc []byte) (Metadata, error) {
+	root, err := parseRoot(doc)
+	if err != nil {
+		return Metadata{}, err
+	}
+	masterBars := childList(root, "MasterBars")
+	sigSet := map[string]struct{}{}
+	for _, mb := range masterBars {
+		sig := findtext(mb, "Time")
+		if sig == "" {
+			sig = "4/4"
+		}
+		sigSet[sig] = struct{}{}
+	}
+	return Metadata{
+		Title:          strings.Trim(text(root.FindElement("./Score/Title")), `"`),
+		Artist:         text(root.FindElement("./Score/Artist")),
+		Album:          text(root.FindElement("./Score/Album")),
+		TempoBPM:       firstTempo(root),
+		TimeSignatures: sortedKeys(sigSet),
+		Key:            detectKey(root),
+		Bars:           len(masterBars),
+	}, nil
+}
+
+func (gpifParser) ParseSong(doc []byte) (Song, error) {
+	root, err := parseRoot(doc)
+	if err != nil {
+		return Song{}, err
+	}
+
+	beats := indexByID(root, "Beats")
+	voices := indexByID(root, "Voices")
+	bars := indexByID(root, "Bars")
+	notes := indexByID(root, "Notes")
+	rhythms := indexByID(root, "Rhythms")
+
+	duration := func(ref string) float64 {
+		r := rhythms[ref]
+		if r == nil {
+			return 1.0
+		}
+		d := 1.0
+		if v, ok := noteValueQuarters[text(r.SelectElement("NoteValue"))]; ok {
+			d = v
+		}
+		if dot := r.SelectElement("AugmentationDot"); dot != nil {
+			n := 1
+			if c := attr(dot, "count"); c != "" {
+				n = atoi(c)
+			}
+			d *= 2 - math.Pow(0.5, float64(n))
+		}
+		if tup := r.SelectElement("PrimaryTuplet"); tup != nil {
+			num, den := atoi(attr(tup, "num")), atoi(attr(tup, "den"))
+			if num != 0 {
+				d *= float64(den) / float64(num)
+			}
+		}
+		return d
+	}
+
+	masterBars := childList(root, "MasterBars")
+	tracks := childList(root, "Tracks")
+	trackNames := make([]string, len(tracks))
+	for i, t := range tracks {
+		trackNames[i] = text(t.SelectElement("Name"))
+	}
+
+	barFor := func(mb *etree.Element, pos int) *etree.Element {
+		ids := fields(findtext(mb, "Bars"))
+		if pos < len(ids) {
+			return bars[ids[pos]]
+		}
+		return nil
+	}
+	voiceBeats := func(bar *etree.Element) []*etree.Element {
+		if bar == nil {
+			return nil
+		}
+		for _, vid := range fields(findtext(bar, "Voices")) {
+			if vid == "-1" {
+				continue
+			}
+			v := voices[vid]
+			if v == nil {
+				continue
+			}
+			bl := fields(findtext(v, "Beats"))
+			if len(bl) > 0 {
+				out := make([]*etree.Element, 0, len(bl))
+				for _, b := range bl {
+					out = append(out, beats[b])
+				}
+				return out
+			}
+		}
+		return nil
+	}
+	barQuarters := func(mb *etree.Element) float64 {
+		sig := findtext(mb, "Time")
+		if sig == "" {
+			sig = "4/4"
+		}
+		p := strings.SplitN(sig, "/", 2)
+		if len(p) == 2 {
+			num, err1 := strconv.Atoi(strings.TrimSpace(p[0]))
+			den, err2 := strconv.Atoi(strings.TrimSpace(p[1]))
+			if err1 == nil && err2 == nil && den != 0 {
+				return float64(num) * (4.0 / float64(den))
+			}
+		}
+		return 4.0
+	}
+
+	// ---- pick the lyric track (its Lyrics carries real text) ----
+	vocalPos := -1
+	var lyricLines []string
+	for ti, tr := range tracks {
+		ly := tr.FindElement(".//Lyrics")
+		if ly == nil {
+			continue
+		}
+		lines := ly.SelectElements("Line")
+		parts := make([]string, 0, len(lines))
+		for _, l := range lines {
+			parts = append(parts, text(l.SelectElement("Text")))
+		}
+		if strings.TrimSpace(strings.Join(parts, " ")) != "" {
+			vocalPos = ti
+			lyricLines = make([]string, 0, len(lines))
+			for _, l := range lines {
+				lyricLines = append(lyricLines, findtext(l, "Text"))
+			}
+			break
+		}
+	}
+
+	// ---- pick the chord-bearing track (most <Chord> beat refs) ----
+	countChords := func(pos int) int {
+		n := 0
+		for _, mb := range masterBars {
+			for _, b := range voiceBeats(barFor(mb, pos)) {
+				if b != nil && b.SelectElement("Chord") != nil {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	chordPos := -1
+	bestCount := 0
+	for ti := range tracks {
+		c := countChords(ti)
+		if c > bestCount || (c == bestCount && ti > chordPos) {
+			bestCount, chordPos = c, ti
+		}
+	}
+	if bestCount == 0 {
+		chordPos = -1
+	}
+
+	// ---- chord dictionary (from the chord track's DiagramCollection) ----
+	chords, chordByID := collectChords(trackOrNil(tracks, chordPos))
+	if len(chords) == 0 {
+		chords, chordByID = collectChords(root)
+	}
+
+	// ---- absolute-time walks ----
+	barStart := make([]float64, len(masterBars))
+	t := 0.0
+	for i, mb := range masterBars {
+		barStart[i] = t
+		t += barQuarters(mb)
+	}
+
+	// vocal syllable beats: (onset, tieDest, barIndex)
+	type sylBeat struct {
+		onset   float64
+		tieDest bool
+		bar     int
+	}
+	var sylBeats []sylBeat
+	if vocalPos >= 0 {
+		for bi, mb := range masterBars {
+			tt := barStart[bi]
+			for _, b := range voiceBeats(barFor(mb, vocalPos)) {
+				if b == nil {
+					continue
+				}
+				if findtext(b, "Notes") != "" {
+					tieDest := false
+					for _, nid := range fields(findtext(b, "Notes")) {
+						if nn := notes[nid]; nn != nil {
+							if tie := nn.SelectElement("Tie"); tie != nil && attr(tie, "destination") == "true" {
+								tieDest = true
+								break
+							}
+						}
+					}
+					sylBeats = append(sylBeats, sylBeat{tt, tieDest, bi})
+				}
+				tt += duration(attr(b.SelectElement("Rhythm"), "ref"))
+			}
+		}
+	}
+
+	// chord change events + per-bar chords
+	type chordEvent struct {
+		onset float64
+		name  string
+	}
+	var chordEvents []chordEvent
+	barChords := map[int][]string{}
+	last := ""
+	if chordPos >= 0 {
+		for bi, mb := range masterBars {
+			tt := barStart[bi]
+			var seq []string
+			for _, b := range voiceBeats(barFor(mb, chordPos)) {
+				if b == nil {
+					continue
+				}
+				if c := b.SelectElement("Chord"); c != nil {
+					nm := chordByID[text(c)]
+					if nm != "" {
+						if len(seq) == 0 || seq[len(seq)-1] != nm {
+							seq = append(seq, nm)
+						}
+						if nm != last {
+							chordEvents = append(chordEvents, chordEvent{tt, nm})
+							last = nm
+						}
+					}
+				}
+				tt += duration(attr(b.SelectElement("Rhythm"), "ref"))
+			}
+			barChords[bi] = seq
+		}
+	}
+
+	// ---- one lyric block (rune-indexed), syllables tokenised ----
+	var block []rune
+	type syl struct {
+		off  int
+		text string
+	}
+	var syllables []syl
+	isSep := func(r rune) bool { return unicode.IsSpace(r) || r == '-' }
+	for _, line := range lyricLines {
+		lr := []rune(line)
+		base := len(block)
+		i := 0
+		for i < len(lr) {
+			if isSep(lr[i]) {
+				i++
+				continue
+			}
+			start := i
+			for i < len(lr) && !isSep(lr[i]) {
+				i++
+			}
+			syllables = append(syllables, syl{base + start, string(lr[start:i])})
+		}
+		block = append(block, lr...)
+		block = append(block, '\n')
+	}
+
+	// assign syllables to non-tie vocal beats -> beat index : (offset, bar)
+	type offBar struct{ off, bar int }
+	beatToSyl := map[int]offBar{}
+	si := 0
+	for k, sb := range sylBeats {
+		if sb.tieDest {
+			continue
+		}
+		if si < len(syllables) {
+			beatToSyl[k] = offBar{syllables[si].off, sb.bar}
+			si++
+		}
+	}
+
+	lineStarts := computeLineStarts(block)
+
+	// (off, onset) pairs for assigned syllables, sorted
+	type oo struct {
+		off   int
+		onset float64
+	}
+	var pairs []oo
+	for k := range beatToSyl {
+		pairs = append(pairs, oo{beatToSyl[k].off, sylBeats[k].onset})
+	}
+	sort.Slice(pairs, func(i, j int) bool {
+		if pairs[i].off != pairs[j].off {
+			return pairs[i].off < pairs[j].off
+		}
+		return pairs[i].onset < pairs[j].onset
+	})
+
+	// ---- sections (structure) ----
+	var sections []Section
+	cur := -1
+	for bi, mb := range masterBars {
+		name := ""
+		hasName := false
+		if sec := mb.SelectElement("Section"); sec != nil {
+			name = text(sec.SelectElement("Text"))
+			hasName = name != ""
+		}
+		if hasName || cur < 0 {
+			label := name
+			if label == "" {
+				label = "Start"
+			}
+			sections = append(sections, Section{Name: label, StartBar: bi + 1, Bars: []Bar{}})
+			cur = len(sections) - 1
+		}
+		bc := barChords[bi]
+		if bc == nil {
+			bc = []string{}
+		}
+		sections[cur].Bars = append(sections[cur].Bars, Bar{Bar: bi + 1, Chords: bc})
+	}
+
+	// ---- attach lyrics to each section, by the bar each syllable sits in ----
+	secStarts := make([]int, len(sections))
+	for i, s := range sections {
+		secStarts[i] = s.StartBar - 1
+	}
+	sectionIndex := func(bar int) int {
+		i := bisectRightInt(secStarts, bar) - 1
+		if i < 0 {
+			return 0
+		}
+		return i
+	}
+	// first syllable offset per section, scanning syllables in (off,bar) order
+	var vals []offBar
+	for _, v := range beatToSyl {
+		vals = append(vals, v)
+	}
+	sort.Slice(vals, func(i, j int) bool {
+		if vals[i].off != vals[j].off {
+			return vals[i].off < vals[j].off
+		}
+		return vals[i].bar < vals[j].bar
+	})
+	firstOff := map[int]int{}
+	for _, v := range vals {
+		idx := sectionIndex(v.bar)
+		if _, ok := firstOff[idx]; !ok {
+			firstOff[idx] = v.off
+		}
+	}
+
+	// snap each boundary to the nearest lyric line start
+	snap := func(a int) int {
+		best := lineStarts[0]
+		bestD := abs(best - a)
+		for _, s := range lineStarts {
+			if d := abs(s - a); d < bestD {
+				bestD, best = d, s
+			}
+		}
+		return best
+	}
+	type bound struct{ a, idx int }
+	var bounds []bound
+	for idx, a := range firstOff {
+		bounds = append(bounds, bound{snap(a), idx})
+	}
+	sort.Slice(bounds, func(i, j int) bool {
+		if bounds[i].a != bounds[j].a {
+			return bounds[i].a < bounds[j].a
+		}
+		return bounds[i].idx < bounds[j].idx
+	})
+	for j, bd := range bounds {
+		a := bd.a
+		b := len(block)
+		if j+1 < len(bounds) {
+			b = bounds[j+1].a
+		}
+		txt := strings.TrimRightFunc(string(block[a:b]), unicode.IsSpace)
+		if strings.TrimSpace(txt) == "" {
+			continue
+		}
+		tlen := utf8.RuneCountInString(txt)
+
+		// The chords for this section's lyrics are exactly its bar's chord changes
+		// (same set/order as the grid), distributed over this section's syllables.
+		idx := bd.idx
+		startBar := sections[idx].StartBar - 1
+		endBar := len(masterBars)
+		if idx+1 < len(sections) {
+			endBar = sections[idx+1].StartBar - 1
+		}
+		// Build the change list straight from the bar grid (barChords) so the
+		// lyric chords are exactly the chords the grid shows for this section —
+		// same count and order. Onset is the bar's start.
+		var changes []chordEvent
+		for bar := startBar; bar < endBar; bar++ {
+			for _, nm := range barChords[bar] {
+				changes = append(changes, chordEvent{barStart[bar], nm})
+			}
+		}
+		// Syllables within this lyric segment, in time order.
+		var syl []oo
+		for _, p := range pairs {
+			if a <= p.off && p.off < a+tlen {
+				syl = append(syl, p)
+			}
+		}
+		sort.Slice(syl, func(i, j int) bool { return syl[i].onset < syl[j].onset })
+
+		// Anchor each change (in order) to the syllable nearest its onset, with a
+		// monotonic two-pointer so positions only ever advance: this preserves the
+		// change order exactly and assigns one distinct syllable per change (always
+		// reserving enough syllables for the remaining changes).
+		cleaned := []LyricChord{}
+		n, m := len(syl), len(changes)
+		ji := 0
+		for ci, ch := range changes {
+			if n == 0 {
+				break
+			}
+			limit := n - (m - 1 - ci) // leave one syllable for each later change
+			if limit <= ji {
+				limit = ji + 1
+			}
+			if limit > n {
+				limit = n
+			}
+			best := ji
+			for k := ji; k < limit; k++ {
+				if math.Abs(syl[k].onset-ch.onset) < math.Abs(syl[best].onset-ch.onset) {
+					best = k
+				}
+			}
+			cleaned = append(cleaned, LyricChord{Pos: syl[best].off - a, Chord: ch.name})
+			ji = best + 1
+			if ji > n-1 {
+				ji = n - 1
+			}
+		}
+		sections[bd.idx].Lyrics = &Lyrics{Text: txt, Chords: cleaned}
+	}
+
+	// ---- signatures & tempo ----
+	sigSet := map[string]struct{}{}
+	for _, mb := range masterBars {
+		sig := findtext(mb, "Time")
+		if sig == "" {
+			sig = "4/4"
+		}
+		sigSet[sig] = struct{}{}
+	}
+
+	var lyricTrack, chordTrack *string
+	if vocalPos >= 0 {
+		s := trackNames[vocalPos]
+		lyricTrack = &s
+	}
+	if chordPos >= 0 {
+		s := trackNames[chordPos]
+		chordTrack = &s
+	}
+
+	return Song{
+		Metadata: Metadata{
+			Title:          strings.Trim(text(root.FindElement("./Score/Title")), `"`),
+			Artist:         text(root.FindElement("./Score/Artist")),
+			Album:          text(root.FindElement("./Score/Album")),
+			TempoBPM:       firstTempo(root),
+			TimeSignatures: sortedKeys(sigSet),
+			Key:            detectKey(root),
+			Bars:           len(masterBars),
+			LyricTrack:     lyricTrack,
+			ChordTrack:     chordTrack,
+		},
+		Chords:   chords,
+		Sections: sections,
+	}, nil
+}
+
+// --- helpers used by ParseSong / ParseMetadata ---------------------------- //
+
+func childList(root *etree.Element, tag string) []*etree.Element {
+	el := root.SelectElement(tag)
+	if el == nil {
+		return nil
+	}
+	return el.ChildElements()
+}
+
+func trackOrNil(tracks []*etree.Element, pos int) *etree.Element {
+	if pos < 0 || pos >= len(tracks) {
+		return nil
+	}
+	return tracks[pos]
+}
+
+func collectChords(trackEl *etree.Element) (map[string]Chord, map[string]string) {
+	out := map[string]Chord{}
+	byID := map[string]string{}
+	if trackEl == nil {
+		return out, byID
+	}
+	for _, item := range trackEl.FindElements(".//Item") {
+		ch := item.SelectElement("Chord")
+		if ch == nil {
+			continue
+		}
+		name := attr(item, "name")
+		byID[attr(item, "id")] = name
+		diag := item.SelectElement("Diagram")
+		if diag != nil {
+			sc := atoi(attr(diag, "stringCount"))
+			base := atoi(attr(diag, "baseFret"))
+			played := map[int]int{}
+			for _, f := range diag.SelectElements("Fret") {
+				played[atoi(attr(f, "string"))] = atoi(attr(f, "fret"))
+			}
+			// When baseFret > 0, GP stores fret values as an offset above it
+			// (absolute = baseFret + value); when 0 the values are already
+			// absolute. Normalise to absolute fret numbers.
+			frets := make([]*int, sc)
+			for s := 0; s < sc; s++ {
+				if v, ok := played[s]; ok {
+					vv := v
+					if base > 0 && v > 0 {
+						vv = base + v
+					}
+					frets[s] = &vv
+				}
+			}
+			out[name] = Chord{Frets: frets, BaseFret: 0}
+		} else {
+			if _, ok := out[name]; !ok {
+				out[name] = Chord{Frets: nil, BaseFret: 0}
+			}
+		}
+	}
+	return out, byID
+}
+
+// oc is a syllable offset with the chord active under it (has=false when none).
+type oc struct {
+	off  int
+	name string
+	has  bool
+}
+
+// homeChord returns the chord sounding under most syllables of a line; ties are
+// broken by first appearance (matching Python Counter.most_common).
+func homeChord(seq []oc) string {
+	counts := map[string]int{}
+	var order []string
+	for _, it := range seq {
+		if counts[it.name] == 0 {
+			order = append(order, it.name)
+		}
+		counts[it.name]++
+	}
+	home := order[0]
+	best := counts[home]
+	for _, c := range order {
+		if counts[c] > best {
+			best, home = counts[c], c
+		}
+	}
+	return home
+}
+
+func firstTempo(root *etree.Element) *int {
+	for _, auto := range root.FindElements(".//Automation") {
+		if text(auto.SelectElement("Type")) == "Tempo" {
+			f := strings.Fields(text(auto.SelectElement("Value")))
+			if len(f) > 0 {
+				if v, err := strconv.ParseFloat(f[0], 64); err == nil {
+					n := int(v)
+					return &n
+				}
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
+func computeLineStarts(block []rune) []int {
+	starts := []int{0}
+	for i, r := range block {
+		if r == '\n' {
+			starts = append(starts, i+1)
+		}
+	}
+	return starts
+}
+
+// firstKey reads the key signature from the first MasterBar that declares one
+// and renders it as a human key name ("D Major", "A Minor"). "" when absent.
+func firstKey(root *etree.Element) string {
+	for _, mb := range childList(root, "MasterBars") {
+		k := mb.SelectElement("Key")
+		if k == nil {
+			continue
+		}
+		return keyName(atoi(text(k.SelectElement("AccidentalCount"))), text(k.SelectElement("Mode")))
+	}
+	return ""
+}
+
+// keyName maps a signed accidental count (positive=sharps, negative=flats) and
+// mode to a tonic name via the circle of fifths.
+func keyName(acc int, mode string) string {
+	sharpMajor := []string{"C", "G", "D", "A", "E", "B", "F#", "C#"}
+	flatMajor := []string{"C", "F", "Bb", "Eb", "Ab", "Db", "Gb", "Cb"}
+	sharpMinor := []string{"A", "E", "B", "F#", "C#", "G#", "D#", "A#"}
+	flatMinor := []string{"A", "D", "G", "C", "F", "Bb", "Eb", "Ab"}
+	minor := strings.EqualFold(mode, "Minor")
+	at := func(tbl []string, i int) string {
+		if i < 0 || i >= len(tbl) {
+			return ""
+		}
+		return tbl[i]
+	}
+	var tonic string
+	switch {
+	case acc >= 0 && minor:
+		tonic = at(sharpMinor, acc)
+	case acc >= 0:
+		tonic = at(sharpMajor, acc)
+	case minor:
+		tonic = at(flatMinor, -acc)
+	default:
+		tonic = at(flatMajor, -acc)
+	}
+	if tonic == "" {
+		return ""
+	}
+	if minor {
+		return tonic + " Minor"
+	}
+	return tonic + " Major"
+}
+
+func sortedKeys(m map[string]struct{}) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func bisectRightFloat(a []float64, x float64) int {
+	lo, hi := 0, len(a)
+	for lo < hi {
+		mid := (lo + hi) / 2
+		if x < a[mid] {
+			hi = mid
+		} else {
+			lo = mid + 1
+		}
+	}
+	return lo
+}
+
+func bisectRightInt(a []int, x int) int {
+	lo, hi := 0, len(a)
+	for lo < hi {
+		mid := (lo + hi) / 2
+		if x < a[mid] {
+			hi = mid
+		} else {
+			lo = mid + 1
+		}
+	}
+	return lo
+}
+
+func abs(x int) int {
+	if x < 0 {
+		return -x
+	}
+	return x
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}

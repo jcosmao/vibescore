@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Song Sheet Viewer</title>
+<style>
+  :root { --bg:#16181d; --fg:#e7e7e7; --muted:#8b909a; --accent:#e0a020; --card:#1e2128; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  header { padding:18px 24px; border-bottom:1px solid #2a2e36; display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  h1 { font-size:20px; margin:0; }
+  .sub { color:var(--muted); font-size:14px; }
+  main { padding:24px; max-width:1000px; margin:0 auto; }
+  input[type=file] { color:var(--muted); }
+  .pill { background:var(--card); border:1px solid #2a2e36; border-radius:20px; padding:4px 12px; font-size:13px; color:var(--muted); }
+
+  /* chord diagrams */
+  .chords { display:flex; flex-wrap:wrap; gap:14px; margin:18px 0 30px; }
+  .chord { background:var(--card); border:1px solid #2a2e36; border-radius:8px; padding:8px 6px 4px; text-align:center; }
+  .chord .nm { font-weight:600; margin-bottom:4px; }
+
+  /* song: one row per section — chord grid aligned with its lyrics */
+  .section { margin:22px 0; }
+  .section:first-child { margin-top:0; }
+  .secrow { display:flex; gap:36px; align-items:flex-start; flex-wrap:wrap; }
+  .secrow .barchords { flex:0 0 auto; }
+  .secrow .lyrics { flex:1 1 340px; min-width:0; }
+  .section h2 { color:var(--accent); font-size:15px; letter-spacing:.5px; text-transform:uppercase;
+                margin:0 0 6px; border-bottom:1px solid #2a2e36; padding-bottom:4px; }
+  .barchords { font-family:ui-monospace,monospace; color:var(--fg); font-size:14px;
+               white-space:pre; overflow-x:auto; line-height:1.5; }
+  .barchords .bar-sep { color:#3a3f49; }
+
+  .lyrics pre { font-family:ui-monospace, "DejaVu Sans Mono", monospace; font-size:15px;
+                line-height:1.25; margin:0 0 6px; white-space:pre; overflow-x:auto; }
+  .lyrics .chordrow { color:var(--accent); font-weight:600; }
+  .empty { color:var(--muted); padding:40px; text-align:center; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Song Sheet Viewer</h1>
+  <span class="sub" id="sub"></span>
+  <span style="flex:1"></span>
+  <input type="file" id="file" accept="application/json,.json">
+</header>
+<main>
+  <div id="meta"></div>
+  <div class="chords" id="chords"></div>
+  <div id="song"></div>
+  <div class="empty" id="hint">Load a JSON file produced by <code>gpx2json.py</code>.</div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+
+// ---- chord diagram as SVG (frets: [low..high], null=muted, 0=open) ----
+function chordSVG(name, frets, baseFret) {
+  if (!frets) return `<div class="chord"><div class="nm">${name}</div><div class="sub">—</div></div>`;
+  const n = frets.length, W = 16, H = 18, padX = 10, padY = 16, nf = 5;
+  const fretted = frets.filter(f => f && f > 0);
+  // window of frets to display
+  let start = 1;
+  const maxF = Math.max(0, ...fretted);
+  if (maxF > nf) start = Math.min(...fretted);
+  const width = padX*2 + (n-1)*W, height = padY + nf*H + 6;
+  let s = `<svg width="${width}" height="${height}">`;
+  // nut or start-fret label
+  if (start === 1) s += `<rect x="${padX}" y="${padY}" width="${(n-1)*W}" height="3" fill="#ddd"/>`;
+  else s += `<text x="2" y="${padY+H}" fill="#8b909a" font-size="10">${start}fr</text>`;
+  // grid
+  for (let f=0; f<=nf; f++)
+    s += `<line x1="${padX}" y1="${padY+f*H}" x2="${padX+(n-1)*W}" y2="${padY+f*H}" stroke="#555"/>`;
+  for (let i=0; i<n; i++)
+    s += `<line x1="${padX+i*W}" y1="${padY}" x2="${padX+i*W}" y2="${padY+nf*H}" stroke="#555"/>`;
+  // markers
+  for (let i=0; i<n; i++) {
+    const f = frets[i], x = padX + i*W;
+    if (f === null || f === undefined || f < 0)
+      s += `<text x="${x}" y="${padY-4}" fill="#e25555" font-size="11" text-anchor="middle">×</text>`;
+    else if (f === 0)
+      s += `<text x="${x}" y="${padY-4}" fill="#7bbf6a" font-size="11" text-anchor="middle">○</text>`;
+    else {
+      const rel = f - start + 1;
+      s += `<circle cx="${x}" cy="${padY+(rel-0.5)*H}" r="5.5" fill="#e0a020"/>`;
+    }
+  }
+  s += `</svg>`;
+  return `<div class="chord"><div class="nm">${name}</div>${s}</div>`;
+}
+
+// ---- render chords above a lyric block (text may contain \n) ----
+function lyricBlock(text, chords) {
+  // map char offset -> chord
+  const at = {};
+  (chords||[]).forEach(c => { at[c.pos] = c.chord; });
+  let html = '', offset = 0;
+  for (const line of text.split('\n')) {
+    // build chord row aligned to this visual line (pad spaces up to each column)
+    let row = '';
+    for (let i=0; i<line.length; i++) {
+      const c = at[offset+i];
+      if (c) {
+        if (row.length < i) row += ' '.repeat(i - row.length);
+        row += c + ' ';
+      }
+    }
+    const lyr = line.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+    if (row.trim()) html += `<pre class="chordrow">${row.replace(/</g,'&lt;')}</pre>`;
+    html += `<pre>${lyr || ' '}</pre>`;
+    offset += line.length + 1; // +1 for the \n
+  }
+  return html;
+}
+
+function render(d) {
+  $('hint').style.display = 'none';
+  const m = d.metadata || {};
+  $('title').textContent = m.title || 'Song';
+  $('sub').textContent = [m.artist, m.album].filter(Boolean).join(' — ');
+  $('meta').innerHTML = `<span class="pill">${m.bars||'?'} bars</span>
+     <span class="pill">${(m.time_signatures||[]).join(', ')}</span>
+     ${m.tempo_bpm ? `<span class="pill">♩ = ${m.tempo_bpm} bpm</span>` : ''}`;
+
+  // chord diagrams
+  $('chords').innerHTML = Object.entries(d.chords||{})
+    .map(([nm,c]) => chordSVG(nm, c.frets, c.base_fret)).join('');
+
+  // each section is a row: chord grid (left) aligned with its lyrics (right)
+  const is44 = (m.time_signatures||[]).length === 1 && m.time_signatures[0] === '4/4';
+  let html = '';
+  for (const sec of d.sections||[]) {
+    const cells = sec.bars.map(b => b.chords.join(' ') || '·');
+    let body;
+    if (is44) {
+      const w = Math.max(4, ...cells.map(c => c.length));
+      const rows = [];
+      for (let i=0; i<cells.length; i+=4)
+        rows.push('| ' + cells.slice(i, i+4).map(c => c.padEnd(w)).join(' | ') + ' |');
+      body = rows.join('\n').replace(/\|/g, '<span class="bar-sep">|</span>');
+    } else {
+      body = cells.join('  <span class="bar-sep">|</span>  ');
+    }
+    const lyr = sec.lyrics ? `<div class="lyrics">${lyricBlock(sec.lyrics.text, sec.lyrics.chords)}</div>` : '';
+    html += `<div class="section">
+        <h2>${sec.name} <span class="sub">(bar ${sec.start_bar})</span></h2>
+        <div class="secrow">
+          <div class="barchords">${body}</div>
+          ${lyr}
+        </div>
+      </div>`;
+  }
+  $('song').innerHTML = html;
+}
+
+$('file').addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => { try { render(JSON.parse(r.result)); }
+                     catch(err){ alert('Invalid JSON: '+err); } };
+  r.readAsText(f);
+});
+
+// auto-load ?src=... when served over http
+const src = new URLSearchParams(location.search).get('src');
+if (src) fetch(src).then(r=>r.json()).then(render).catch(()=>{});
+</script>
+</body>
+</html>

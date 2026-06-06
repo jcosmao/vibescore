@@ -1,0 +1,611 @@
+// Package store is the SQLite index of the Guitar Pro collection: lightweight
+// per-song metadata for search, plus a lazily-filled cache of the full song JSON.
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	_ "modernc.org/sqlite" // pure-Go SQLite driver (no cgo)
+)
+
+// Song is a row of indexed metadata. Files are identified by RelPath (relative
+// to the collection root); the absolute path is reconstructed at serve time from
+// the server's --root, so the database stays portable.
+type Song struct {
+	ID             int64  `json:"id"`
+	RelPath        string `json:"rel_path"`
+	Filename       string `json:"filename"`
+	Title          string `json:"title"`
+	Artist         string `json:"artist"`
+	Album          string `json:"album"`
+	TempoBPM       *int   `json:"tempo_bpm"`
+	TimeSignatures string `json:"time_signatures"` // space-joined
+	Key            string `json:"key"`
+	Bars           int    `json:"bars"`
+	Starred        bool   `json:"starred"`
+	Transpose      int    `json:"transpose"`
+	Note           string `json:"note"`         // free-form markdown note for the song
+	Backing        string `json:"backing"`      // backing-track filename (in backing dir), "" if none
+	BackingSync    string `json:"backing_sync"` // JSON sync data {offset, bpm, markers}
+	Format         string `json:"format"`
+	Mtime          int64  `json:"-"`
+	Size           int64  `json:"-"`
+}
+
+// Store wraps the SQLite handle. SQLite allows only one writer at a time, so
+// writes (Upsert, SetCache) are serialised through wmu while reads stay concurrent.
+type Store struct {
+	db  *sql.DB
+	wmu sync.Mutex
+}
+
+const schema = `
+CREATE TABLE IF NOT EXISTS songs (
+  id               INTEGER PRIMARY KEY,
+  rel_path         TEXT UNIQUE NOT NULL,
+  filename         TEXT NOT NULL DEFAULT '',
+  title            TEXT NOT NULL DEFAULT '',
+  artist           TEXT NOT NULL DEFAULT '',
+  album            TEXT NOT NULL DEFAULT '',
+  tempo_bpm        INTEGER,
+  time_signatures  TEXT NOT NULL DEFAULT '',
+  key              TEXT NOT NULL DEFAULT '',
+  bars             INTEGER NOT NULL DEFAULT 0,
+  starred          INTEGER NOT NULL DEFAULT 0,
+  transpose        INTEGER NOT NULL DEFAULT 0,
+  note             TEXT NOT NULL DEFAULT '',
+  backing          TEXT NOT NULL DEFAULT '',
+  backing_sync     TEXT NOT NULL DEFAULT '',
+  format           TEXT NOT NULL DEFAULT '',
+  mtime            INTEGER NOT NULL DEFAULT 0,
+  size             INTEGER NOT NULL DEFAULT 0,
+  json_cache       TEXT,
+  json_cache_mtime INTEGER NOT NULL DEFAULT 0,
+  indexed_at       INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_songs_artist ON songs(artist COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS idx_songs_title  ON songs(title COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS idx_songs_album  ON songs(album COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS idx_songs_tempo  ON songs(tempo_bpm);
+
+CREATE TABLE IF NOT EXISTS annotations (
+  song_id      INTEGER NOT NULL,
+  bar          INTEGER NOT NULL,
+  text         TEXT NOT NULL DEFAULT '',
+  diagram_json TEXT,
+  PRIMARY KEY (song_id, bar)
+);
+
+CREATE TABLE IF NOT EXISTS chord_overrides (
+  song_id      INTEGER NOT NULL,
+  name         TEXT NOT NULL,
+  diagram_json TEXT NOT NULL,
+  PRIMARY KEY (song_id, name)
+);
+`
+
+// Open opens (creating if needed) the index database at path.
+func Open(path string) (*Store, error) {
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, err
+	}
+	for _, pragma := range []string{
+		"PRAGMA journal_mode=WAL",
+		"PRAGMA busy_timeout=5000",
+		"PRAGMA synchronous=NORMAL",
+	} {
+		if _, err := db.Exec(pragma); err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, err
+	}
+	// Best-effort migrations for databases created before these columns existed.
+	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN key TEXT NOT NULL DEFAULT ''`)
+	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN starred INTEGER NOT NULL DEFAULT 0`)
+	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN transpose INTEGER NOT NULL DEFAULT 0`)
+	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN note TEXT NOT NULL DEFAULT ''`)
+	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN backing TEXT NOT NULL DEFAULT ''`)
+	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN backing_sync TEXT NOT NULL DEFAULT ''`)
+	// Drop the legacy absolute `path` column, keeping rel_path as the key so the
+	// database is portable. Preserves ids (annotations/stars stay attached).
+	if err := migrateDropPath(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	// Recreate indexes lost by the table rebuild (no-op otherwise).
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &Store{db: db}, nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+// migrateDropPath rebuilds the songs table without the legacy `path` column when
+// an older database still has it. Row ids are preserved so annotations and stars
+// remain linked.
+func migrateDropPath(db *sql.DB) error {
+	rows, err := db.Query(`PRAGMA table_info(songs)`)
+	if err != nil {
+		return err
+	}
+	hasPath := false
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dflt any
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		if name == "path" {
+			hasPath = true
+		}
+	}
+	rows.Close()
+	if !hasPath {
+		return nil
+	}
+	stmts := []string{
+		`CREATE TABLE songs_new (
+  id INTEGER PRIMARY KEY, rel_path TEXT UNIQUE NOT NULL, filename TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL DEFAULT '', artist TEXT NOT NULL DEFAULT '', album TEXT NOT NULL DEFAULT '',
+  tempo_bpm INTEGER, time_signatures TEXT NOT NULL DEFAULT '', key TEXT NOT NULL DEFAULT '',
+  bars INTEGER NOT NULL DEFAULT 0, starred INTEGER NOT NULL DEFAULT 0,
+  transpose INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',
+  backing TEXT NOT NULL DEFAULT '', backing_sync TEXT NOT NULL DEFAULT '', format TEXT NOT NULL DEFAULT '',
+  mtime INTEGER NOT NULL DEFAULT 0, size INTEGER NOT NULL DEFAULT 0, json_cache TEXT,
+  json_cache_mtime INTEGER NOT NULL DEFAULT 0, indexed_at INTEGER NOT NULL DEFAULT 0)`,
+		`INSERT INTO songs_new (id, rel_path, filename, title, artist, album, tempo_bpm,
+  time_signatures, key, bars, starred, transpose, note, backing, backing_sync, format, mtime, size, json_cache, json_cache_mtime, indexed_at)
+  SELECT id, rel_path, COALESCE(filename,''), COALESCE(title,''), COALESCE(artist,''),
+  COALESCE(album,''), tempo_bpm, COALESCE(time_signatures,''), COALESCE(key,''),
+  COALESCE(bars,0), COALESCE(starred,0), COALESCE(transpose,0), COALESCE(note,''),
+  COALESCE(backing,''), COALESCE(backing_sync,''), COALESCE(format,''), COALESCE(mtime,0),
+  COALESCE(size,0), json_cache, COALESCE(json_cache_mtime,0), COALESCE(indexed_at,0) FROM songs`,
+		`DROP TABLE songs`,
+		`ALTER TABLE songs_new RENAME TO songs`,
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	for _, q := range stmts {
+		if _, err := tx.Exec(q); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("migrate drop path: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
+// IndexState returns the stored mtime/size for a song (keyed by its path
+// relative to the root), so the indexer can skip unchanged files. found is false
+// when not yet indexed.
+func (s *Store) IndexState(relPath string) (mtime, size int64, found bool, err error) {
+	row := s.db.QueryRow(`SELECT mtime, size FROM songs WHERE rel_path = ?`, relPath)
+	err = row.Scan(&mtime, &size)
+	if err == sql.ErrNoRows {
+		return 0, 0, false, nil
+	}
+	if err != nil {
+		return 0, 0, false, err
+	}
+	return mtime, size, true, nil
+}
+
+// Upsert inserts or updates a song by path. It clears the JSON cache when the
+// underlying file changed (mtime differs), so stale full-song JSON is never served.
+func (s *Store) Upsert(song Song) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`
+INSERT INTO songs (rel_path, filename, title, artist, album, tempo_bpm,
+                   time_signatures, "key", bars, format, mtime, size, indexed_at)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+ON CONFLICT(rel_path) DO UPDATE SET
+  filename=excluded.filename, title=excluded.title,
+  artist=excluded.artist, album=excluded.album, tempo_bpm=excluded.tempo_bpm,
+  time_signatures=excluded.time_signatures, "key"=excluded."key", bars=excluded.bars,
+  format=excluded.format, size=excluded.size, indexed_at=excluded.indexed_at,
+  json_cache = CASE WHEN songs.mtime = excluded.mtime THEN songs.json_cache ELSE NULL END,
+  mtime=excluded.mtime`,
+		song.RelPath, song.Filename, song.Title, song.Artist, song.Album,
+		song.TempoBPM, song.TimeSignatures, song.Key, song.Bars, song.Format, song.Mtime,
+		song.Size, time.Now().Unix())
+	return err
+}
+
+// SearchParams describes a metadata query.
+type SearchParams struct {
+	Q        string // matches title or artist
+	Artist   string
+	Album    string
+	TempoMin int
+	TempoMax int
+	Sig      string
+	Key      string
+	Starred  bool
+	Sort     string // title|artist|album|tempo|bars (optionally with " desc")
+	Limit    int
+	Offset   int
+}
+
+const selectCols = `id, rel_path, filename, title, artist, album, tempo_bpm,
+                    time_signatures, "key", bars, starred, transpose, note, backing, backing_sync, format, mtime, size`
+
+func scanSong(rows *sql.Rows) (Song, error) {
+	var s Song
+	err := rows.Scan(&s.ID, &s.RelPath, &s.Filename, &s.Title, &s.Artist,
+		&s.Album, &s.TempoBPM, &s.TimeSignatures, &s.Key, &s.Bars, &s.Starred,
+		&s.Transpose, &s.Note, &s.Backing, &s.BackingSync, &s.Format, &s.Mtime, &s.Size)
+	return s, err
+}
+
+var sortColumns = map[string]string{
+	"title": "title COLLATE NOCASE", "artist": "artist COLLATE NOCASE",
+	"album": "album COLLATE NOCASE", "tempo": "tempo_bpm", "bars": "bars",
+}
+
+func (p SearchParams) where() (string, []any) {
+	var conds []string
+	var args []any
+	if p.Q != "" {
+		conds = append(conds, "(title LIKE ? OR artist LIKE ?)")
+		like := "%" + p.Q + "%"
+		args = append(args, like, like)
+	}
+	if p.Artist != "" {
+		conds = append(conds, "artist LIKE ?")
+		args = append(args, "%"+p.Artist+"%")
+	}
+	if p.Album != "" {
+		conds = append(conds, "album LIKE ?")
+		args = append(args, "%"+p.Album+"%")
+	}
+	if p.TempoMin > 0 {
+		conds = append(conds, "tempo_bpm >= ?")
+		args = append(args, p.TempoMin)
+	}
+	if p.TempoMax > 0 {
+		conds = append(conds, "tempo_bpm <= ?")
+		args = append(args, p.TempoMax)
+	}
+	if p.Sig != "" {
+		// time_signatures is a space-joined list; match the token.
+		conds = append(conds, "(' '||time_signatures||' ') LIKE ?")
+		args = append(args, "% "+p.Sig+" %")
+	}
+	if p.Key != "" {
+		conds = append(conds, `"key" = ?`)
+		args = append(args, p.Key)
+	}
+	if p.Starred {
+		conds = append(conds, "starred = 1")
+	}
+	if len(conds) == 0 {
+		return "", args
+	}
+	return " WHERE " + strings.Join(conds, " AND "), args
+}
+
+// Search returns a page of matching songs and the total match count.
+func (s *Store) Search(p SearchParams) ([]Song, int, error) {
+	where, args := p.where()
+
+	var total int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM songs`+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	order := "title COLLATE NOCASE"
+	desc := ""
+	sortKey := strings.TrimSpace(p.Sort)
+	if strings.HasSuffix(strings.ToLower(sortKey), " desc") {
+		desc = " DESC"
+		sortKey = strings.TrimSpace(sortKey[:len(sortKey)-5])
+	}
+	if col, ok := sortColumns[sortKey]; ok {
+		order = col
+	}
+	limit := p.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+
+	q := fmt.Sprintf("SELECT %s FROM songs%s ORDER BY %s%s, title COLLATE NOCASE LIMIT ? OFFSET ?",
+		selectCols, where, order, desc)
+	args = append(args, limit, p.Offset)
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []Song
+	for rows.Next() {
+		sg, err := scanSong(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, sg)
+	}
+	return out, total, rows.Err()
+}
+
+// Get returns a single song by id.
+func (s *Store) Get(id int64) (Song, error) {
+	rows, err := s.db.Query("SELECT "+selectCols+" FROM songs WHERE id = ?", id)
+	if err != nil {
+		return Song{}, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return Song{}, sql.ErrNoRows
+	}
+	return scanSong(rows)
+}
+
+// Facets are distinct filter values for the search UI.
+type Facets struct {
+	Artists    []string `json:"artists"`
+	Signatures []string `json:"signatures"`
+	Keys       []string `json:"keys"`
+	TempoMin   int      `json:"tempo_min"`
+	TempoMax   int      `json:"tempo_max"`
+	Count      int      `json:"count"`
+}
+
+// Facets returns distinct artists (capped), signature tokens, and the tempo range.
+func (s *Store) Facets() (Facets, error) {
+	var f Facets
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM songs`).Scan(&f.Count); err != nil {
+		return f, err
+	}
+	rows, err := s.db.Query(`SELECT DISTINCT artist FROM songs WHERE artist <> '' ORDER BY artist COLLATE NOCASE LIMIT 2000`)
+	if err != nil {
+		return f, err
+	}
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			rows.Close()
+			return f, err
+		}
+		f.Artists = append(f.Artists, a)
+	}
+	rows.Close()
+
+	// Signatures: split the space-joined lists into a distinct set.
+	sigRows, err := s.db.Query(`SELECT DISTINCT time_signatures FROM songs WHERE time_signatures <> ''`)
+	if err != nil {
+		return f, err
+	}
+	sigSet := map[string]struct{}{}
+	for sigRows.Next() {
+		var t string
+		if err := sigRows.Scan(&t); err != nil {
+			sigRows.Close()
+			return f, err
+		}
+		for _, tok := range strings.Fields(t) {
+			sigSet[tok] = struct{}{}
+		}
+	}
+	sigRows.Close()
+	for k := range sigSet {
+		f.Signatures = append(f.Signatures, k)
+	}
+
+	keyRows, err := s.db.Query(`SELECT DISTINCT "key" FROM songs WHERE "key" <> '' ORDER BY "key"`)
+	if err != nil {
+		return f, err
+	}
+	for keyRows.Next() {
+		var k string
+		if err := keyRows.Scan(&k); err != nil {
+			keyRows.Close()
+			return f, err
+		}
+		f.Keys = append(f.Keys, k)
+	}
+	keyRows.Close()
+
+	var lo, hi sql.NullInt64
+	if err := s.db.QueryRow(`SELECT MIN(tempo_bpm), MAX(tempo_bpm) FROM songs WHERE tempo_bpm IS NOT NULL`).Scan(&lo, &hi); err != nil {
+		return f, err
+	}
+	f.TempoMin, f.TempoMax = int(lo.Int64), int(hi.Int64)
+	return f, nil
+}
+
+// GetCache returns the cached full-song JSON for id, valid only when it was
+// generated from the current file (matching mtime).
+func (s *Store) GetCache(id int64, mtime int64) (string, bool, error) {
+	var cache sql.NullString
+	var cmtime int64
+	err := s.db.QueryRow(`SELECT json_cache, json_cache_mtime FROM songs WHERE id = ?`, id).Scan(&cache, &cmtime)
+	if err == sql.ErrNoRows {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if cache.Valid && cmtime == mtime {
+		return cache.String, true, nil
+	}
+	return "", false, nil
+}
+
+// ClearCaches drops every cached full-song JSON so it is regenerated on next
+// access. Used by full reindex after the conversion output shape changes.
+func (s *Store) ClearCaches() error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`UPDATE songs SET json_cache = NULL, json_cache_mtime = 0`)
+	return err
+}
+
+// SetCache stores generated full-song JSON for id, tagged with the file mtime.
+func (s *Store) SetCache(id int64, json string, mtime int64) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`UPDATE songs SET json_cache = ?, json_cache_mtime = ? WHERE id = ?`, json, mtime, id)
+	return err
+}
+
+// SetStar marks (or unmarks) a song as worked-on. Survives reindex (the column
+// is never touched by Upsert).
+func (s *Store) SetStar(id int64, starred bool) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	v := 0
+	if starred {
+		v = 1
+	}
+	_, err := s.db.Exec(`UPDATE songs SET starred = ? WHERE id = ?`, v, id)
+	return err
+}
+
+// SetBacking stores (or clears) the backing-track filename for a song.
+func (s *Store) SetBacking(id int64, filename string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`UPDATE songs SET backing = ? WHERE id = ?`, filename, id)
+	return err
+}
+
+// SetBackingSync stores the JSON sync data (offset, bpm, section markers).
+func (s *Store) SetBackingSync(id int64, sync string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`UPDATE songs SET backing_sync = ? WHERE id = ?`, sync, id)
+	return err
+}
+
+// SetSongNote stores the free-form markdown note for a song.
+func (s *Store) SetSongNote(id int64, note string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`UPDATE songs SET note = ? WHERE id = ?`, note, id)
+	return err
+}
+
+// SetTranspose stores the display transposition (in semitones) for a song.
+func (s *Store) SetTranspose(id int64, semitones int) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`UPDATE songs SET transpose = ? WHERE id = ?`, semitones, id)
+	return err
+}
+
+// Annotation is a per-bar note: free text and/or a custom chord diagram. The
+// diagram is passed through verbatim as JSON ({name, frets, base_fret}).
+type Annotation struct {
+	Bar     int             `json:"bar"`
+	Text    string          `json:"text"`
+	Diagram json.RawMessage `json:"diagram,omitempty"`
+}
+
+// Annotations returns all annotations for a song, ordered by bar.
+func (s *Store) Annotations(songID int64) ([]Annotation, error) {
+	rows, err := s.db.Query(`SELECT bar, text, diagram_json FROM annotations WHERE song_id = ? ORDER BY bar`, songID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Annotation
+	for rows.Next() {
+		var a Annotation
+		var diag sql.NullString
+		if err := rows.Scan(&a.Bar, &a.Text, &diag); err != nil {
+			return nil, err
+		}
+		if diag.Valid && diag.String != "" {
+			a.Diagram = json.RawMessage(diag.String)
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// PutAnnotation upserts an annotation for (song, bar). An empty text with no
+// diagram deletes the row, so clearing a note removes it.
+func (s *Store) PutAnnotation(songID int64, a Annotation) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	if strings.TrimSpace(a.Text) == "" && len(a.Diagram) == 0 {
+		_, err := s.db.Exec(`DELETE FROM annotations WHERE song_id = ? AND bar = ?`, songID, a.Bar)
+		return err
+	}
+	var diag any
+	if len(a.Diagram) > 0 {
+		diag = string(a.Diagram)
+	}
+	_, err := s.db.Exec(`
+INSERT INTO annotations (song_id, bar, text, diagram_json) VALUES (?,?,?,?)
+ON CONFLICT(song_id, bar) DO UPDATE SET text = excluded.text, diagram_json = excluded.diagram_json`,
+		songID, a.Bar, a.Text, diag)
+	return err
+}
+
+// DeleteAnnotation removes the annotation for (song, bar), if any.
+func (s *Store) DeleteAnnotation(songID int64, bar int) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM annotations WHERE song_id = ? AND bar = ?`, songID, bar)
+	return err
+}
+
+// ChordOverrides returns custom fingerings for a song, keyed by chord name. Each
+// value is the raw diagram JSON ({frets, base_fret}).
+func (s *Store) ChordOverrides(songID int64) (map[string]json.RawMessage, error) {
+	rows, err := s.db.Query(`SELECT name, diagram_json FROM chord_overrides WHERE song_id = ?`, songID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]json.RawMessage{}
+	for rows.Next() {
+		var name, diag string
+		if err := rows.Scan(&name, &diag); err != nil {
+			return nil, err
+		}
+		out[name] = json.RawMessage(diag)
+	}
+	return out, rows.Err()
+}
+
+// PutChordOverride sets a custom fingering for a chord. An empty diagram removes it.
+func (s *Store) PutChordOverride(songID int64, name string, diagram json.RawMessage) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	if len(diagram) == 0 {
+		_, err := s.db.Exec(`DELETE FROM chord_overrides WHERE song_id = ? AND name = ?`, songID, name)
+		return err
+	}
+	_, err := s.db.Exec(`
+INSERT INTO chord_overrides (song_id, name, diagram_json) VALUES (?,?,?)
+ON CONFLICT(song_id, name) DO UPDATE SET diagram_json = excluded.diagram_json`,
+		songID, name, string(diagram))
+	return err
+}
+
+// DeleteChordOverride removes a chord's custom fingering, if any.
+func (s *Store) DeleteChordOverride(songID int64, name string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM chord_overrides WHERE song_id = ? AND name = ?`, songID, name)
+	return err
+}

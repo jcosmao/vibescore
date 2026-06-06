@@ -1,0 +1,19 @@
+# build artifacts
+/songbook
+/songbook-server
+/songbook-indexer
+/bin/
+
+# databases
+*.db
+*.db-wal
+*.db-shm
+
+# node
+web/node_modules/
+
+# Note: web/dist/ (the built SPA) IS committed so `go build` works without Node.
+# Regenerate it with `make web` after changing the frontend.
+
+# os / editor
+.DS_Store
