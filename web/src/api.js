@@ -113,6 +113,21 @@ export async function deleteBacking(id) {
   if (!r.ok && r.status !== 204) throw new Error('remove failed: ' + r.status)
 }
 
+export async function syncLyrics(id) {
+  const r = await fetch('/api/songs/' + encodeURIComponent(id) + '/lyrics/sync', { method: 'POST' })
+  if (!r.ok) {
+    let msg = 'sync failed: ' + r.status
+    try { const j = await r.json(); if (j && j.message) msg = j.message } catch {}
+    throw new Error(msg)
+  }
+  return r.json()
+}
+
+export async function clearLyricsSync(id) {
+  const r = await fetch('/api/songs/' + encodeURIComponent(id) + '/lyrics/sync', { method: 'DELETE' })
+  if (!r.ok && r.status !== 204) throw new Error('clear failed: ' + r.status)
+}
+
 export async function setBackingSync(id, data) {
   const r = await fetch('/api/songs/' + encodeURIComponent(id) + '/backing/sync', {
     method: 'POST',

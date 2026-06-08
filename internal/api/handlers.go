@@ -6,19 +6,29 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"strings"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/labstack/echo/v4"
 
-	"songbook/internal/gpx"
-	"songbook/internal/index"
-	"songbook/internal/store"
+	"context"
+
+	"vibescore/internal/gpx"
+	"vibescore/internal/index"
+	"vibescore/internal/lrclib"
+	"vibescore/internal/store"
 )
+
+// lyricsSyncOverlay is the JSON stored per song when lyrics are synced from an
+// external provider; the plain lyrics drive the on-demand line layout.
+type lyricsSyncOverlay struct {
+	Source string `json:"source"`
+	Plain  string `json:"plain"`
+}
 
 // Server holds the dependencies shared by the HTTP handlers.
 type Server struct {
@@ -63,6 +73,8 @@ func (s *Server) Register(e *echo.Echo) {
 	g.DELETE("/songs/:id/backing", s.deleteBacking)
 	g.GET("/songs/:id/backing/audio", s.getBackingAudio)
 	g.POST("/songs/:id/backing/sync", s.postBackingSync)
+	g.POST("/songs/:id/lyrics/sync", s.postLyricsSync)
+	g.DELETE("/songs/:id/lyrics/sync", s.deleteLyricsSync)
 	g.GET("/facets", s.getFacets)
 	g.POST("/reindex", s.postReindex)
 	g.GET("/reindex/status", s.getReindexStatus)
@@ -135,6 +147,17 @@ func (s *Server) getSong(c echo.Context) error {
 	if row.Artist != "" {
 		song.Metadata.Artist = row.Artist
 	}
+	// Re-flow lyric line breaks from a synced-lyrics overlay, when present. Done
+	// per-response (not cached) so clearing the overlay reverts the layout.
+	lyricsSynced := false
+	if blob, ok, _ := s.st.LyricsSync(id); ok {
+		var ov lyricsSyncOverlay
+		if json.Unmarshal([]byte(blob), &ov) == nil && ov.Plain != "" {
+			if matched, total := gpx.AlignSectionLyrics(song.Sections, ov.Plain); total > 0 && matched*2 >= total {
+				lyricsSynced = true
+			}
+		}
+	}
 	// Apply custom chord fingerings (per-response, not cached, so removing an
 	// override reverts cleanly). Track which names were overridden for the UI.
 	var overridden []string
@@ -163,7 +186,8 @@ func (s *Server) getSong(c echo.Context) error {
 		Backing        string          `json:"backing"`
 		BackingSync    json.RawMessage `json:"backing_sync,omitempty"`
 		ChordOverrides []string        `json:"chord_overrides"`
-	}{song, row.Starred, row.Transpose, row.Note, row.Backing, backingSync, overridden})
+		LyricsSynced   bool            `json:"lyrics_synced"`
+	}{song, row.Starred, row.Transpose, row.Note, row.Backing, backingSync, overridden, lyricsSynced})
 }
 
 // uploadBacking stores an uploaded audio file as the song's backing track.
@@ -252,6 +276,90 @@ func (s *Server) postBackingSync(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	return c.NoContent(http.StatusNoContent)
+}
+
+// postLyricsSync fetches lyrics from LRCLIB for the song's artist/title and
+// stores them as an overlay. Only ever runs on explicit user request (never
+// during indexing). Returns how well the fetched lyrics aligned to the score.
+func (s *Server) postLyricsSync(c echo.Context) error {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
+	}
+	row, err := s.st.Get(id)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusNotFound, "song not found")
+	}
+	if strings.TrimSpace(row.Title) == "" {
+		return echo.NewHTTPError(http.StatusUnprocessableEntity, "song has no title to search by")
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request().Context(), 15*time.Second)
+	defer cancel()
+	track, err := lrclib.New().Get(ctx, row.Artist, row.Title, row.Album, 0)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadGateway, "lrclib: "+err.Error())
+	}
+	plain := track.PlainLyrics
+	if plain == "" {
+		plain = stripLRCTimestamps(track.SyncedLyrics)
+	}
+	if strings.TrimSpace(plain) == "" {
+		return echo.NewHTTPError(http.StatusUnprocessableEntity, "no usable lyrics in match")
+	}
+
+	// Measure alignment quality against the converted song before committing.
+	song, ok := s.cachedSong(id, row)
+	if !ok && s.root != "" {
+		song, _ = gpx.LoadSong(filepath.Join(s.root, row.RelPath))
+	}
+	matched, total := gpx.AlignSectionLyrics(song.Sections, plain)
+
+	blob, _ := json.Marshal(lyricsSyncOverlay{
+		Source: "lrclib:" + strconv.FormatInt(track.ID, 10),
+		Plain:  plain,
+	})
+	if err := s.st.SetLyricsSync(id, string(blob)); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]any{
+		"source":  "lrclib:" + strconv.FormatInt(track.ID, 10),
+		"matched": matched,
+		"total":   total,
+		"track":   track.TrackName,
+		"artist":  track.ArtistName,
+	})
+}
+
+// deleteLyricsSync clears the synced-lyrics overlay, reverting to the parser's
+// own lyric layout.
+func (s *Server) deleteLyricsSync(c echo.Context) error {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
+	}
+	if err := s.st.SetLyricsSync(id, ""); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.NoContent(http.StatusNoContent)
+}
+
+// stripLRCTimestamps turns synced LRC lines ("[mm:ss.xx] text") into plain text.
+func stripLRCTimestamps(lrc string) string {
+	var b strings.Builder
+	for _, line := range strings.Split(lrc, "\n") {
+		for {
+			i := strings.IndexByte(line, '[')
+			j := strings.IndexByte(line, ']')
+			if i != 0 || j < 0 {
+				break
+			}
+			line = line[j+1:]
+		}
+		b.WriteString(strings.TrimSpace(line))
+		b.WriteByte('\n')
+	}
+	return b.String()
 }
 
 // postNote sets the song's markdown note. Body: {"note": string}.

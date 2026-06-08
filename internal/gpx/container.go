@@ -12,12 +12,14 @@ import (
 
 const sector = 0x1000
 
-// Format labels for the physical Guitar Pro container.
+// Format labels for the physical Guitar Pro / MuseScore container.
 const (
-	FormatGP6BCFZ = "gp6-bcfz"
-	FormatGP6BCFS = "gp6-bcfs"
-	FormatGP7Zip  = "gp7-zip"
-	FormatRaw     = "raw-gpif"
+	FormatGP6BCFZ       = "gp6-bcfz"
+	FormatGP6BCFS       = "gp6-bcfs"
+	FormatGP7Zip        = "gp7-zip"
+	FormatRaw           = "raw-gpif"
+	FormatMuseScoreMSCZ = "musescore-mscz"
+	FormatMuseScoreMSCX = "musescore-mscx"
 )
 
 func rint(data []byte, o int) int {
@@ -135,26 +137,47 @@ func ReadGPIF(path string) ([]byte, string, error) {
 		}
 		return best, format, nil
 	}
-	if bytes.HasPrefix(raw, []byte("PK")) { // GP7/GP8 zip
+	if bytes.HasPrefix(raw, []byte("PK")) { // GP7/GP8 zip or MuseScore .mscz
 		zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 		if err != nil {
 			return nil, "", err
 		}
+		// Prefer a Guitar Pro score.gpif; fall back to a MuseScore .mscx member.
+		var mscx *zip.File
 		for _, f := range zr.File {
 			if strings.HasSuffix(f.Name, "score.gpif") {
-				rc, err := f.Open()
-				if err != nil {
-					return nil, "", err
-				}
-				b, err := io.ReadAll(rc)
-				rc.Close()
+				b, err := readZipFile(f)
 				if err != nil {
 					return nil, "", err
 				}
 				return b, FormatGP7Zip, nil
 			}
+			if mscx == nil && strings.HasSuffix(strings.ToLower(f.Name), ".mscx") {
+				mscx = f
+			}
 		}
-		return nil, FormatGP7Zip, fmt.Errorf("no score.gpif inside zip: %s", path)
+		if mscx != nil {
+			b, err := readZipFile(mscx)
+			if err != nil {
+				return nil, "", err
+			}
+			return b, FormatMuseScoreMSCZ, nil
+		}
+		return nil, FormatGP7Zip, fmt.Errorf("no score.gpif or .mscx inside zip: %s", path)
+	}
+	// Raw XML: MuseScore .mscx has a <museScore> root; everything else is gpif.
+	head := bytes.TrimLeft(raw, "\x00 \t\r\n")
+	if bytes.Contains(head[:min(512, len(head))], []byte("<museScore")) {
+		return raw, FormatMuseScoreMSCX, nil
 	}
 	return raw, format, nil // assume raw gpif xml
+}
+
+func readZipFile(f *zip.File) ([]byte, error) {
+	rc, err := f.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	return io.ReadAll(rc)
 }

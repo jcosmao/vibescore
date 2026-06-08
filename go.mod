@@ -1,4 +1,4 @@
-module songbook
+module vibescore
 
 go 1.26.2
 

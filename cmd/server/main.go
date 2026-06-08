@@ -1,7 +1,7 @@
-// Command server runs the Songbook HTTP API (Echo) and serves the embedded Vue
+// Command server runs the VibeScore HTTP API (Echo) and serves the embedded Vue
 // SPA.
 //
-//	server --db songbook.db --root ~/nas.lan/guitare/GuitarPro --addr :8080
+//	server --db vibescore.db --root ~/nas.lan/guitare/GuitarPro --addr :8080
 package main
 
 import (
@@ -16,13 +16,13 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
 
-	"songbook/internal/api"
-	"songbook/internal/store"
-	"songbook/web"
+	"vibescore/internal/api"
+	"vibescore/internal/store"
+	"vibescore/web"
 )
 
 func main() {
-	dbPath := flag.String("db", "songbook.db", "path to the SQLite index database")
+	dbPath := flag.String("db", "vibescore.db", "path to the SQLite index database")
 	root := flag.String("root", "", "collection root (enables POST /api/reindex)")
 	addr := flag.String("addr", ":8080", "listen address")
 	backing := flag.String("backing", "", "directory for uploaded backing tracks (default: <db dir>/backing)")
@@ -55,7 +55,7 @@ func main() {
 
 	api.New(st, *root, backingDir).Register(e)
 
-	log.Printf("songbook listening on %s (db=%s)", *addr, *dbPath)
+	log.Printf("vibescore listening on %s (db=%s)", *addr, *dbPath)
 	if err := e.Start(*addr); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}

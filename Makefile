@@ -1,6 +1,6 @@
-# Songbook — build & run helpers
+# VibeScore — build & run helpers
 ROOT ?= $(HOME)/nas.lan/guitare/GuitarPro
-DB   ?= songbook.db
+DB   ?= vibescore.db
 ADDR ?= :8080
 
 .PHONY: all web build server indexer index serve dev test tidy clean clear-cache
@@ -15,9 +15,9 @@ web:
 # converter output shows up without a full reindex.
 build: server indexer clear-cache
 server:
-	go build -o bin/songbook-server ./cmd/server
+	go build -o bin/vibescore-server ./cmd/server
 indexer:
-	go build -o bin/songbook-indexer ./cmd/indexer
+	go build -o bin/vibescore-indexer ./cmd/indexer
 
 # Drop cached song JSON (re-parsed on next view). No-op if the DB is absent.
 clear-cache:

@@ -1,7 +1,7 @@
 // Command indexer scans a directory tree of Guitar Pro files and builds/updates
 // the SQLite search index.
 //
-//	indexer --root ~/nas.lan/guitare/GuitarPro --db songbook.db [--workers N] [--full]
+//	indexer --root ~/nas.lan/guitare/GuitarPro --db vibescore.db [--workers N] [--full]
 package main
 
 import (
@@ -14,13 +14,13 @@ import (
 	"sync/atomic"
 	"time"
 
-	"songbook/internal/index"
-	"songbook/internal/store"
+	"vibescore/internal/index"
+	"vibescore/internal/store"
 )
 
 func main() {
 	root := flag.String("root", "", "root directory of Guitar Pro files (required)")
-	dbPath := flag.String("db", "songbook.db", "path to the SQLite index database")
+	dbPath := flag.String("db", "vibescore.db", "path to the SQLite index database")
 	workers := flag.Int("workers", 8, "number of parsing workers")
 	full := flag.Bool("full", false, "reindex every file, even if unchanged")
 	clearCache := flag.Bool("clearcache", false, "drop cached song JSON and exit (no reindex)")

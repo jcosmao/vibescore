@@ -1,4 +1,4 @@
-# Songbook
+# VibeScore
 
 Indexe une collection de fichiers Guitar Pro (`.gpx` / `.gp`), permet de la
 rechercher (titre, artiste, album, tempo, signature, **tonalité**) et d'afficher
@@ -63,10 +63,10 @@ ajouter un format, implémentez `gpx.Parser` (`CanParse`, `ParseMetadata`,
 make web
 
 # 2. Indexer la collection (incrémental aux runs suivants)
-make index ROOT=~/nas.lan/guitare/GuitarPro DB=songbook.db
+make index ROOT=~/nas.lan/guitare/GuitarPro DB=vibescore.db
 
 # 3. Lancer le serveur (API + interface) sur http://localhost:8080
-make serve ROOT=~/nas.lan/guitare/GuitarPro DB=songbook.db
+make serve ROOT=~/nas.lan/guitare/GuitarPro DB=vibescore.db
 ```
 
 > Le serveur a besoin de `--root` : la base ne stocke qu'un chemin **relatif**,

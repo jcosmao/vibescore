@@ -12,12 +12,15 @@ import (
 	"sync/atomic"
 	"unicode"
 
-	"songbook/internal/gpx"
-	"songbook/internal/store"
+	"vibescore/internal/gpx"
+	"vibescore/internal/store"
 )
 
-// supportedExt are the Guitar Pro container extensions we index.
-var supportedExt = map[string]bool{".gpx": true, ".gp": true, ".gp5": true}
+// supportedExt are the Guitar Pro / MuseScore container extensions we index.
+var supportedExt = map[string]bool{
+	".gpx": true, ".gp": true, ".gp5": true,
+	".mscz": true, ".mscx": true,
+}
 
 // Stats reports the outcome of a run.
 type Stats struct {

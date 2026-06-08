@@ -9,6 +9,9 @@
 *.db-wal
 *.db-shm
 
+# backing track store
+backing/
+
 # node
 web/node_modules/
 

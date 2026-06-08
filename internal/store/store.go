@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS songs (
   note             TEXT NOT NULL DEFAULT '',
   backing          TEXT NOT NULL DEFAULT '',
   backing_sync     TEXT NOT NULL DEFAULT '',
+  lyrics_sync      TEXT NOT NULL DEFAULT '',
   format           TEXT NOT NULL DEFAULT '',
   mtime            INTEGER NOT NULL DEFAULT 0,
   size             INTEGER NOT NULL DEFAULT 0,
@@ -127,6 +128,9 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	// Added after the rebuild so legacy databases (which drop unknown columns when
+	// migrateDropPath recreates the table) still gain it.
+	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN lyrics_sync TEXT NOT NULL DEFAULT ''`)
 	return &Store{db: db}, nil
 }
 
@@ -500,6 +504,25 @@ func (s *Store) SetSongNote(id int64, note string) error {
 	defer s.wmu.Unlock()
 	_, err := s.db.Exec(`UPDATE songs SET note = ? WHERE id = ?`, note, id)
 	return err
+}
+
+// SetLyricsSync stores the synced-lyrics overlay JSON ({source, plain}) for a
+// song; passing "" clears it (reverting to the parser's own lyric layout).
+func (s *Store) SetLyricsSync(id int64, blob string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`UPDATE songs SET lyrics_sync = ? WHERE id = ?`, blob, id)
+	return err
+}
+
+// LyricsSync returns a song's synced-lyrics overlay JSON, ok=false when unset.
+func (s *Store) LyricsSync(id int64) (string, bool, error) {
+	var blob string
+	err := s.db.QueryRow(`SELECT lyrics_sync FROM songs WHERE id = ?`, id).Scan(&blob)
+	if err != nil {
+		return "", false, err
+	}
+	return blob, blob != "", nil
 }
 
 // SetTranspose stores the display transposition (in semitones) for a song.

@@ -9,6 +9,7 @@ import { guess } from 'web-audio-beat-detector'
 import {
   putAnnotation, deleteAnnotation, putChordOverride, deleteChordOverride,
   uploadBacking, deleteBacking, setBackingSync, backingAudioUrl,
+  syncLyrics, clearLyricsSync,
 } from '../api.js'
 
 // Renders the converted song JSON like reference/viewer.html: a chord-diagram
@@ -34,6 +35,35 @@ function saveNote() {
   noteEditing.value = false
 }
 defineExpose({ startNote })
+
+// --- lyrics sync with LRCLIB (manual; never automatic) ---
+const lyricSyncing = ref(false)
+const lyricSyncMsg = ref('')
+const lyricsSynced = computed(() => !!props.song.lyrics_synced)
+async function doSyncLyrics() {
+  if (lyricSyncing.value || props.songId == null) return
+  lyricSyncing.value = true
+  lyricSyncMsg.value = ''
+  try {
+    const r = await syncLyrics(props.songId)
+    lyricSyncMsg.value = `Synced ${r.matched}/${r.total} words from ${r.artist} – ${r.track}`
+    emit('changed') // reload so the re-flowed lyrics render
+  } catch (err) {
+    lyricSyncMsg.value = String(err.message || err)
+  } finally {
+    lyricSyncing.value = false
+  }
+}
+async function clearLyrics() {
+  if (props.songId == null) return
+  try {
+    await clearLyricsSync(props.songId)
+    lyricSyncMsg.value = ''
+    emit('changed')
+  } catch (err) {
+    lyricSyncMsg.value = String(err.message || err)
+  }
+}
 
 // Apply display transposition (semitones) to everything shown.
 const view = computed(() => transposeSong(props.song, props.song.transpose || 0))
@@ -196,7 +226,15 @@ function barCells(bars) {
       last = ch
       return { kind: rep ? 'repeat' : 'chord', chords: ch }
     }
-    if (last) return { kind: 'repeat', chords: last }
+    if (last) {
+      // No chord change this bar: only the previous bar's LAST chord sustains.
+      // "%" (repeat the whole previous bar) is only correct when that bar held a
+      // single chord; after a multi-chord bar, show the one chord still sounding.
+      const carried = [last[last.length - 1]]
+      const rep = last.length === 1
+      last = carried
+      return { kind: rep ? 'repeat' : 'chord', chords: carried }
+    }
     return { kind: 'rest', chords: [] }
   })
 }
@@ -303,6 +341,14 @@ const hasBacking = computed(() => !!props.song.backing)
 const trackOpen = ref(false)
 const audioEl = ref(null)
 const offset = ref(0) // seconds where bar 1 starts in the audio
+const posIdxF = ref(0) // live fractional bar index (for the position readout)
+const posAudio = ref(0) // live audio time
+const posText = computed(() => {
+  const i = Math.max(0, posIdxF.value)
+  const bar = Math.floor(i) + 1
+  const beat = Math.floor((i - Math.floor(i)) * beatsPerBar.value) + 1
+  return `bar ${bar} · beat ${beat} · ${fmtTime(posAudio.value)}`
+})
 const markers = reactive({}) // absBar -> time(s)
 let usingBacking = false
 let raf = null
@@ -311,9 +357,10 @@ let raf = null
 {
   const s = props.song.backing_sync
   if (s) {
-    if (typeof s.offset === 'number') offset.value = s.offset
-    if (typeof s.bpm === 'number') trackBpm.value = s.bpm
-    for (const m of s.markers || []) markers[m.bar] = m.time
+    const syncData = typeof s === 'string' ? JSON.parse(s) : s
+    if (typeof syncData.offset === 'number') offset.value = syncData.offset
+    if (typeof syncData.bpm === 'number') trackBpm.value = syncData.bpm
+    for (const m of syncData.markers || []) markers[m.bar] = m.time
   }
 }
 // the backing source needs a track; fall back to synth otherwise
@@ -446,9 +493,12 @@ function startBacking() {
 function loopBacking() {
   if (!playing.value) return
   const audio = audioEl.value
+  const idxF = timeToIndex(audio.currentTime)
+  posIdxF.value = idxF
+  posAudio.value = audio.currentTime
   // floor (not round) so a bar lights up exactly on its downbeat — in sync with
   // the metronome's accented click — and stays lit until the next bar starts.
-  const idx = Math.floor(timeToIndex(audio.currentTime) + 1e-3)
+  const idx = Math.floor(idxF + 1e-3)
   const fb = flatBars.value
   if (idx >= 0 && idx < fb.length) {
     const ab = fb[idx].absBar
@@ -690,6 +740,15 @@ function tokenizeRow(row) {
     <span class="pill" v-if="meta.album">{{ meta.album }}</span>
   </div>
 
+  <div class="lyrics-sync" v-if="songId != null">
+    <button class="lyric-sync-btn" :disabled="lyricSyncing" @click="doSyncLyrics">
+      🎤 {{ lyricSyncing ? 'Syncing…' : 'Sync lyrics with LRCLIB' }}
+    </button>
+    <button v-if="lyricsSynced" class="lyric-sync-clear" @click="clearLyrics" title="Revert to original layout">↺ Clear</button>
+    <span v-if="lyricsSynced" class="pill ok">✓ synced</span>
+    <span v-if="lyricSyncMsg" class="lyric-sync-msg">{{ lyricSyncMsg }}</span>
+  </div>
+
   <div class="note-panel" v-if="songId != null && (note || noteEditing)">
     <div class="note-head">
       <span class="note-title">Notes</span>
@@ -800,8 +859,9 @@ function tokenizeRow(row) {
   <div class="cfgpanel" v-if="songId != null && hasBacking" v-show="trackOpen">
     <div class="col-title">Backing track</div>
     <audio ref="audioEl" :src="backingAudioUrl(songId) + '?v=' + encodeURIComponent(song.backing)" controls preload="metadata" @ended="stopBacking" @seeked="resyncClicks"></audio>
+    <div class="trow" v-if="playing && usingBacking"><span class="muted">▶ {{ posText }}</span></div>
     <div class="trow">
-      <label>Offset <input type="number" step="0.1" v-model.number="offset" /> s</label>
+      <label>Offset <input type="number" step="0.05" v-model.number="offset" /> s</label>
       <label>Tempo <input type="number" v-model.number="trackBpm" /> bpm</label>
       <button @click="detectTempo">Auto-tempo</button>
       <label class="loadtrack repl">Replace<input type="file" accept="audio/*" @change="onLoadTrack" hidden /></label>
@@ -1118,6 +1178,13 @@ h3 {
   padding: 2px 6px;
   color: var(--muted);
 }
+.lyrics-sync { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0 14px; }
+.lyric-sync-btn { font-size: 12px; padding: 4px 10px; border-radius: 8px; cursor: pointer; }
+.lyric-sync-btn:disabled { opacity: .6; cursor: default; }
+.lyric-sync-clear { font-size: 12px; padding: 4px 8px; border-radius: 8px; cursor: pointer; }
+.lyric-sync-msg { font-size: 12px; color: var(--muted); }
+.pill.ok { color: #2e7d32; border-color: #2e7d32; }
+
 .note-panel {
   margin: 8px 0 18px;
   border: 1px solid var(--border);

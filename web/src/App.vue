@@ -64,7 +64,7 @@ onUnmounted(() => poll && clearInterval(poll))
 
 <template>
   <header class="app-header">
-    <h1><RouterLink to="/"><span class="brand">♪</span> Vibrations</RouterLink></h1>
+    <h1><RouterLink to="/"><span class="brand">♪</span> VibeScore</RouterLink></h1>
     <nav class="nav">
       <RouterLink to="/" :class="{ active: allTab }">All</RouterLink>
       <RouterLink :to="{ path: '/', query: { starred: 1 } }" :class="{ active: starredTab }">★ My songs</RouterLink>
