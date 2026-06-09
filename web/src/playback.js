@@ -139,8 +139,19 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
       }
       if (beatInBar === 0) {
         if (o.bass) {
-          const f = rootFreq(bars[barIdx].chord, o.octave)
-          if (f) bassSynth.triggerAttackRelease(f, (60 / bpm()) * beatsPerBar * 0.98, time)
+          // Play every chord change in the bar, spread evenly across its beats
+          // (one chord -> whole bar; two -> half each; etc.).
+          const chs = (bars[barIdx].chords && bars[barIdx].chords.length)
+            ? bars[barIdx].chords
+            : (bars[barIdx].chord ? [bars[barIdx].chord] : [])
+          const spb = 60 / bpm()
+          const n = chs.length
+          for (let i = 0; i < n; i++) {
+            const startBeat = Math.floor((i * beatsPerBar) / n)
+            const endBeat = Math.floor(((i + 1) * beatsPerBar) / n)
+            const f = rootFreq(chs[i], o.octave)
+            if (f) bassSynth.triggerAttackRelease(f, (endBeat - startBeat) * spb * 0.98, time + startBeat * spb)
+          }
         }
         const absBar = bars[barIdx].absBar
         Tone.Draw.schedule(() => { if (!disposed) onBar(absBar) }, time)

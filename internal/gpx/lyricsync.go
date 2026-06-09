@@ -109,6 +109,26 @@ func AlignSectionLyrics(sections []Section, plain string) (matched, total int) {
 		}
 	}
 
+	// 4b) Hard-wrap ceiling: where the reference gave no break (patchy match on
+	//     repetitive lyrics), a line can still run very long and overflow. Force a
+	//     break at the first word boundary past maxLineLen. Still only swaps a space
+	//     for a newline in place, so chord Pos offsets stay valid.
+	const maxLineLen = 48
+	for si := range secSeps {
+		lineStart := 0
+		for k := range secSeps[si] {
+			s := secSeps[si][k]
+			if s.end > s.start && secRunes[si][s.start] == '\n' {
+				lineStart = s.start + 1
+				continue
+			}
+			if s.start-lineStart >= maxLineLen {
+				setSeparator(secRunes[si], s.start, s.end, true)
+				lineStart = s.start + 1
+			}
+		}
+	}
+
 	// 5) Write the rewritten text back (Pos offsets unchanged: same lengths).
 	for si := range sections {
 		if sections[si].Lyrics != nil && secRunes[si] != nil {

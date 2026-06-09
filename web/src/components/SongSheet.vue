@@ -70,6 +70,13 @@ const view = computed(() => transposeSong(props.song, props.song.transpose || 0)
 
 const meta = computed(() => view.value.metadata || {})
 
+// Source file format tag + download link (from the indexed file on disk).
+const fileFormat = computed(() => {
+  const fn = props.song.filename || ''
+  const ext = fn.includes('.') ? fn.split('.').pop() : ''
+  return (ext || props.song.format || '').toUpperCase()
+})
+
 // --- per-bar annotations (text + optional custom chord diagram) ----------- //
 // Keyed by absolute bar number. Local reactive map so edits show immediately.
 const annMap = reactive({})
@@ -323,8 +330,14 @@ const flatBars = computed(() => {
     const bars = sec.bars || []
     for (let bi = 0; bi < bars.length; bi++) {
       const ch = bars[bi].chords || []
-      if (ch.length) last = ch[0]
-      out.push({ absBar: sec.start_bar + bi, chord: ch.length ? ch[0] : last })
+      if (ch.length) last = ch[ch.length - 1]
+      // Carry the full chord list so the synth can play each change in the bar;
+      // an empty bar sustains the last chord.
+      out.push({
+        absBar: sec.start_bar + bi,
+        chord: ch.length ? ch[0] : last,
+        chords: ch.length ? ch : (last ? [last] : []),
+      })
     }
   }
   return out
@@ -733,6 +746,7 @@ function tokenizeRow(row) {
 
 <template>
   <div class="song-meta">
+    <span class="pill fmt" v-if="fileFormat">{{ fileFormat }}</span>
     <span class="pill">{{ meta.bars || '?' }} bars</span>
     <span class="pill">{{ (meta.time_signatures || []).join(', ') }}</span>
     <span class="pill" v-if="meta.key">🎼 {{ meta.key }}</span>
@@ -1178,6 +1192,7 @@ h3 {
   padding: 2px 6px;
   color: var(--muted);
 }
+.pill.fmt { font-weight: 600; letter-spacing: .5px; }
 .lyrics-sync { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0 14px; }
 .lyric-sync-btn { font-size: 12px; padding: 4px 10px; border-radius: 8px; cursor: pointer; }
 .lyric-sync-btn:disabled { opacity: .6; cursor: default; }

@@ -61,6 +61,7 @@ func (s *Server) Register(e *echo.Echo) {
 	g := e.Group("/api")
 	g.GET("/songs", s.searchSongs)
 	g.GET("/songs/:id", s.getSong)
+	g.GET("/songs/:id/download", s.downloadSong)
 	g.POST("/songs/:id/star", s.postStar)
 	g.POST("/songs/:id/transpose", s.postTranspose)
 	g.POST("/songs/:id/note", s.postNote)
@@ -187,7 +188,30 @@ func (s *Server) getSong(c echo.Context) error {
 		BackingSync    json.RawMessage `json:"backing_sync,omitempty"`
 		ChordOverrides []string        `json:"chord_overrides"`
 		LyricsSynced   bool            `json:"lyrics_synced"`
-	}{song, row.Starred, row.Transpose, row.Note, row.Backing, backingSync, overridden, lyricsSynced})
+		Format         string          `json:"format"`
+		Filename       string          `json:"filename"`
+	}{song, row.Starred, row.Transpose, row.Note, row.Backing, backingSync, overridden, lyricsSynced, row.Format, row.Filename})
+}
+
+// downloadSong serves the original source file (the .gpx/.mscz/... on disk) as a
+// download, named after the indexed filename.
+func (s *Server) downloadSong(c echo.Context) error {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
+	}
+	if s.root == "" {
+		return echo.NewHTTPError(http.StatusServiceUnavailable, "server started without --root; cannot locate file")
+	}
+	row, err := s.st.Get(id)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusNotFound, "song not found")
+	}
+	name := row.Filename
+	if name == "" {
+		name = filepath.Base(row.RelPath)
+	}
+	return c.Attachment(filepath.Join(s.root, row.RelPath), name)
 }
 
 // uploadBacking stores an uploaded audio file as the song's backing track.
