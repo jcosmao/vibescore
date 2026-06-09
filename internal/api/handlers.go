@@ -118,9 +118,9 @@ func (s *Server) searchSongs(c echo.Context) error {
 // getSong handles GET /api/songs/:id, returning the full converted song JSON.
 // Results are cached in the index, keyed by the source file's mtime.
 func (s *Server) getSong(c echo.Context) error {
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	id, err := idParam(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
+		return err
 	}
 	row, err := s.st.Get(id)
 	if err != nil {
@@ -196,9 +196,9 @@ func (s *Server) getSong(c echo.Context) error {
 // downloadSong serves the original source file (the .gpx/.mscz/... on disk) as a
 // download, named after the indexed filename.
 func (s *Server) downloadSong(c echo.Context) error {
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	id, err := idParam(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
+		return err
 	}
 	if s.root == "" {
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "server started without --root; cannot locate file")
@@ -216,9 +216,9 @@ func (s *Server) downloadSong(c echo.Context) error {
 
 // uploadBacking stores an uploaded audio file as the song's backing track.
 func (s *Server) uploadBacking(c echo.Context) error {
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	id, err := idParam(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
+		return err
 	}
 	if s.backingDir == "" {
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "backing storage not configured")
@@ -258,9 +258,9 @@ func (s *Server) uploadBacking(c echo.Context) error {
 
 // deleteBacking removes the song's backing track (file + db reference + sync).
 func (s *Server) deleteBacking(c echo.Context) error {
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	id, err := idParam(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
+		return err
 	}
 	if row, err := s.st.Get(id); err == nil && row.Backing != "" {
 		_ = os.Remove(filepath.Join(s.backingDir, row.Backing))
@@ -272,9 +272,9 @@ func (s *Server) deleteBacking(c echo.Context) error {
 
 // getBackingAudio serves the backing audio file (Range-enabled for seeking).
 func (s *Server) getBackingAudio(c echo.Context) error {
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	id, err := idParam(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
+		return err
 	}
 	row, err := s.st.Get(id)
 	if err != nil || row.Backing == "" {
@@ -285,9 +285,9 @@ func (s *Server) getBackingAudio(c echo.Context) error {
 
 // postBackingSync stores the sync data (offset, bpm, section markers) as JSON.
 func (s *Server) postBackingSync(c echo.Context) error {
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	id, err := idParam(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
+		return err
 	}
 	body, err := io.ReadAll(c.Request().Body)
 	if err != nil {
@@ -306,9 +306,9 @@ func (s *Server) postBackingSync(c echo.Context) error {
 // stores them as an overlay. Only ever runs on explicit user request (never
 // during indexing). Returns how well the fetched lyrics aligned to the score.
 func (s *Server) postLyricsSync(c echo.Context) error {
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	id, err := idParam(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
+		return err
 	}
 	row, err := s.st.Get(id)
 	if err != nil {
@@ -358,9 +358,9 @@ func (s *Server) postLyricsSync(c echo.Context) error {
 // deleteLyricsSync clears the synced-lyrics overlay, reverting to the parser's
 // own lyric layout.
 func (s *Server) deleteLyricsSync(c echo.Context) error {
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	id, err := idParam(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
+		return err
 	}
 	if err := s.st.SetLyricsSync(id, ""); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
@@ -388,9 +388,9 @@ func stripLRCTimestamps(lrc string) string {
 
 // postNote sets the song's markdown note. Body: {"note": string}.
 func (s *Server) postNote(c echo.Context) error {
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	id, err := idParam(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
+		return err
 	}
 	var body struct {
 		Note string `json:"note"`
@@ -406,9 +406,9 @@ func (s *Server) postNote(c echo.Context) error {
 
 // postTranspose sets the display transposition. Body: {"semitones": int}.
 func (s *Server) postTranspose(c echo.Context) error {
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	id, err := idParam(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
+		return err
 	}
 	var body struct {
 		Semitones int `json:"semitones"`
@@ -432,9 +432,9 @@ func (s *Server) postTranspose(c echo.Context) error {
 // putChordOverride sets a custom fingering for a chord in a song. Body:
 // {"frets": [..|null], "base_fret": n}.
 func (s *Server) putChordOverride(c echo.Context) error {
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	id, err := idParam(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
+		return err
 	}
 	name := c.Param("name")
 	body, err := io.ReadAll(c.Request().Body)
@@ -454,9 +454,9 @@ func (s *Server) putChordOverride(c echo.Context) error {
 
 // deleteChordOverride removes a chord's custom fingering (revert to original).
 func (s *Server) deleteChordOverride(c echo.Context) error {
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	id, err := idParam(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
+		return err
 	}
 	if err := s.st.DeleteChordOverride(id, c.Param("name")); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
@@ -475,9 +475,9 @@ func (s *Server) postClearCache(c echo.Context) error {
 
 // postStar toggles the worked-on flag for a song. Body: {"starred": bool}.
 func (s *Server) postStar(c echo.Context) error {
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	id, err := idParam(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
+		return err
 	}
 	var body struct {
 		Starred bool `json:"starred"`
@@ -493,9 +493,9 @@ func (s *Server) postStar(c echo.Context) error {
 
 // getAnnotations returns all per-bar annotations for a song.
 func (s *Server) getAnnotations(c echo.Context) error {
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	id, err := idParam(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
+		return err
 	}
 	anns, err := s.st.Annotations(id)
 	if err != nil {
@@ -510,9 +510,9 @@ func (s *Server) getAnnotations(c echo.Context) error {
 // putAnnotation upserts the annotation for a bar. An empty text and no diagram
 // clears it. Body: {"text": string, "diagram": {...}|null}.
 func (s *Server) putAnnotation(c echo.Context) error {
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	id, err := idParam(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
+		return err
 	}
 	bar, err := strconv.Atoi(c.Param("bar"))
 	if err != nil {
@@ -531,9 +531,9 @@ func (s *Server) putAnnotation(c echo.Context) error {
 
 // deleteAnnotation removes the annotation for a bar.
 func (s *Server) deleteAnnotation(c echo.Context) error {
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	id, err := idParam(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
+		return err
 	}
 	bar, err := strconv.Atoi(c.Param("bar"))
 	if err != nil {
@@ -614,6 +614,16 @@ func (s *Server) getReindexStatus(c echo.Context) error {
 		"started": s.reindex.started,
 		"done":    s.reindex.done,
 	})
+}
+
+// idParam parses the :id path parameter, returning a 400 HTTP error when it is
+// missing or not an integer.
+func idParam(c echo.Context) (int64, error) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		return 0, echo.NewHTTPError(http.StatusBadRequest, "invalid id")
+	}
+	return id, nil
 }
 
 func atoiDefault(s string, def int) int {

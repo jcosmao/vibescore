@@ -101,7 +101,7 @@ func detectKeyFromSequence(seq []string) string {
 		var score float64
 		tonicPresent := false
 		for _, c := range distinct {
-			iv := ((c.root - tonic) % 12 + 12) % 12
+			iv := ((c.root-tonic)%12 + 12) % 12
 			exp, ok := scale[iv]
 			if !ok {
 				continue // non-diatonic root

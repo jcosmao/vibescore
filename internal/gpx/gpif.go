@@ -637,34 +637,6 @@ func collectChords(trackEl *etree.Element) (map[string]Chord, map[string]string)
 	return out, byID
 }
 
-// oc is a syllable offset with the chord active under it (has=false when none).
-type oc struct {
-	off  int
-	name string
-	has  bool
-}
-
-// homeChord returns the chord sounding under most syllables of a line; ties are
-// broken by first appearance (matching Python Counter.most_common).
-func homeChord(seq []oc) string {
-	counts := map[string]int{}
-	var order []string
-	for _, it := range seq {
-		if counts[it.name] == 0 {
-			order = append(order, it.name)
-		}
-		counts[it.name]++
-	}
-	home := order[0]
-	best := counts[home]
-	for _, c := range order {
-		if counts[c] > best {
-			best, home = counts[c], c
-		}
-	}
-	return home
-}
-
 func firstTempo(root *etree.Element) *int {
 	for _, auto := range root.FindElements(".//Automation") {
 		if text(auto.SelectElement("Type")) == "Tempo" {
@@ -745,19 +717,6 @@ func sortedKeys(m map[string]struct{}) []string {
 	}
 	sort.Strings(keys)
 	return keys
-}
-
-func bisectRightFloat(a []float64, x float64) int {
-	lo, hi := 0, len(a)
-	for lo < hi {
-		mid := (lo + hi) / 2
-		if x < a[mid] {
-			hi = mid
-		} else {
-			lo = mid + 1
-		}
-	}
-	return lo
 }
 
 func bisectRightInt(a []int, x int) int {
