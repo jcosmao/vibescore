@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 48" fill="none">
+  <defs>
+    <linearGradient id="vibeRainbow" x1="0" y1="48" x2="64" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffb3ba"/>
+      <stop offset="0.2" stop-color="#ffdfba"/>
+      <stop offset="0.4" stop-color="#fdffb3"/>
+      <stop offset="0.6" stop-color="#b5ffc9"/>
+      <stop offset="0.8" stop-color="#bae1ff"/>
+      <stop offset="1" stop-color="#e3baff"/>
+    </linearGradient>
+  </defs>
+  <!-- five wavy staff lines (the "soundwave" score) -->
+  <g stroke="url(#vibeRainbow)" stroke-width="2.4" stroke-linecap="round">
+    <path d="M2 12 Q10 6 18 12 T34 12 T50 12 T62 12"/>
+    <path d="M2 19 Q10 13 18 19 T34 19 T50 19 T62 19"/>
+    <path d="M2 26 Q10 20 18 26 T34 26 T50 26 T62 26"/>
+    <path d="M2 33 Q10 27 18 33 T34 33 T50 33 T62 33"/>
+    <path d="M2 40 Q10 34 18 40 T34 40 T50 40 T62 40"/>
+  </g>
+  <!-- eighth note (croche) sitting on top -->
+  <g fill="#46466a">
+    <rect x="44.3" y="6" width="2.4" height="16" rx="1.2"/>
+    <path d="M46 6 c7 1.5 8.5 8 3.5 12.5 c2.6-4.6 0.8-8.4-3.5-9.6 z"/>
+    <ellipse cx="41.4" cy="22.6" rx="5.4" ry="4" transform="rotate(-24 41.4 22.6)"/>
+  </g>
+</svg>
