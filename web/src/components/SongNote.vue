@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { marked } from 'marked'
+import { auth } from '../auth.js'
 
 // Song-level markdown note. Editing is opened either by the inline "Edit"
 // button or via startNote() (exposed for the parent's toolbar action).
@@ -28,7 +29,7 @@ defineExpose({ startNote })
   <div class="note-panel" v-if="note || editing">
     <div class="note-head">
       <span class="note-title">Notes</span>
-      <button v-if="!editing" class="note-edit" @click="startNote">✎ Edit</button>
+      <button v-if="!editing" class="note-edit" :disabled="!auth.canWrite" :title="auth.canWrite ? '' : 'Read-only access'" @click="startNote">✎ Edit</button>
     </div>
     <template v-if="editing">
       <textarea v-model="draft" rows="6" placeholder="Markdown supported…"></textarea>

@@ -2,6 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { getSong, getAnnotations, setStar, setTranspose, setNote } from '../api.js'
+import { auth } from '../auth.js'
 import SongSheet from '../components/SongSheet.vue'
 
 const props = defineProps({ id: { type: [String, Number], required: true } })
@@ -86,19 +87,19 @@ watch(() => props.id, (id) => load(id), { immediate: true })
       <h1>{{ song.metadata.title }}</h1>
       <span
         class="star"
-        :class="{ on: starred }"
-        @click="toggleStar"
-        :title="starred ? 'Remove from worked-on songs' : 'Mark as worked on'"
+        :class="{ on: starred, disabled: !auth.canWrite }"
+        @click="auth.canWrite && toggleStar()"
+        :title="!auth.canWrite ? 'Read-only access' : starred ? 'Remove from worked-on songs' : 'Mark as worked on'"
       >{{ starred ? '★' : '☆' }}</span>
       <span class="transpose">
-        <button @click="shift(-1)" title="Transpose down">−</button>
-        <span class="amt" :class="{ on: transpose !== 0 }" @click="resetTranspose" title="Reset">
+        <button @click="shift(-1)" :disabled="!auth.canWrite" :title="auth.canWrite ? 'Transpose down' : 'Read-only access'">−</button>
+        <span class="amt" :class="{ on: transpose !== 0, disabled: !auth.canWrite }" @click="auth.canWrite && resetTranspose()" title="Reset">
           {{ transpose > 0 ? '+' + transpose : transpose }}
         </span>
-        <button @click="shift(1)" title="Transpose up">+</button>
+        <button @click="shift(1)" :disabled="!auth.canWrite" :title="auth.canWrite ? 'Transpose up' : 'Read-only access'">+</button>
       </span>
       <span class="top-actions">
-        <button v-if="!song.note" class="ico" @click="addNote" title="Add a note">
+        <button v-if="!song.note" class="ico" @click="addNote" :disabled="!auth.canWrite" :title="auth.canWrite ? 'Add a note' : 'Read-only access'">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
           </svg>
@@ -134,6 +135,8 @@ watch(() => props.id, (id) => load(id), { immediate: true })
 .song-title h1 { margin: 0; }
 .star { cursor: pointer; color: var(--muted); font-size: 24px; line-height: 1; }
 .star:hover, .star.on { color: var(--accent); }
+.star.disabled, .transpose .amt.disabled { opacity: .4; cursor: not-allowed; }
+.transpose button:disabled, .top-actions .ico:disabled { opacity: .4; cursor: not-allowed; }
 .transpose { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .transpose button {
   width: 28px; height: 28px; padding: 0; font-size: 16px; line-height: 1;

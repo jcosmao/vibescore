@@ -14,6 +14,12 @@ export async function searchSongs(params) {
   return r.json()
 }
 
+export async function getMe() {
+  const r = await fetch('/api/me')
+  if (!r.ok) throw new Error('me failed: ' + r.status)
+  return r.json()
+}
+
 export async function getSong(id) {
   const r = await fetch('/api/songs/' + encodeURIComponent(id))
   if (!r.ok) throw new Error('song not found: ' + r.status)

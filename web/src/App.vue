@@ -1,7 +1,10 @@
 <script setup>
-import { ref, computed, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { reindex, reindexStatus, clearCache } from './api.js'
+import { auth, loadAuth } from './auth.js'
+
+onMounted(loadAuth)
 
 // Theme (persisted). Default dark.
 const theme = ref(localStorage.getItem('theme') || 'dark')
@@ -70,19 +73,27 @@ onUnmounted(() => poll && clearInterval(poll))
       <RouterLink :to="{ path: '/', query: { starred: 1 } }" :class="{ active: starredTab }">★ My songs</RouterLink>
     </nav>
     <span class="spacer" />
+    <span class="ident" v-if="auth.enabled" :title="auth.user">
+      {{ auth.name || 'anonymous' }} <span class="role-badge" :class="auth.role">{{ auth.role.toUpperCase() }}</span>
+    </span>
+    <a class="ico" v-if="auth.enabled && auth.logoutUrl && auth.user" :href="auth.logoutUrl" title="Log out">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" />
+      </svg>
+    </a>
     <span class="muted small" v-if="indexing && idxStats">{{ idxStats.Indexed }}/{{ idxStats.Scanned }}</span>
-    <button class="ico" :class="{ spin: indexing }" @click="startReindex(false)" :disabled="indexing" title="Reindex (incremental)">
+    <button class="ico" :class="{ spin: indexing }" @click="startReindex(false)" :disabled="indexing || !auth.admin" :title="auth.admin ? 'Reindex (incremental)' : 'Admin only'">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <polyline points="21 3 21 8 16 8" /><polyline points="3 21 3 16 8 16" />
         <path d="M20 8A8 8 0 0 0 6 5.5L3 8" /><path d="M4 16a8 8 0 0 0 14 2.5L21 16" />
       </svg>
     </button>
-    <button class="ico" @click="startReindex(true)" :disabled="indexing" title="Full reindex (re-parse all + clear caches)">
+    <button class="ico" @click="startReindex(true)" :disabled="indexing || !auth.admin" :title="auth.admin ? 'Full reindex (re-parse all + clear caches)' : 'Admin only'">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v6a8 3 0 0 0 16 0V5" /><path d="M4 11v6a8 3 0 0 0 16 0v-6" />
       </svg>
     </button>
-    <button class="ico" @click="doClearCache" :disabled="clearing" title="Clear cached song JSON">
+    <button class="ico" @click="doClearCache" :disabled="clearing || !auth.admin" :title="auth.admin ? 'Clear cached song JSON' : 'Admin only'">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
         <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /><line x1="10" y1="11" x2="10" y2="17" /><line x1="14" y1="11" x2="14" y2="17" />
@@ -108,11 +119,20 @@ onUnmounted(() => poll && clearInterval(poll))
 .nav a.active { color: var(--fg); border-bottom-color: var(--accent); }
 .spacer { flex: 1; }
 .small { font-size: 12px; font-variant-numeric: tabular-nums; }
+.ident { font-size: 13px; color: var(--fg); display: inline-flex; align-items: center; gap: 6px; }
+.role-badge {
+  font-size: 10px; font-weight: 700; letter-spacing: .5px;
+  padding: 1px 6px; border-radius: 10px;
+  border: 1px solid var(--border); color: var(--muted);
+}
+.role-badge.rw, .role-badge.admin { color: var(--accent); border-color: var(--accent); }
 .ico {
   display: inline-flex; align-items: center; justify-content: center;
   padding: 6px; background: transparent; border: 1px solid transparent; color: var(--muted);
+  text-decoration: none;
 }
 .ico:hover:not(:disabled) { color: var(--fg); background: var(--border); }
+.ico:disabled { opacity: .4; cursor: not-allowed; }
 .ico svg { width: 18px; height: 18px; display: block; }
 .ico.spin svg { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

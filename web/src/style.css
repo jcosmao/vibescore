@@ -132,6 +132,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .star { cursor: pointer; color: var(--muted); font-size: 16px; line-height: 1; }
 .star:hover { color: var(--accent); }
 .star.on { color: var(--accent); }
+.star.disabled { opacity: .4; cursor: not-allowed; }
+.star.disabled:hover { color: var(--muted); }
 
 .pager { display: flex; gap: 10px; align-items: center; justify-content: center; margin: 16px 0; }
 

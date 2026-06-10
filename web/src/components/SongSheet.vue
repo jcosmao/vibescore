@@ -6,6 +6,7 @@ import LyricsSyncBar from './LyricsSyncBar.vue'
 import { chordDegree, degreeRank, degreeColorIndex, diatonicChords } from '../music.js'
 import { chordShape, transposeSong } from '../chordlib.js'
 import { usePlayback } from '../usePlayback.js'
+import { auth } from '../auth.js'
 import {
   putAnnotation, deleteAnnotation, putChordOverride, deleteChordOverride,
   backingAudioUrl,
@@ -268,8 +269,6 @@ function tokenizeRow(row) {
     <span class="pill" v-if="meta.album">{{ meta.album }}</span>
   </div>
 
-  <LyricsSyncBar :song-id="songId" :synced="lyricsSynced" @changed="emit('changed')" />
-
   <SongNote
     v-if="songId != null"
     ref="songNote"
@@ -302,6 +301,8 @@ function tokenizeRow(row) {
           v-if="songId != null && !props.song.transpose"
           class="chord-edit"
           :class="{ on: overriddenSet.has(nm) }"
+          :disabled="!auth.canWrite"
+          :title="auth.canWrite ? 'Edit fingering' : 'Read-only access'"
           @click="startChordEdit(nm, c)"
         >✎ {{ overriddenSet.has(nm) ? 'edited' : 'fingering' }}</button>
 
@@ -323,6 +324,8 @@ function tokenizeRow(row) {
       </div>
     </div>
   </div>
+
+  <LyricsSyncBar :song-id="songId" :synced="lyricsSynced" @changed="emit('changed')" />
 
   <!-- playback bar (just below the song chords) -->
   <div class="playbar" v-if="songId != null">
@@ -353,12 +356,12 @@ function tokenizeRow(row) {
         <line x1="14" y1="8" x2="14" y2="16" /><line x1="19" y1="3" x2="19" y2="21" />
       </svg>
     </button>
-    <label v-else class="loadtrack ico" title="Load backing track">
+    <label v-else class="loadtrack ico" :class="{ disabled: !auth.canWrite }" :title="auth.canWrite ? 'Load backing track' : 'Read-only access'">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
         <line x1="4" y1="10" x2="4" y2="14" /><line x1="9" y1="5" x2="9" y2="19" />
         <line x1="14" y1="8" x2="14" y2="16" /><line x1="19" y1="3" x2="19" y2="21" />
       </svg>
-      <input type="file" accept="audio/*" @change="onLoadTrack" hidden />
+      <input type="file" accept="audio/*" @change="onLoadTrack" :disabled="!auth.canWrite" hidden />
     </label>
     <button class="pmode ico help"
       title="Shortcuts&#10;Space  play / pause&#10;← →   bar&#10;↑ ↓   section&#10;Home  start&#10;M     metronome">
@@ -374,11 +377,11 @@ function tokenizeRow(row) {
     <audio ref="audioEl" :src="backingAudioUrl(songId) + '?v=' + encodeURIComponent(song.backing)" controls preload="metadata" @ended="stopBacking" @seeked="resyncClicks"></audio>
     <div class="trow" v-if="playing && source === 'track'"><span class="muted">▶ {{ posText }}</span></div>
     <div class="trow">
-      <label>Offset <input type="number" step="0.05" v-model.number="offset" /> s</label>
-      <label>Tempo <input type="number" v-model.number="trackBpm" /> bpm</label>
-      <button @click="detectTempo">Auto-tempo</button>
-      <label class="loadtrack repl">Replace<input type="file" accept="audio/*" @change="onLoadTrack" hidden /></label>
-      <button class="danger" @click="removeTrack">Remove track</button>
+      <label>Offset <input type="number" step="0.05" v-model.number="offset" :disabled="!auth.canWrite" /> s</label>
+      <label>Tempo <input type="number" v-model.number="trackBpm" :disabled="!auth.canWrite" /> bpm</label>
+      <button @click="detectTempo" :disabled="!auth.canWrite">Auto-tempo</button>
+      <label class="loadtrack repl" :class="{ disabled: !auth.canWrite }">Replace<input type="file" accept="audio/*" @change="onLoadTrack" :disabled="!auth.canWrite" hidden /></label>
+      <button class="danger" @click="removeTrack" :disabled="!auth.canWrite">Remove track</button>
     </div>
     <div class="markers">
       <div class="muted">Section markers — play the track, hit ⏺ when each section starts. “Theory” = time from tempo (bar 1 = 0s).</div>
@@ -390,9 +393,9 @@ function tokenizeRow(row) {
         <span class="mtime muted">{{ fmtTime(theoTime(sec.start_bar)) }}</span>
         <span class="mtime">{{ markers[sec.start_bar] != null ? fmtTime(markers[sec.start_bar]) : '—' }}</span>
         <span class="mbtns">
-          <button @click="markSection(sec.start_bar)" title="Mark current audio time">⏺</button>
-          <button v-if="markers[sec.start_bar] != null" @click="offsetFromMarker(sec.start_bar)" title="Set global offset from this marker">↳ offset</button>
-          <button v-if="markers[sec.start_bar] != null" class="del" @click="clearMarker(sec.start_bar)" title="Clear">×</button>
+          <button @click="markSection(sec.start_bar)" :disabled="!auth.canWrite" title="Mark current audio time">⏺</button>
+          <button v-if="markers[sec.start_bar] != null" @click="offsetFromMarker(sec.start_bar)" :disabled="!auth.canWrite" title="Set global offset from this marker">↳ offset</button>
+          <button v-if="markers[sec.start_bar] != null" class="del" @click="clearMarker(sec.start_bar)" :disabled="!auth.canWrite" title="Clear">×</button>
         </span>
       </div>
     </div>
@@ -481,8 +484,9 @@ function tokenizeRow(row) {
             v-if="songId != null"
             class="annot-btn"
             :class="{ has: annMap[sec.start_bar + bi] }"
+            :disabled="!auth.canWrite"
             @click.stop="startEdit(sec.start_bar + bi)"
-            :title="annMap[sec.start_bar + bi] ? 'Annotation (click to edit)' : 'Add annotation'"
+            :title="!auth.canWrite ? 'Read-only access' : annMap[sec.start_bar + bi] ? 'Annotation (click to edit)' : 'Add annotation'"
           >{{ annMap[sec.start_bar + bi] ? '📝' : '＋' }}</button>
 
           <!-- rest: no chord sounding yet (leading bars) -->
@@ -794,6 +798,12 @@ h3 {
 .cfgpanel .mbtns button { font-size: 12px; padding: 2px 8px; }
 .cfgpanel .mbtns .del { color: var(--muted); }
 .loadtrack { cursor: pointer; }
+.loadtrack.disabled { opacity: .4; cursor: not-allowed; }
+.playbar button:disabled,
+.cfgpanel button:disabled,
+.cfgpanel input:disabled,
+.chord-edit:disabled { opacity: .4; cursor: not-allowed; }
+.annot-btn:disabled:not(.has) { opacity: .4; cursor: not-allowed; }
 .annot-btn {
   position: absolute;
   top: 0;

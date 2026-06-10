@@ -140,8 +140,13 @@ export function usePlayback({ props, view, meta, emit }) {
       for (const m of syncData.markers || []) markers[m.bar] = m.time
     }
   }
-  // the backing source needs a track; fall back to synth otherwise
-  watch(hasBacking, (h) => { if (!h) source.value = 'synth' }, { immediate: true })
+  // default to the backing track when one exists, else the synth (which is also
+  // the fallback if a track is later removed). Sync the metronome the same way
+  // watch(source) does, since that watcher isn't registered yet on first run.
+  watch(hasBacking, (h) => {
+    source.value = h ? 'track' : 'synth'
+    metronome.value = source.value === 'synth'
+  }, { immediate: true })
   // fully stop any playback (used when switching source so a paused engine can't
   // resume on the wrong source)
   function fullStop() {

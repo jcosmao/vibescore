@@ -35,6 +35,7 @@ type Server struct {
 	st         *store.Store
 	root       string // collection root, used by reindex
 	backingDir string // where uploaded backing tracks are stored
+	auth       AuthConfig
 
 	reindex reindexState
 }
@@ -47,18 +48,23 @@ type reindexState struct {
 	done    time.Time
 }
 
-// New creates an API server over the given store, collection root, and the
-// directory where backing tracks are uploaded.
-func New(st *store.Store, root, backingDir string) *Server {
+// New creates an API server over the given store, collection root, the
+// directory where backing tracks are uploaded, and the auth configuration.
+func New(st *store.Store, root, backingDir string, auth AuthConfig) *Server {
 	if backingDir != "" {
 		_ = os.MkdirAll(backingDir, 0o755)
 	}
-	return &Server{st: st, root: root, backingDir: backingDir}
+	return &Server{st: st, root: root, backingDir: backingDir, auth: auth}
 }
 
 // Register mounts the API routes under /api on e.
 func (s *Server) Register(e *echo.Echo) {
 	g := e.Group("/api")
+	g.Use(s.auth.authMiddleware(map[string]bool{
+		"/api/reindex":    true,
+		"/api/clearcache": true,
+	}))
+	g.GET("/me", s.getMe)
 	g.GET("/songs", s.searchSongs)
 	g.GET("/songs/:id", s.getSong)
 	g.GET("/songs/:id/download", s.downloadSong)

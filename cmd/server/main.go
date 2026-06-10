@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -27,7 +28,27 @@ func main() {
 	addr := flag.String("addr", ":8080", "listen address")
 	backing := flag.String("backing", "", "directory for uploaded backing tracks (default: <db dir>/backing)")
 	dev := flag.Bool("dev", false, "enable permissive CORS for the Vite dev server")
+
+	// Header-based auth (populated by an upstream SSO proxy). Each -auth-*-group
+	// accepts a comma-separated list. Auth turns on once ro/rw groups are set.
+	authUserHeader := flag.String("auth-user-header", envOr("AUTH_USER_HEADER", "Remote-User"), "header carrying the authenticated username")
+	authNameHeader := flag.String("auth-name-header", envOr("AUTH_NAME_HEADER", "Remote-Name"), "header carrying the display name")
+	authGroupsHeader := flag.String("auth-groups-header", envOr("AUTH_GROUPS_HEADER", "Remote-Groups"), "header carrying the user's groups")
+	authROGroup := flag.String("auth-ro-group", os.Getenv("AUTH_RO_GROUP"), "comma-separated read-only groups")
+	authRWGroup := flag.String("auth-rw-group", os.Getenv("AUTH_RW_GROUP"), "comma-separated read-write groups")
+	authAdminGroup := flag.String("auth-admin-group", os.Getenv("AUTH_ADMIN_GROUP"), "comma-separated admin groups (reindex/clearcache); optional")
+	authLogoutURL := flag.String("auth-logout-url", envOr("AUTH_LOGOUT_URL", "https://auth.cosmao.info/logout"), "SSO logout URL the UI redirects to")
 	flag.Parse()
+
+	auth := api.AuthConfig{
+		UserHeader:   *authUserHeader,
+		NameHeader:   *authNameHeader,
+		GroupsHeader: *authGroupsHeader,
+		ROGroups:     api.SplitGroups(*authROGroup),
+		RWGroups:     api.SplitGroups(*authRWGroup),
+		AdminGroups:  api.SplitGroups(*authAdminGroup),
+		LogoutURL:    *authLogoutURL,
+	}
 
 	backingDir := *backing
 	if backingDir == "" {
@@ -53,12 +74,20 @@ func main() {
 	// the chain, but it skips /api so API routes are reached.
 	serveSPA(e, web.Dist())
 
-	api.New(st, *root, backingDir).Register(e)
+	api.New(st, *root, backingDir, auth).Register(e)
 
-	log.Printf("vibescore listening on %s (db=%s)", *addr, *dbPath)
+	log.Printf("vibescore listening on %s (db=%s, auth=%v)", *addr, *dbPath, auth.Enabled())
 	if err := e.Start(*addr); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+}
+
+// envOr returns the environment variable named key, or def when it is unset.
+func envOr(key, def string) string {
+	if v, ok := os.LookupEnv(key); ok {
+		return v
+	}
+	return def
 }
 
 // serveSPA serves the embedded SPA via static middleware. Using middleware

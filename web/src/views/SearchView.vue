@@ -2,6 +2,7 @@
 import { ref, reactive, watch, onMounted, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { searchSongs, getFacets, setStar } from '../api.js'
+import { auth } from '../auth.js'
 
 const router = useRouter()
 const route = useRoute()
@@ -156,9 +157,9 @@ const pageInfo = () => {
     <div v-for="song in result.songs" :key="song.id" class="row" @click="open(song)">
       <span
         class="star-col star"
-        :class="{ on: song.starred }"
-        @click.stop="toggleStar(song)"
-        :title="song.starred ? 'Remove from worked-on songs' : 'Mark as worked on'"
+        :class="{ on: song.starred, disabled: !auth.canWrite }"
+        @click.stop="auth.canWrite && toggleStar(song)"
+        :title="!auth.canWrite ? 'Read-only access' : song.starred ? 'Remove from worked-on songs' : 'Mark as worked on'"
       >{{ song.starred ? '★' : '☆' }}</span>
       <span class="title ellipsis col-title">{{ song.title }}</span>
       <span class="ellipsis muted col-artist">{{ song.artist || '—' }}</span>
