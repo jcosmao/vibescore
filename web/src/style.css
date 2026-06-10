@@ -101,6 +101,32 @@ button:disabled { opacity: 0.5; cursor: default; }
 .filters label { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
 .range-inputs input { width: 70px; }
 
+/* tempo dual-range slider */
+.tempo-filter { gap: 10px; }
+.tempo-filter .tempo-val { font-variant-numeric: tabular-nums; min-width: 56px; }
+.dual-range { position: relative; width: 150px; height: 20px; display: inline-block; }
+.dual-range .dr-track,
+.dual-range .dr-fill {
+  position: absolute; top: 50%; transform: translateY(-50%);
+  height: 4px; border-radius: 2px;
+}
+.dual-range .dr-track { left: 0; right: 0; background: var(--border); }
+.dual-range .dr-fill { background: var(--accent); }
+.dual-range input[type='range'] {
+  position: absolute; left: 0; top: 0; width: 100%; height: 100%; margin: 0;
+  -webkit-appearance: none; appearance: none; background: transparent; pointer-events: none;
+}
+.dual-range input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none; pointer-events: auto;
+  width: 14px; height: 14px; border-radius: 50%;
+  background: var(--accent); border: 2px solid var(--bg); cursor: pointer;
+}
+.dual-range input[type='range']::-moz-range-thumb {
+  pointer-events: auto;
+  width: 14px; height: 14px; border-radius: 50%;
+  background: var(--accent); border: 2px solid var(--bg); cursor: pointer;
+}
+
 .results { margin-top: 16px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .row {
   display: grid;

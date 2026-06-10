@@ -85,6 +85,45 @@ onMounted(async () => {
   runSearch()
 })
 
+// --- tempo dual-range slider --------------------------------------------- //
+// Bounds come from the facets; the two handles drive filters.tempo_min/max. A
+// handle sitting on its bound clears that side so songs with no tempo aren't
+// filtered out until the user actually narrows the range.
+const tempoBounds = computed(() => ({
+  min: facets.value.tempo_min || 0,
+  max: facets.value.tempo_max || 0,
+}))
+const tlo = ref(0)
+const thi = ref(0)
+
+watch(tempoBounds, (b) => {
+  if (b.max <= b.min) return
+  tlo.value = filters.tempo_min === '' ? b.min : Number(filters.tempo_min)
+  thi.value = filters.tempo_max === '' ? b.max : Number(filters.tempo_max)
+})
+
+function applyTempo() {
+  const b = tempoBounds.value
+  filters.tempo_min = tlo.value <= b.min ? '' : tlo.value
+  filters.tempo_max = thi.value >= b.max ? '' : thi.value
+}
+function onTempoLo(e) {
+  tlo.value = Math.min(Number(e.target.value), thi.value)
+  applyTempo()
+}
+function onTempoHi(e) {
+  thi.value = Math.max(Number(e.target.value), tlo.value)
+  applyTempo()
+}
+const tempoFill = computed(() => {
+  const b = tempoBounds.value
+  const span = (b.max - b.min) || 1
+  return {
+    left: ((tlo.value - b.min) / span) * 100 + '%',
+    right: ((b.max - thi.value) / span) * 100 + '%',
+  }
+})
+
 // File type label from the source filename extension (e.g. "GP", "GPX", "MSCZ").
 function fileType(song) {
   const name = song.filename || song.rel_path || ''
@@ -114,11 +153,15 @@ const pageInfo = () => {
   <div class="filters">
     <label>Artist <input type="text" v-model="filters.artist" placeholder="e.g. Bowie" /></label>
     <label>Album <input type="text" v-model="filters.album" /></label>
-    <label class="range-inputs">
+    <label class="tempo-filter">
       Tempo
-      <input type="number" v-model="filters.tempo_min" :placeholder="facets.tempo_min || 'min'" />
-      –
-      <input type="number" v-model="filters.tempo_max" :placeholder="facets.tempo_max || 'max'" />
+      <span class="dual-range" v-if="tempoBounds.max > tempoBounds.min">
+        <span class="dr-track"></span>
+        <span class="dr-fill" :style="tempoFill"></span>
+        <input type="range" :min="tempoBounds.min" :max="tempoBounds.max" :value="tlo" @input="onTempoLo" />
+        <input type="range" :min="tempoBounds.min" :max="tempoBounds.max" :value="thi" @input="onTempoHi" />
+      </span>
+      <span class="tempo-val">{{ tlo }}–{{ thi }}</span>
     </label>
     <label>
       Time sig.
