@@ -76,6 +76,8 @@ func (s *Server) Register(e *echo.Echo) {
 	g.POST("/songs/:id/backing/sync", s.postBackingSync)
 	g.POST("/songs/:id/lyrics/sync", s.postLyricsSync)
 	g.DELETE("/songs/:id/lyrics/sync", s.deleteLyricsSync)
+	g.GET("/openapi.yaml", s.getOpenAPISpec)
+	g.GET("/docs", s.getDocs)
 	g.GET("/facets", s.getFacets)
 	g.POST("/reindex", s.postReindex)
 	g.GET("/reindex/status", s.getReindexStatus)
