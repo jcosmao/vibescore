@@ -20,3 +20,7 @@ web/node_modules/
 
 # os / editor
 .DS_Store
+
+# claude plugin understand-anything
+.understand-anything/
+docs/
