@@ -104,7 +104,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .results { margin-top: 16px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .row {
   display: grid;
-  grid-template-columns: 28px 1fr 1fr 90px 70px 70px 60px;
+  grid-template-columns: 28px 1fr 1fr 70px 64px 90px 70px 70px 60px;
   gap: 12px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--border);
@@ -119,6 +119,16 @@ button:disabled { opacity: 0.5; cursor: default; }
 .row .num { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .star-col { text-align: center; }
+.col-backing, .col-type { text-align: center; }
+.col-backing.has-backing { color: var(--accent); font-weight: 600; }
+
+/* phone: keep only title / artist / backing */
+@media (max-width: 640px) {
+  .row {
+    grid-template-columns: 28px 1fr 1fr 70px;
+  }
+  .col-type, .col-key, .col-tempo, .col-time, .col-bars { display: none; }
+}
 .star { cursor: pointer; color: var(--muted); font-size: 16px; line-height: 1; }
 .star:hover { color: var(--accent); }
 .star.on { color: var(--accent); }

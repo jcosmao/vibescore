@@ -84,6 +84,13 @@ onMounted(async () => {
   runSearch()
 })
 
+// File type label from the source filename extension (e.g. "GP", "GPX", "MSCZ").
+function fileType(song) {
+  const name = song.filename || song.rel_path || ''
+  const dot = name.lastIndexOf('.')
+  return dot >= 0 ? name.slice(dot + 1).toUpperCase() : '—'
+}
+
 const pageInfo = () => {
   const from = result.value.total ? offset.value + 1 : 0
   const to = Math.min(offset.value + limit, result.value.total)
@@ -133,12 +140,14 @@ const pageInfo = () => {
   <div class="results">
     <div class="row head">
       <span class="star-col"></span>
-      <span @click="setSort('title')" style="cursor:pointer">Title</span>
-      <span @click="setSort('artist')" style="cursor:pointer">Artist</span>
-      <span>Key</span>
-      <span class="num" @click="setSort('tempo')" style="cursor:pointer">Tempo</span>
-      <span class="num">Time</span>
-      <span class="num" @click="setSort('bars')" style="cursor:pointer">Bars</span>
+      <span class="col-title" @click="setSort('title')" style="cursor:pointer">Title</span>
+      <span class="col-artist" @click="setSort('artist')" style="cursor:pointer">Artist</span>
+      <span class="col-backing" title="Backing track">Backing</span>
+      <span class="col-type">Type</span>
+      <span class="col-key">Key</span>
+      <span class="num col-tempo" @click="setSort('tempo')" style="cursor:pointer">Tempo</span>
+      <span class="num col-time">Time</span>
+      <span class="num col-bars" @click="setSort('bars')" style="cursor:pointer">Bars</span>
     </div>
     <div v-if="loading && !result.songs.length" class="state">Loading…</div>
     <div v-else-if="!result.songs.length" class="state">
@@ -151,12 +160,18 @@ const pageInfo = () => {
         @click.stop="toggleStar(song)"
         :title="song.starred ? 'Remove from worked-on songs' : 'Mark as worked on'"
       >{{ song.starred ? '★' : '☆' }}</span>
-      <span class="title ellipsis">{{ song.title }}</span>
-      <span class="ellipsis muted">{{ song.artist || '—' }}</span>
-      <span class="muted">{{ song.key || '—' }}</span>
-      <span class="num">{{ song.tempo_bpm || '—' }}</span>
-      <span class="num">{{ song.time_signatures || '—' }}</span>
-      <span class="num">{{ song.bars }}</span>
+      <span class="title ellipsis col-title">{{ song.title }}</span>
+      <span class="ellipsis muted col-artist">{{ song.artist || '—' }}</span>
+      <span
+        class="col-backing"
+        :class="song.backing ? 'has-backing' : 'muted'"
+        :title="song.backing ? 'Has backing track' : 'No backing track'"
+      >{{ song.backing ? '✓' : '—' }}</span>
+      <span class="col-type muted">{{ fileType(song) }}</span>
+      <span class="muted col-key">{{ song.key || '—' }}</span>
+      <span class="num col-tempo">{{ song.tempo_bpm || '—' }}</span>
+      <span class="num col-time">{{ song.time_signatures || '—' }}</span>
+      <span class="num col-bars">{{ song.bars }}</span>
     </div>
   </div>
 
