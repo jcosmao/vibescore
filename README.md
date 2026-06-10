@@ -49,6 +49,25 @@ make serve ROOT=~/path/to/GuitarPro DB=vibescore.db
 > The server needs `--root`: the database stores only a **relative** path and
 > reconstructs the absolute path from `--root` (so the database is portable).
 
+### Docker
+
+A multi-stage `Dockerfile` builds the SPA and a static server binary (no cgo)
+into a small Alpine image.
+
+```sh
+docker build -t vibescore .
+
+docker run -p 8080:8080 \
+  -v ~/path/to/GuitarPro:/music:ro \
+  -v vibescore-data:/data \
+  vibescore
+```
+
+- Mount the collection at `/music` (read-only is fine).
+- The `/data` volume holds the index database and uploaded backing tracks.
+- First run: the index is empty — click **Réindexer** in the UI (or
+  `POST /api/reindex`) to scan the collection.
+
 ### Frontend development
 
 ```sh

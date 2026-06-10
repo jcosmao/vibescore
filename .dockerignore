@@ -1,0 +1,16 @@
+.git
+.gitignore
+web/node_modules
+web/dist
+bin/
+*.db
+*.db-wal
+*.db-shm
+backing/
+testdata/
+docs/
+assets/
+.understand-anything/
+*.md
+Dockerfile
+.dockerignore
