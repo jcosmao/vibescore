@@ -304,11 +304,14 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 	}
 	var chordEvents []chordEvent
 	barChords := map[int][]string{}
+	barDurs := map[int][]float64{}
 	last := ""
 	if chordPos >= 0 {
 		for bi, mb := range masterBars {
 			tt := barStart[bi]
 			var seq []string
+			var onsets []float64 // bar-relative beat where each seq chord starts
+			barBeat := 0.0
 			for _, b := range voiceBeats(barFor(mb, chordPos)) {
 				if b == nil {
 					continue
@@ -318,6 +321,7 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 					if nm != "" {
 						if len(seq) == 0 || seq[len(seq)-1] != nm {
 							seq = append(seq, nm)
+							onsets = append(onsets, barBeat)
 						}
 						if nm != last {
 							chordEvents = append(chordEvents, chordEvent{tt, nm})
@@ -325,9 +329,12 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 						}
 					}
 				}
-				tt += duration(attr(b.SelectElement("Rhythm"), "ref"))
+				d := duration(attr(b.SelectElement("Rhythm"), "ref"))
+				tt += d
+				barBeat += d
 			}
 			barChords[bi] = seq
+			barDurs[bi] = chordDurs(onsets, barBeat)
 		}
 	}
 
@@ -412,7 +419,7 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 		if bc == nil {
 			bc = []string{}
 		}
-		sections[cur].Bars = append(sections[cur].Bars, Bar{Bar: bi + 1, Chords: bc})
+		sections[cur].Bars = append(sections[cur].Bars, Bar{Bar: bi + 1, Chords: bc, Durs: barDurs[bi]})
 	}
 
 	// ---- attach lyrics to each section, by the bar each syllable sits in ----

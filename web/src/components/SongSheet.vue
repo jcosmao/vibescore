@@ -195,7 +195,9 @@ function barCells(bars) {
     if (ch.length) {
       const rep = last && ch.length === last.length && ch.every((c, k) => c === last[k])
       last = ch
-      return { kind: rep ? 'repeat' : 'chord', chords: ch }
+      // weights: beat-duration per chord so cells size proportionally (2/1/1).
+      const weights = (b.durs && b.durs.length === ch.length) ? b.durs : ch.map(() => 1)
+      return { kind: rep ? 'repeat' : 'chord', chords: ch, weights }
     }
     if (last) {
       // No chord change this bar: only the previous bar's LAST chord sustains.
@@ -204,9 +206,9 @@ function barCells(bars) {
       const carried = [last[last.length - 1]]
       const rep = last.length === 1
       last = carried
-      return { kind: rep ? 'repeat' : 'chord', chords: carried }
+      return { kind: rep ? 'repeat' : 'chord', chords: carried, weights: [1] }
     }
-    return { kind: 'rest', chords: [] }
+    return { kind: 'rest', chords: [], weights: [1] }
   })
 }
 const sectionCells = computed(() => (view.value.sections || []).map((s) => barCells(s.bars || [])))
@@ -504,16 +506,17 @@ function tokenizeRow(row) {
             title="same chord repeated"
           >%</span>
 
-          <!-- chord change: the chord name(s) -->
+          <!-- chord change: the chord name(s), sized by beat-duration -->
           <template v-else>
             <span
-              v-for="c in sectionCells[si][bi].chords"
-              :key="c"
+              v-for="(c, ci) in sectionCells[si][bi].chords"
+              :key="ci"
               class="chip"
-              :style="{ color: chordColor(c), borderColor: chordColor(c) }"
+              :class="{ multi: sectionCells[si][bi].chords.length > 1 }"
+              :style="{ color: chordColor(c), borderColor: chordColor(c), flexGrow: sectionCells[si][bi].weights[ci] }"
             >
               <span class="chip-name">{{ c }}</span>
-              <span class="chip-deg" v-if="degree(c)">{{ degree(c) }}</span>
+              <span class="chip-deg" v-if="degree(c) && sectionCells[si][bi].chords.length === 1">{{ degree(c) }}</span>
               <!-- one hover popover: annotation override (diagram + comment) when
                    present, else the chord's own diagram -->
               <span
@@ -616,6 +619,15 @@ function tokenizeRow(row) {
   border-radius: 5px;
   white-space: nowrap;
   cursor: default;
+}
+/* multiple chords in a bar: shrink to fit the proportional cells, drop degree */
+.chip.multi {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 2px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .chip-deg {
   font-size: 10px;

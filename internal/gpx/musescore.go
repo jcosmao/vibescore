@@ -88,7 +88,8 @@ type sylOnset struct {
 // staffData is one instrument's extracted timeline.
 type staffData struct {
 	name        string
-	barChords   map[int][]string // bar index -> ordered, de-duplicated chord names
+	barChords   map[int][]string  // bar index -> ordered, de-duplicated chord names
+	barDurs     map[int][]float64 // bar index -> beat-duration parallel to barChords
 	chordEvents []chordOnset
 	syls        []sylOnset
 	rehearsals  map[int]string // bar index -> section name
@@ -149,10 +150,13 @@ func (museScoreParser) ParseSong(doc []byte) (Song, error) {
 	}
 
 	var barChords map[int][]string
+	var barDurs map[int][]float64
 	if chordIdx >= 0 {
 		barChords = datas[chordIdx].barChords
+		barDurs = datas[chordIdx].barDurs
 	} else {
 		barChords = map[int][]string{}
+		barDurs = map[int][]float64{}
 	}
 
 	// ---- sections (one per RehearsalMark, plus an implicit opener) ----
@@ -171,7 +175,7 @@ func (museScoreParser) ParseSong(doc []byte) (Song, error) {
 			bc = []string{}
 		}
 		cur := len(sections) - 1
-		sections[cur].Bars = append(sections[cur].Bars, Bar{Bar: bi + 1, Chords: bc})
+		sections[cur].Bars = append(sections[cur].Bars, Bar{Bar: bi + 1, Chords: bc, Durs: barDurs[bi]})
 	}
 
 	// ---- lyrics + aligned chords per section ----
@@ -237,7 +241,7 @@ func (museScoreParser) ParseSong(doc []byte) (Song, error) {
 // walkStaff walks one <Staff>'s measures in order, accumulating absolute-time
 // chord changes, per-bar chord sequences, lyric syllables, and section marks.
 func walkStaff(st *etree.Element, name string) staffData {
-	d := staffData{name: name, barChords: map[int][]string{}, rehearsals: map[int]string{}}
+	d := staffData{name: name, barChords: map[int][]string{}, barDurs: map[int][]float64{}, rehearsals: map[int]string{}}
 	measures := st.SelectElements("Measure")
 	d.nbars = len(measures)
 	d.barStart = make([]float64, len(measures))
@@ -251,6 +255,7 @@ func walkStaff(st *etree.Element, name string) staffData {
 		voices := m.SelectElements("voice")
 		barQ := sigQuarters(cursig)
 		var seq []string
+		var onsets []float64 // bar-relative beat where each seq chord starts
 		var last string
 		hasChordVoice := false
 		for vi, v := range voices {
@@ -275,6 +280,7 @@ func walkStaff(st *etree.Element, name string) staffData {
 						if nm := harmonyName(el); nm != "" {
 							if len(seq) == 0 || seq[len(seq)-1] != nm {
 								seq = append(seq, nm)
+								onsets = append(onsets, beat)
 							}
 							if nm != last {
 								d.chordEvents = append(d.chordEvents, chordOnset{t + beat, nm})
@@ -304,6 +310,7 @@ func walkStaff(st *etree.Element, name string) staffData {
 		}
 		if len(seq) > 0 {
 			d.barChords[bi] = seq
+			d.barDurs[bi] = chordDurs(onsets, barQ)
 		}
 		t += barQ
 	}

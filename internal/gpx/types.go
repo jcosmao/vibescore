@@ -26,10 +26,38 @@ type Chord struct {
 	BaseFret int    `json:"base_fret"`
 }
 
-// Bar holds the chord names sounding within a single bar.
+// Bar holds the chord names sounding within a single bar, plus the duration
+// (in quarter-note beats) each chord occupies. Durs is parallel to Chords; it
+// lets the UI size chord cells proportionally. Older cached docs may omit it.
 type Bar struct {
-	Bar    int      `json:"bar"`
-	Chords []string `json:"chords"`
+	Bar    int       `json:"bar"`
+	Chords []string  `json:"chords"`
+	Durs   []float64 `json:"durs,omitempty"`
+}
+
+// chordDurs converts per-chord onsets (bar-relative beats) and the total bar
+// length into the beat-duration each chord occupies. The first chord absorbs
+// any lead-in rest so the durations sum to barLen.
+func chordDurs(onsets []float64, barLen float64) []float64 {
+	if len(onsets) == 0 {
+		return nil
+	}
+	durs := make([]float64, len(onsets))
+	for i := range onsets {
+		start := onsets[i]
+		if i == 0 {
+			start = 0
+		}
+		end := barLen
+		if i+1 < len(onsets) {
+			end = onsets[i+1]
+		}
+		if end < start {
+			end = start
+		}
+		durs[i] = end - start
+	}
+	return durs
 }
 
 // LyricChord places a chord name at a character offset within a section's lyric
