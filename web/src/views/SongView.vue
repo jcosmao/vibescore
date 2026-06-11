@@ -17,7 +17,6 @@ const sheet = ref(null)
 
 const transpose = computed(() => (song.value && song.value.transpose) || 0)
 
-function doPrint() { window.print() }
 function addNote() { sheet.value?.startNote() }
 
 async function saveNote(text) {
@@ -102,11 +101,6 @@ watch(() => props.id, (id) => load(id), { immediate: true })
         <button v-if="!song.note" class="ico" @click="addNote" :disabled="!auth.canWrite" :title="auth.canWrite ? 'Add a note' : 'Read-only access'">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
-          </svg>
-        </button>
-        <button class="ico" @click="doPrint" title="Print / PDF">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M6 9V3h12v6" /><path d="M6 18H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="7" rx="1" />
           </svg>
         </button>
         <a class="ico" :href="'/api/songs/' + encodeURIComponent(id) + '/download'" download title="Download source file">

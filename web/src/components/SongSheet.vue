@@ -491,49 +491,52 @@ function tokenizeRow(row) {
             :title="!auth.canWrite ? 'Read-only access' : annMap[sec.start_bar + bi] ? 'Annotation (click to edit)' : 'Add annotation'"
           >{{ annMap[sec.start_bar + bi] ? '📝' : '＋' }}</button>
 
-          <!-- rest: no chord sounding yet (leading bars) -->
-          <span
-            v-if="sectionCells[si][bi].kind === 'rest'"
-            class="chip empty"
-            title="rest / no chord"
-          >𝄽</span>
-
-          <!-- repeat: same chord as previous bar (struck again, % simile) -->
-          <span
-            v-else-if="sectionCells[si][bi].kind === 'repeat'"
-            class="chip repeat"
-            :style="{ color: chordColor(sectionCells[si][bi].chords[0]), borderColor: chordColor(sectionCells[si][bi].chords[0]) }"
-            title="same chord repeated"
-          >%</span>
-
-          <!-- chord change: the chord name(s), sized by beat-duration -->
-          <template v-else>
+          <!-- screen layout: weighted chord chips with hover popovers -->
+          <span class="bar-screen">
+            <!-- rest: no chord sounding yet (leading bars) -->
             <span
-              v-for="(c, ci) in sectionCells[si][bi].chords"
-              :key="ci"
-              class="chip"
-              :class="{ multi: sectionCells[si][bi].chords.length > 1 }"
-              :style="{ color: chordColor(c), borderColor: chordColor(c), flexGrow: sectionCells[si][bi].weights[ci] }"
-            >
-              <span class="chip-name">{{ c }}</span>
-              <span class="chip-deg" v-if="degree(c) && sectionCells[si][bi].chords.length === 1">{{ degree(c) }}</span>
-              <!-- one hover popover: annotation override (diagram + comment) when
-                   present, else the chord's own diagram -->
+              v-if="sectionCells[si][bi].kind === 'rest'"
+              class="chip empty"
+              title="rest / no chord"
+            >𝄽</span>
+
+            <!-- repeat: same chord as previous bar (struck again, % simile) -->
+            <span
+              v-else-if="sectionCells[si][bi].kind === 'repeat'"
+              class="chip repeat"
+              :style="{ color: chordColor(sectionCells[si][bi].chords[0]), borderColor: chordColor(sectionCells[si][bi].chords[0]) }"
+              title="same chord repeated"
+            >%</span>
+
+            <!-- chord change: the chord name(s), sized by beat-duration -->
+            <template v-else>
               <span
-                class="chip-pop"
-                v-if="popDiagram(sec.start_bar + bi, c) || annMap[sec.start_bar + bi]?.text"
+                v-for="(c, ci) in sectionCells[si][bi].chords"
+                :key="ci"
+                class="chip"
+                :class="{ multi: sectionCells[si][bi].chords.length > 1 }"
+                :style="{ color: chordColor(c), borderColor: chordColor(c), flexGrow: sectionCells[si][bi].weights[ci] }"
               >
-                <div class="annot-text" v-if="annMap[sec.start_bar + bi]?.text">{{ annMap[sec.start_bar + bi].text }}</div>
-                <ChordDiagram
-                  v-if="popDiagram(sec.start_bar + bi, c)"
-                  :name="popDiagram(sec.start_bar + bi, c).name"
-                  :frets="popDiagram(sec.start_bar + bi, c).frets"
-                  :base-fret="popDiagram(sec.start_bar + bi, c).base_fret"
-                  :color="chordColor(c)"
-                />
+                <span class="chip-name">{{ c }}</span>
+                <span class="chip-deg" v-if="degree(c) && sectionCells[si][bi].chords.length === 1">{{ degree(c) }}</span>
+                <!-- one hover popover: annotation override (diagram + comment) when
+                     present, else the chord's own diagram -->
+                <span
+                  class="chip-pop"
+                  v-if="popDiagram(sec.start_bar + bi, c) || annMap[sec.start_bar + bi]?.text"
+                >
+                  <div class="annot-text" v-if="annMap[sec.start_bar + bi]?.text">{{ annMap[sec.start_bar + bi].text }}</div>
+                  <ChordDiagram
+                    v-if="popDiagram(sec.start_bar + bi, c)"
+                    :name="popDiagram(sec.start_bar + bi, c).name"
+                    :frets="popDiagram(sec.start_bar + bi, c).frets"
+                    :base-fret="popDiagram(sec.start_bar + bi, c).base_fret"
+                    :color="chordColor(c)"
+                  />
+                </span>
               </span>
-            </span>
-          </template>
+            </template>
+          </span>
 
           <!-- annotation editor (opens on click of the marker) -->
           <div v-if="openBar === sec.start_bar + bi && editing" class="annot-pop">
@@ -595,6 +598,8 @@ function tokenizeRow(row) {
   border-left: 3px solid var(--muted);
   border-radius: 6px;
 }
+/* the screen chips are the flex children of .bar */
+.bar-screen { display: contents; }
 .barnum {
   position: absolute;
   top: 1px;
@@ -626,6 +631,10 @@ function tokenizeRow(row) {
   font-weight: 600;
   padding: 3px 2px;
   min-width: 0;
+}
+/* clip the name only (not the chip) so the hover popover can still escape */
+.chip.multi .chip-name {
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
