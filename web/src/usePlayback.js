@@ -1,7 +1,7 @@
 import { computed, reactive, ref, watch, onMounted, onUnmounted } from 'vue'
 import { createPlayer, previewSynth } from './playback.js'
 import { guess } from 'web-audio-beat-detector'
-import { uploadBacking, deleteBacking, setBackingSync, backingAudioUrl } from './api.js'
+import { addBackingTrack, deleteBackingTrack, updateBackingTrack, reorderBackingTracks, setBackingSync, backingTrackAudioUrl } from './api.js'
 
 // usePlayback owns the whole playback subsystem of the song sheet: the synth
 // engine, the real backing-track player, the metronome, transport state and
@@ -113,10 +113,156 @@ export function usePlayback({ props, view, meta, emit }) {
     if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }
 
-  // --- backing track (real audio synced to the bar grid) ---
-  const hasBacking = computed(() => !!props.song.backing)
+  // --- backing tracks (one or more real-audio stems synced to the bar grid) ---
+  // Every stem of a song shares the same timeline (offset/bpm/markers); they play
+  // together. The first stem is the "master" that drives the bar grid + metronome;
+  // the others are kept in lock-step and drift-corrected each frame.
+  // local display order (tids) so drag-reordering reflects instantly; persisted.
+  const trackOrder = ref([])
+  const trackById = computed(() => {
+    const m = {}
+    for (const t of (props.song.backing_tracks || [])) m[t.id] = t
+    return m
+  })
+  const tracks = computed(() => trackOrder.value.map((id) => trackById.value[id]).filter(Boolean))
+  const hasBacking = computed(() => tracks.value.length > 0)
   const trackOpen = ref(false)
-  const audioEl = ref(null)
+  // opening the track settings disables auto-scroll (user is editing the mix,
+  // not following along), re-enables it on close
+  watch(trackOpen, (open) => { autoscroll.value = !open })
+  // Web Audio engine. Every stem is decoded into an AudioBuffer and played through
+  // its own GainNode from a SINGLE AudioContext clock, so all stems are
+  // sample-accurate in sync (separate <audio> elements inevitably drift).
+  let actx = null
+  let masterGain = null
+  const buffers = new Map()    // tid -> AudioBuffer
+  const trackGains = new Map() // tid -> GainNode
+  const sources = new Map()    // tid -> AudioBufferSourceNode (only while playing)
+  const buffersReady = ref(false)
+  let startCtxTime = 0         // actx time when the running sources were started
+  let startOffset = 0          // playback position (s) at that moment
+  let pausedAt = 0             // position (s) while paused / before first play
+
+  function ensureCtx() {
+    if (!actx) {
+      actx = new (window.AudioContext || window.webkitAudioContext)()
+      masterGain = actx.createGain()
+      masterGain.connect(actx.destination)
+    }
+    return actx
+  }
+  function gainFor(tid) {
+    let g = trackGains.get(tid)
+    if (!g) { g = ensureCtx().createGain(); g.connect(masterGain); trackGains.set(tid, g) }
+    return g
+  }
+  function recomputeDur() {
+    let d = 0
+    for (const b of buffers.values()) d = Math.max(d, b.duration)
+    masterDur.value = d
+  }
+  async function loadBuffers() {
+    if (!tracks.value.length) return
+    ensureCtx()
+    await Promise.all(tracks.value.map(async (t) => {
+      if (buffers.has(t.id)) return
+      const res = await fetch(backingTrackAudioUrl(props.songId, t.id))
+      const buf = await actx.decodeAudioData(await res.arrayBuffer())
+      buffers.set(t.id, buf)
+      gainFor(t.id)
+      applyTrackAudio(t.id)
+    }))
+    applyMaster()
+    recomputeDur()
+    buffersReady.value = true
+  }
+  function pruneBuffers() {
+    const live = new Set(tracks.value.map((t) => t.id))
+    for (const tid of [...buffers.keys()]) if (!live.has(tid)) buffers.delete(tid)
+    for (const tid of [...trackGains.keys()]) if (!live.has(tid)) { trackGains.get(tid).disconnect(); trackGains.delete(tid) }
+    recomputeDur()
+  }
+  // current playback position in seconds
+  function currentPos() {
+    if (playing.value && usingBacking && actx) return startOffset + (actx.currentTime - startCtxTime)
+    return pausedAt
+  }
+  function startSources(offset) {
+    stopSources()
+    ensureCtx()
+    const when = actx.currentTime + 0.04 // tiny shared lead so all stems start together
+    for (const t of tracks.value) {
+      const buf = buffers.get(t.id)
+      if (!buf || offset >= buf.duration) continue
+      const src = actx.createBufferSource()
+      src.buffer = buf
+      src.connect(gainFor(t.id))
+      src.start(when, Math.max(0, offset))
+      sources.set(t.id, src)
+    }
+    startCtxTime = when
+    startOffset = offset
+  }
+  function stopSources() {
+    for (const s of sources.values()) { try { s.stop() } catch (e) { /* already stopped */ } s.disconnect() }
+    sources.clear()
+  }
+  // live-editable per-track mix (seeded from the server, persisted on change)
+  const trackName = reactive({})
+  const trackVol = reactive({})   // linear gain 0..1
+  const trackMuted = reactive({})
+  watch(() => props.song.backing_tracks, (ts) => {
+    const list = (ts || []).slice().sort((a, b) => a.sort - b.sort)
+    trackOrder.value = list.map((t) => t.id)
+    for (const t of list) {
+      if (trackName[t.id] == null) trackName[t.id] = t.name
+      if (trackVol[t.id] == null) trackVol[t.id] = t.volume
+      if (trackMuted[t.id] == null) trackMuted[t.id] = t.muted
+    }
+  }, { immediate: true, deep: true })
+  // (re)load audio buffers whenever the set of tracks changes
+  watch(() => tracks.value.map((t) => t.id).join(','), () => {
+    buffersReady.value = false
+    pruneBuffers()
+    loadBuffers().catch(() => {})
+  }, { immediate: true })
+  // stable auto color per track, derived from its name (first = master)
+  function colorFor(name) {
+    let h = 0
+    const s = name || ''
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0
+    return `hsl(${h % 360} 60% 45%)`
+  }
+  // move a stem from one position to another; first stem becomes the master
+  function moveTrack(fromIdx, toIdx) {
+    const o = trackOrder.value.slice()
+    if (fromIdx < 0 || fromIdx >= o.length || toIdx < 0 || toIdx >= o.length || fromIdx === toIdx) return
+    const [x] = o.splice(fromIdx, 1)
+    o.splice(toIdx, 0, x)
+    trackOrder.value = o
+    if (props.songId != null) reorderBackingTracks(props.songId, o).catch(() => {})
+  }
+  function applyTrackAudio(tid) {
+    const g = trackGains.get(tid)
+    if (!g) return
+    const v = trackVol[tid]
+    g.gain.value = trackMuted[tid] ? 0 : Math.max(0, v == null ? 1 : v)
+  }
+  function applyMaster() {
+    if (masterGain) masterGain.gain.value = masterMuted.value ? 0 : Math.max(0, masterVol.value)
+  }
+  const persistTimers = {}
+  function persistTrack(tid) {
+    clearTimeout(persistTimers[tid])
+    persistTimers[tid] = setTimeout(() => {
+      updateBackingTrack(props.songId, tid, {
+        name: trackName[tid], volume: trackVol[tid], muted: trackMuted[tid],
+      }).catch(() => {})
+    }, 400)
+  }
+  function setTrackVolume(tid, v) { trackVol[tid] = v; applyTrackAudio(tid); persistTrack(tid) }
+  function toggleTrackMuted(tid) { trackMuted[tid] = !trackMuted[tid]; applyTrackAudio(tid); persistTrack(tid) }
+  function renameTrack(tid, name) { trackName[tid] = name; persistTrack(tid) }
   const offset = ref(0) // seconds where bar 1 starts in the audio
   const posIdxF = ref(0) // live fractional bar index (for the position readout)
   const posAudio = ref(0) // live audio time
@@ -130,6 +276,25 @@ export function usePlayback({ props, view, meta, emit }) {
   let usingBacking = false
   let raf = null
 
+  // master mix bus: a global volume + mute applied on top of every stem, plus the
+  // single seek that scrubs all stems. Per-stem sliders only set that stem's gain.
+  const masterVol = ref(1)
+  const masterMuted = ref(false)
+  function setMasterVolume(v) { masterVol.value = v; applyMaster() }
+  function toggleMasterMuted() { masterMuted.value = !masterMuted.value; applyMaster() }
+  // master transport: a single custom seek bar that scrubs every stem at once.
+  const masterDur = ref(0)
+  const masterCur = ref(0)
+  function seekTo(t) {
+    const v = Math.max(0, Math.min(masterDur.value || t, t))
+    pausedAt = v
+    masterCur.value = v
+    posAudio.value = v
+    posIdxF.value = timeToIndex(v)
+    if (playing.value && usingBacking) { startSources(v); resyncClicks() }
+  }
+  function seekMaster(v) { seekTo(v) }
+
   // load saved sync (offset, trackBpm, markers)
   {
     const s = props.song.backing_sync
@@ -137,6 +302,8 @@ export function usePlayback({ props, view, meta, emit }) {
       const syncData = typeof s === 'string' ? JSON.parse(s) : s
       if (typeof syncData.offset === 'number') offset.value = syncData.offset
       if (typeof syncData.bpm === 'number') trackBpm.value = syncData.bpm
+      if (typeof syncData.master_vol === 'number') masterVol.value = syncData.master_vol
+      if (typeof syncData.master_muted === 'boolean') masterMuted.value = syncData.master_muted
       for (const m of syncData.markers || []) markers[m.bar] = m.time
     }
   }
@@ -211,31 +378,29 @@ export function usePlayback({ props, view, meta, emit }) {
     return raw - offset.value
   }
 
-  // metronome layered over the backing track, scheduled on the audio clock with
-  // look-ahead (rAF would be too jittery). clickCtx is the WebAudio clock.
-  let clickCtx = null
+  // metronome layered over the backing track, scheduled on the SAME AudioContext
+  // clock as the stems with look-ahead (rAF would be too jittery).
   let schedTimer = null
   let lastScheduled = -Infinity // highest beat index already scheduled
   function scheduleClick(when, accent) {
-    const o = clickCtx.createOscillator()
-    const g = clickCtx.createGain()
+    const o = actx.createOscillator()
+    const g = actx.createGain()
     o.type = 'square'
     o.frequency.value = accent ? 1568 : 880
     const vol = Math.pow(10, (metroVol.value || -14) / 20) * (accent ? 1 : 0.6)
     g.gain.setValueAtTime(vol, when)
     g.gain.exponentialRampToValueAtTime(0.0001, when + 0.05)
-    o.connect(g).connect(clickCtx.destination)
+    o.connect(g).connect(actx.destination) // bypass masterGain so mute-all doesn't kill clicks
     o.start(when)
     o.stop(when + 0.06)
   }
   function clickScheduler() {
     if (!playing.value || !usingBacking) { schedTimer = null; return }
-    const audio = audioEl.value
-    if (metronome.value && audio && !audio.paused) {
+    if (metronome.value && actx) {
       const bpb = beatsPerBar.value
-      const now = audio.currentTime
+      const now = currentPos()
       const horizon = now + 0.15
-      // derive the beat range from the *current* audio time each tick (so seeks /
+      // derive the beat range from the *current* position each tick (so seeks /
       // pauses never leave a stale counter), skipping beats already scheduled.
       let beat = Math.max(Math.ceil(timeToIndex(now) * bpb), lastScheduled + 1)
       for (let guard = 0; guard < 64; guard++) {
@@ -244,7 +409,7 @@ export function usePlayback({ props, view, meta, emit }) {
         if (beatTime >= now - 0.03) {
           const bib = ((beat % bpb) + bpb) % bpb
           const mode = clicks.value[bib] != null ? clicks.value[bib] : bib === 0 ? 2 : 1
-          if (mode > 0) scheduleClick(clickCtx.currentTime + Math.max(0, beatTime - now), mode === 2)
+          if (mode > 0) scheduleClick(actx.currentTime + Math.max(0, beatTime - now), mode === 2)
         }
         lastScheduled = beat
         beat++
@@ -253,31 +418,38 @@ export function usePlayback({ props, view, meta, emit }) {
     schedTimer = setTimeout(clickScheduler, 25)
   }
   function startClicks() {
-    if (!clickCtx) clickCtx = new (window.AudioContext || window.webkitAudioContext)()
     lastScheduled = -Infinity
     clearTimeout(schedTimer)
-    clickCtx.resume().then(() => { if (playing.value && usingBacking) clickScheduler() })
+    ensureCtx().resume().then(() => { if (playing.value && usingBacking) clickScheduler() })
   }
   function stopClicks() { clearTimeout(schedTimer); schedTimer = null }
   function resyncClicks() { lastScheduled = -Infinity } // after a seek
 
-  function startBacking() {
+  // start (or restart) all stems playing from a position, sample-accurately synced
+  async function playFrom(offset) {
     if (player) { player.stop(); player = null }
-    const audio = audioEl.value
-    if (!audio) return
-    if (startBar.value) audio.currentTime = Math.max(0, indexToTime(Math.max(0, idxOfBar(startBar.value))))
-    audio.play()
+    ensureCtx()
+    try { await actx.resume() } catch (e) { /* ignore */ }
+    if (!buffersReady.value) await loadBuffers()
+    startSources(offset)
     playing.value = true
     usingBacking = true
+    resyncClicks()
     startClicks()
     loopBacking()
   }
+  function startBacking() {
+    const t0 = startBar.value ? Math.max(0, indexToTime(Math.max(0, idxOfBar(startBar.value)))) : 0
+    playFrom(t0)
+  }
   function loopBacking() {
     if (!playing.value) return
-    const audio = audioEl.value
-    const idxF = timeToIndex(audio.currentTime)
+    const pos = currentPos()
+    if (masterDur.value && pos >= masterDur.value) { stopBacking(); return } // reached the end
+    const idxF = timeToIndex(pos)
     posIdxF.value = idxF
-    posAudio.value = audio.currentTime
+    posAudio.value = pos
+    masterCur.value = pos
     // floor (not round) so a bar lights up exactly on its downbeat — in sync with
     // the metronome's accented click — and stays lit until the next bar starts.
     const idx = Math.floor(idxF + 1e-3)
@@ -292,19 +464,20 @@ export function usePlayback({ props, view, meta, emit }) {
     raf = requestAnimationFrame(loopBacking)
   }
   function stopBacking() {
-    const audio = audioEl.value
-    if (audio) audio.pause()
+    stopSources()
+    pausedAt = 0
     playing.value = false
     usingBacking = false
     if (raf) cancelAnimationFrame(raf)
     stopClicks()
     currentBar.value = 0
+    masterCur.value = 0
+    posAudio.value = 0
   }
 
-  // mark a section's start at the current audio time
+  // mark a section's start at the current playback time
   function markSection(absBar) {
-    const audio = audioEl.value
-    markers[absBar] = audio ? +audio.currentTime.toFixed(2) : 0
+    markers[absBar] = +currentPos().toFixed(2)
   }
   function clearMarker(absBar) { delete markers[absBar] }
   function fmtTime(t) {
@@ -329,13 +502,15 @@ export function usePlayback({ props, view, meta, emit }) {
 
   // persist sync (debounced)
   let syncTimer = null
-  watch([offset, trackBpm, () => ({ ...markers })], () => {
+  watch([offset, trackBpm, masterVol, masterMuted, () => ({ ...markers })], () => {
     if (!hasBacking.value || props.songId == null) return
     clearTimeout(syncTimer)
     syncTimer = setTimeout(() => {
       const data = {
         offset: offset.value,
         bpm: trackBpm.value,
+        master_vol: masterVol.value,
+        master_muted: masterMuted.value,
         markers: Object.keys(markers).map((b) => ({ bar: Number(b), time: markers[b] })),
       }
       setBackingSync(props.songId, data).catch(() => {})
@@ -343,25 +518,30 @@ export function usePlayback({ props, view, meta, emit }) {
   })
 
   async function onLoadTrack(e) {
-    const file = e.target.files && e.target.files[0]
-    if (!file) return
+    const files = e.target.files ? Array.from(e.target.files) : []
+    e.target.value = '' // allow re-picking the same file
+    if (!files.length) return
     try {
-      await uploadBacking(props.songId, file)
-      emit('changed') // reload to pick up the backing url
+      for (const file of files) {
+        const name = file.name.replace(/\.[^.]+$/, '')
+        await addBackingTrack(props.songId, file, name)
+      }
+      emit('changed') // reload to pick up the new track(s)
     } catch (err) { alert(String(err)) }
   }
-  async function removeTrack() {
-    try { await deleteBacking(props.songId); emit('changed') } catch (err) { alert(String(err)) }
+  async function removeTrack(tid) {
+    if (usingBacking) stopBacking()
+    try { await deleteBackingTrack(props.songId, tid); emit('changed') } catch (err) { alert(String(err)) }
   }
   async function detectTempo() {
+    const t0 = tracks.value[0]
+    if (!t0) return
     try {
-      const res = await fetch(backingAudioUrl(props.songId))
-      const buf = await res.arrayBuffer()
-      const ctx = new (window.AudioContext || window.webkitAudioContext)()
-      const audioBuf = await ctx.decodeAudioData(buf)
-      const t = await guess(audioBuf)
-      ctx.close()
-      if (t && t.bpm) trackBpm.value = Math.round(t.bpm)
+      if (!buffersReady.value) await loadBuffers()
+      const buf = buffers.get(t0.id)
+      if (!buf) return
+      const res = await guess(buf)
+      if (res && res.bpm) trackBpm.value = Math.round(res.bpm)
     } catch (err) { alert('Tempo detection failed: ' + err) }
   }
 
@@ -391,8 +571,7 @@ export function usePlayback({ props, view, meta, emit }) {
     if (playing.value) { pausePlayback(); return }
     // resume if already engaged, else start fresh
     if (usingBacking) {
-      const a = audioEl.value
-      if (a) { a.play(); playing.value = true; startClicks(); loopBacking() }
+      playFrom(pausedAt) // resume all stems together from where we paused
     } else if (player) {
       player.resume(); playing.value = true
     } else if (source.value === 'track' && hasBacking.value) {
@@ -402,18 +581,24 @@ export function usePlayback({ props, view, meta, emit }) {
     }
   }
   function pausePlayback() {
-    playing.value = false
-    if (usingBacking) { audioEl.value?.pause(); if (raf) cancelAnimationFrame(raf); stopClicks() }
-    else player?.pause()
+    if (usingBacking) {
+      pausedAt = currentPos() // capture before clearing playing
+      stopSources()
+      playing.value = false
+      if (raf) cancelAnimationFrame(raf)
+      stopClicks()
+    } else {
+      playing.value = false
+      player?.pause()
+    }
   }
 
   function onBarClick(absBar) {
     startBar.value = absBar
     currentBar.value = absBar
-    if (source.value === 'track' && hasBacking.value && audioEl.value) {
-      // jump the audio to that bar (keeps playing if it was)
-      audioEl.value.currentTime = Math.max(0, indexToTime(Math.max(0, idxOfBar(absBar))))
-      resyncClicks()
+    if (source.value === 'track' && hasBacking.value) {
+      // jump to that bar (keeps playing if it was)
+      seekTo(Math.max(0, indexToTime(Math.max(0, idxOfBar(absBar)))))
     } else {
       // synth mode: drop the current/paused engine so the next start is fresh from
       // the clicked bar. If it was playing, restart now (deferred so the shared
@@ -474,6 +659,8 @@ export function usePlayback({ props, view, meta, emit }) {
     player?.stop()
     if (raf) cancelAnimationFrame(raf)
     stopClicks()
+    stopSources()
+    if (actx) { actx.close().catch(() => {}); actx = null }
     window.removeEventListener('keydown', onKey)
   })
 
@@ -486,8 +673,12 @@ export function usePlayback({ props, view, meta, emit }) {
     synth, userPresets, applyPreset, savePreset, deletePreset, testSynth,
     // metronome
     metroVol, clicks, cycleClick,
-    // backing track
-    hasBacking, audioEl, offset, posText, markers,
+    // backing tracks
+    hasBacking, tracks, offset, posText, markers, buffersReady,
+    trackName, trackVol, trackMuted, setTrackVolume, toggleTrackMuted, renameTrack,
+    moveTrack, colorFor,
+    masterVol, masterMuted, setMasterVolume, toggleMasterMuted,
+    masterDur, masterCur, seekMaster,
     detectTempo, onLoadTrack, removeTrack, markSection, clearMarker,
     offsetFromMarker, theoTime, fmtTime, stopBacking, resyncClicks,
     // transport actions

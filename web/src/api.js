@@ -102,20 +102,39 @@ export async function deleteChordOverride(id, name) {
   if (!r.ok && r.status !== 204) throw new Error('reset chord failed: ' + r.status)
 }
 
-export function backingAudioUrl(id) {
-  return '/api/songs/' + encodeURIComponent(id) + '/backing/audio'
+export function backingTrackAudioUrl(id, tid) {
+  return '/api/songs/' + encodeURIComponent(id) + '/backing/tracks/' + encodeURIComponent(tid) + '/audio'
 }
 
-export async function uploadBacking(id, file) {
+export async function addBackingTrack(id, file, name) {
   const fd = new FormData()
   fd.append('file', file)
-  const r = await fetch('/api/songs/' + encodeURIComponent(id) + '/backing', { method: 'POST', body: fd })
+  if (name) fd.append('name', name)
+  const r = await fetch('/api/songs/' + encodeURIComponent(id) + '/backing/tracks', { method: 'POST', body: fd })
   if (!r.ok) throw new Error('upload failed: ' + r.status)
   return r.json()
 }
 
-export async function deleteBacking(id) {
-  const r = await fetch('/api/songs/' + encodeURIComponent(id) + '/backing', { method: 'DELETE' })
+export async function updateBackingTrack(id, tid, patch) {
+  const r = await fetch('/api/songs/' + encodeURIComponent(id) + '/backing/tracks/' + encodeURIComponent(tid), {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  })
+  if (!r.ok && r.status !== 204) throw new Error('update failed: ' + r.status)
+}
+
+export async function reorderBackingTracks(id, order) {
+  const r = await fetch('/api/songs/' + encodeURIComponent(id) + '/backing/tracks/reorder', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ order }),
+  })
+  if (!r.ok && r.status !== 204) throw new Error('reorder failed: ' + r.status)
+}
+
+export async function deleteBackingTrack(id, tid) {
+  const r = await fetch('/api/songs/' + encodeURIComponent(id) + '/backing/tracks/' + encodeURIComponent(tid), { method: 'DELETE' })
   if (!r.ok && r.status !== 204) throw new Error('remove failed: ' + r.status)
 }
 

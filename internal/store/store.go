@@ -30,8 +30,9 @@ type Song struct {
 	Starred        bool   `json:"starred"`
 	Transpose      int    `json:"transpose"`
 	Note           string `json:"note"`         // free-form markdown note for the song
-	Backing        string `json:"backing"`      // backing-track filename (in backing dir), "" if none
-	BackingSync    string `json:"backing_sync"` // JSON sync data {offset, bpm, markers}
+	Backing        string `json:"backing"`       // legacy single backing filename, "" if none
+	BackingCount   int    `json:"backing_count"` // number of backing-track stems
+	BackingSync    string `json:"backing_sync"`  // JSON sync data {offset, bpm, markers}
 	Format         string `json:"format"`
 	Mtime          int64  `json:"-"`
 	Size           int64  `json:"-"`
@@ -88,6 +89,17 @@ CREATE TABLE IF NOT EXISTS chord_overrides (
   diagram_json TEXT NOT NULL,
   PRIMARY KEY (song_id, name)
 );
+
+CREATE TABLE IF NOT EXISTS backing_tracks (
+  id       INTEGER PRIMARY KEY,
+  song_id  INTEGER NOT NULL,
+  name     TEXT NOT NULL DEFAULT '',
+  filename TEXT NOT NULL,
+  volume   REAL NOT NULL DEFAULT 1,
+  muted    INTEGER NOT NULL DEFAULT 0,
+  sort     INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_backing_song ON backing_tracks(song_id);
 `
 
 // Open opens (creating if needed) the index database at path.
@@ -131,6 +143,11 @@ func Open(path string) (*Store, error) {
 	// Added after the rebuild so legacy databases (which drop unknown columns when
 	// migrateDropPath recreates the table) still gain it.
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN lyrics_sync TEXT NOT NULL DEFAULT ''`)
+	// Seed the multi-track table from the legacy single backing column, so songs
+	// indexed before multi-track support keep their existing backing as track 1.
+	_, _ = db.Exec(`INSERT INTO backing_tracks (song_id, name, filename, volume, muted, sort)
+SELECT id, 'Track', backing, 1, 0, 0 FROM songs
+WHERE backing <> '' AND id NOT IN (SELECT song_id FROM backing_tracks)`)
 	return &Store{db: db}, nil
 }
 
@@ -248,13 +265,14 @@ type SearchParams struct {
 }
 
 const selectCols = `id, rel_path, filename, title, artist, album, tempo_bpm,
-                    time_signatures, "key", bars, starred, transpose, note, backing, backing_sync, format, mtime, size`
+                    time_signatures, "key", bars, starred, transpose, note, backing, backing_sync, format, mtime, size,
+                    (SELECT COUNT(*) FROM backing_tracks bt WHERE bt.song_id = songs.id) AS backing_count`
 
 func scanSong(rows *sql.Rows) (Song, error) {
 	var s Song
 	err := rows.Scan(&s.ID, &s.RelPath, &s.Filename, &s.Title, &s.Artist,
 		&s.Album, &s.TempoBPM, &s.TimeSignatures, &s.Key, &s.Bars, &s.Starred,
-		&s.Transpose, &s.Note, &s.Backing, &s.BackingSync, &s.Format, &s.Mtime, &s.Size)
+		&s.Transpose, &s.Note, &s.Backing, &s.BackingSync, &s.Format, &s.Mtime, &s.Size, &s.BackingCount)
 	return s, err
 }
 
@@ -487,6 +505,105 @@ func (s *Store) SetBacking(id int64, filename string) error {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	_, err := s.db.Exec(`UPDATE songs SET backing = ? WHERE id = ?`, filename, id)
+	return err
+}
+
+// BackingTrack is one audio stem of a song's backing (e.g. bass, drums). All
+// tracks of a song share the per-song backing_sync timeline; each has its own
+// playback volume (linear gain) and mute state.
+type BackingTrack struct {
+	ID       int64   `json:"id"`
+	SongID   int64   `json:"song_id"`
+	Name     string  `json:"name"`
+	Filename string  `json:"filename"`
+	Volume   float64 `json:"volume"`
+	Muted    bool    `json:"muted"`
+	Sort     int     `json:"sort"`
+}
+
+// BackingTracks returns a song's backing tracks ordered by sort then id.
+func (s *Store) BackingTracks(songID int64) ([]BackingTrack, error) {
+	rows, err := s.db.Query(`SELECT id, song_id, name, filename, volume, muted, sort
+FROM backing_tracks WHERE song_id = ? ORDER BY sort, id`, songID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BackingTrack
+	for rows.Next() {
+		var t BackingTrack
+		if err := rows.Scan(&t.ID, &t.SongID, &t.Name, &t.Filename, &t.Volume, &t.Muted, &t.Sort); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// GetBackingTrack returns a single backing track by id.
+func (s *Store) GetBackingTrack(id int64) (BackingTrack, error) {
+	var t BackingTrack
+	err := s.db.QueryRow(`SELECT id, song_id, name, filename, volume, muted, sort
+FROM backing_tracks WHERE id = ?`, id).Scan(&t.ID, &t.SongID, &t.Name, &t.Filename, &t.Volume, &t.Muted, &t.Sort)
+	return t, err
+}
+
+// AddBackingTrack inserts a new track for a song (appended after existing ones)
+// and returns its id. The filename is set later via SetBackingTrackFilename once
+// the id (used in the on-disk name) is known.
+func (s *Store) AddBackingTrack(songID int64, name, filename string) (int64, error) {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	var maxSort sql.NullInt64
+	_ = s.db.QueryRow(`SELECT MAX(sort) FROM backing_tracks WHERE song_id = ?`, songID).Scan(&maxSort)
+	res, err := s.db.Exec(`INSERT INTO backing_tracks (song_id, name, filename, volume, muted, sort)
+VALUES (?,?,?,1,0,?)`, songID, name, filename, maxSort.Int64+1)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// SetBackingTrackFilename updates the on-disk filename of a track.
+func (s *Store) SetBackingTrackFilename(id int64, filename string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`UPDATE backing_tracks SET filename = ? WHERE id = ?`, filename, id)
+	return err
+}
+
+// UpdateBackingTrack updates a track's name, volume and mute state.
+func (s *Store) UpdateBackingTrack(id int64, name string, volume float64, muted bool) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`UPDATE backing_tracks SET name = ?, volume = ?, muted = ? WHERE id = ?`,
+		name, volume, muted, id)
+	return err
+}
+
+// ReorderBackingTracks sets each track's sort to its position in ids (tracks not
+// belonging to songID are ignored). Used to persist drag-reordering of stems.
+func (s *Store) ReorderBackingTracks(songID int64, ids []int64) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	for i, id := range ids {
+		if _, err := tx.Exec(`UPDATE backing_tracks SET sort = ? WHERE id = ? AND song_id = ?`, i, id, songID); err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// DeleteBackingTrack removes a track row by id.
+func (s *Store) DeleteBackingTrack(id int64) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM backing_tracks WHERE id = ?`, id)
 	return err
 }
 

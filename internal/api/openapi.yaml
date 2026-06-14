@@ -224,10 +224,10 @@ paths:
       responses:
         "204": { description: Deleted }
 
-  /songs/{id}/backing:
+  /songs/{id}/backing/tracks:
     post:
-      summary: Upload a backing audio track
-      operationId: uploadBacking
+      summary: Add a backing audio track (stem) to the song
+      operationId: addBackingTrack
       parameters: [{ $ref: "#/components/parameters/id" }]
       requestBody:
         required: true
@@ -237,28 +237,52 @@ paths:
               type: object
               properties:
                 file: { type: string, format: binary }
+                name: { type: string, description: 'Track label, e.g. bass, drums' }
               required: [file]
       responses:
         "200":
-          description: Stored backing filename
+          description: The created track
           content:
             application/json:
-              schema:
-                type: object
-                properties: { backing: { type: string } }
+              schema: { $ref: "#/components/schemas/BackingTrack" }
         "503": { description: Backing storage not configured }
+
+  /songs/{id}/backing/tracks/{tid}:
+    patch:
+      summary: Update a track's name, volume or mute state
+      operationId: updateBackingTrack
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+        - { name: tid, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                volume: { type: number, description: 'Linear gain 0..1' }
+                muted: { type: boolean }
+      responses:
+        "204": { description: Updated }
+        "404": { description: Track not found }
     delete:
-      summary: Remove the backing track (file + db ref + sync)
-      operationId: deleteBacking
-      parameters: [{ $ref: "#/components/parameters/id" }]
+      summary: Remove one track (clears per-song sync when it was the last)
+      operationId: deleteBackingTrack
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+        - { name: tid, in: path, required: true, schema: { type: integer } }
       responses:
         "204": { description: Deleted }
 
-  /songs/{id}/backing/audio:
+  /songs/{id}/backing/tracks/{tid}/audio:
     get:
-      summary: Stream the backing audio (Range-enabled)
-      operationId: getBackingAudio
-      parameters: [{ $ref: "#/components/parameters/id" }]
+      summary: Stream a track's audio (Range-enabled)
+      operationId: getBackingTrackAudio
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+        - { name: tid, in: path, required: true, schema: { type: integer } }
       responses:
         "200":
           description: Audio file
@@ -417,6 +441,9 @@ components:
             transpose: { type: integer }
             note: { type: string }
             backing: { type: string }
+            backing_tracks:
+              type: array
+              items: { $ref: "#/components/schemas/BackingTrack" }
             backing_sync: { $ref: "#/components/schemas/BackingSync" }
             chord_overrides:
               type: array
@@ -505,9 +532,21 @@ components:
           allOf: [{ $ref: "#/components/schemas/Chord" }]
       required: [bar]
 
+    BackingTrack:
+      type: object
+      description: One audio stem of a song's backing (shares the per-song sync).
+      properties:
+        id: { type: integer }
+        song_id: { type: integer }
+        name: { type: string, description: 'Label, e.g. bass, drums' }
+        filename: { type: string }
+        volume: { type: number, description: 'Linear gain 0..1' }
+        muted: { type: boolean }
+        sort: { type: integer }
+
     BackingSync:
       type: object
-      description: Backing-track alignment data.
+      description: Backing-track alignment data (shared by all of a song's tracks).
       properties:
         offset: { type: number, description: Seconds where bar 1 starts in the audio }
         bpm: { type: number, description: Backing-track tempo }

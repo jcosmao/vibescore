@@ -147,7 +147,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .star-col { text-align: center; }
 .col-backing, .col-type { text-align: center; }
+.col-backing { white-space: nowrap; }
 .col-backing.has-backing { color: var(--accent); font-weight: 600; }
+.col-backing.multi { color: var(--accent); font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* phone: keep only title / artist / backing */
 @media (max-width: 640px) {

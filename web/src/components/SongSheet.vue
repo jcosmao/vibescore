@@ -9,7 +9,6 @@ import { usePlayback } from '../usePlayback.js'
 import { auth } from '../auth.js'
 import {
   putAnnotation, deleteAnnotation, putChordOverride, deleteChordOverride,
-  backingAudioUrl,
 } from '../api.js'
 
 // Renders the converted song JSON like reference/viewer.html: a chord-diagram
@@ -219,11 +218,23 @@ const {
   metroOpen, synthOpen, trackOpen,
   synth, userPresets, applyPreset, savePreset, deletePreset, testSynth,
   metroVol, clicks, cycleClick,
-  hasBacking, audioEl, offset, posText, markers,
+  hasBacking, tracks, offset, posText, markers, buffersReady,
+  trackName, trackVol, trackMuted, setTrackVolume, toggleTrackMuted, renameTrack,
+  moveTrack, colorFor,
+  masterVol, masterMuted, setMasterVolume, toggleMasterMuted,
+  masterDur, masterCur, seekMaster,
   detectTempo, onLoadTrack, removeTrack, markSection, clearMarker,
-  offsetFromMarker, theoTime, fmtTime, stopBacking, resyncClicks,
+  offsetFromMarker, theoTime, fmtTime,
   togglePlay, onBarClick,
 } = usePlayback({ props, view, meta, emit })
+
+// inline name editing + drag-reorder of stems (local UI state)
+const editingTid = ref(null)
+const dragIdx = ref(null)
+function startEditStem(tid) { if (auth.canWrite) editingTid.value = tid }
+function commitEditStem(tid, name) { renameTrack(tid, name); editingTid.value = null }
+function onDropStem(toIdx) { if (dragIdx.value != null) moveTrack(dragIdx.value, toIdx); dragIdx.value = null }
+const vFocus = { mounted: (el) => el.focus() }
 
 // Port of lyricBlock(): align chord names above each visual lyric line, but
 // emit the chord row as tokens so each chord can keep its own colour.
@@ -363,7 +374,7 @@ function tokenizeRow(row) {
         <line x1="4" y1="10" x2="4" y2="14" /><line x1="9" y1="5" x2="9" y2="19" />
         <line x1="14" y1="8" x2="14" y2="16" /><line x1="19" y1="3" x2="19" y2="21" />
       </svg>
-      <input type="file" accept="audio/*" @change="onLoadTrack" :disabled="!auth.canWrite" hidden />
+      <input type="file" accept="audio/*" multiple @change="onLoadTrack" :disabled="!auth.canWrite" hidden />
     </label>
     <button class="pmode ico help"
       title="Shortcuts&#10;Space  play / pause&#10;← →   bar&#10;↑ ↓   section&#10;Home  start&#10;M     metronome">
@@ -373,17 +384,49 @@ function tokenizeRow(row) {
     </button>
   </div>
 
-  <!-- backing track panel -->
+  <!-- backing tracks panel (multi-stem mixer) -->
   <div class="cfgpanel" v-if="songId != null && hasBacking" v-show="trackOpen">
-    <div class="col-title">Backing track</div>
-    <audio ref="audioEl" :src="backingAudioUrl(songId) + '?v=' + encodeURIComponent(song.backing)" controls preload="metadata" @ended="stopBacking" @seeked="resyncClicks"></audio>
-    <div class="trow" v-if="playing && source === 'track'"><span class="muted">▶ {{ posText }}</span></div>
+    <div class="col-title">Backing tracks</div>
+    <div class="mixer">
+      <!-- master bus: global seek + volume/mute over every stem -->
+      <div class="stem master">
+        <span class="grip ghost">🎛</span>
+        <button class="mutebtn" :class="{ muted: masterMuted }" @click="toggleMasterMuted()" :title="masterMuted ? 'Unmute all' : 'Mute all'">{{ masterMuted ? '🔇' : '🔊' }}</button>
+        <span class="pill master-pill">Master</span>
+        <input class="stem-vol" type="range" min="0" max="1" step="0.01" :value="masterVol" @input="setMasterVolume(Number($event.target.value))" :title="Math.round(masterVol * 100) + '%'" />
+        <span class="muted small vpct">{{ Math.round(masterVol * 100) }}%</span>
+        <span class="del ghost"></span>
+        <!-- the only seek: scrubs all stems together -->
+        <div class="seekrow">
+          <input class="seek" type="range" min="0" :max="masterDur || 0" step="0.01" :value="masterCur"
+            @input="seekMaster(Number($event.target.value))" :disabled="!masterDur" />
+          <span class="muted small seektime">{{ fmtTime(masterCur) }} / {{ fmtTime(masterDur) }}</span>
+        </div>
+      </div>
+      <!-- per-stem: volume + mute (+ rename / reorder) only -->
+      <div class="stem" :class="{ drop: dragIdx != null && dragIdx !== i }"
+        v-for="(t, i) in tracks" :key="t.id"
+        @dragover.prevent @drop="onDropStem(i)">
+        <span class="grip" :draggable="auth.canWrite" @dragstart="dragIdx = i" @dragend="dragIdx = null" title="Drag to reorder">⠿</span>
+        <button class="mutebtn" :class="{ muted: trackMuted[t.id] }" @click="toggleTrackMuted(t.id)" :title="trackMuted[t.id] ? 'Unmute' : 'Mute'">{{ trackMuted[t.id] ? '🔇' : '🔊' }}</button>
+        <input v-if="editingTid === t.id" class="stem-name" :value="trackName[t.id]"
+          @input="renameTrack(t.id, $event.target.value)"
+          @keydown.enter="commitEditStem(t.id, $event.target.value)" @blur="commitEditStem(t.id, $event.target.value)"
+          v-focus placeholder="Track" />
+        <span v-else class="pill" :style="{ background: colorFor(trackName[t.id]) }"
+          @click="startEditStem(t.id)" :title="auth.canWrite ? 'Click to rename' : trackName[t.id]">{{ trackName[t.id] || 'Track' }}</span>
+        <input class="stem-vol" type="range" min="0" max="1" step="0.01" :value="trackVol[t.id]" @input="setTrackVolume(t.id, Number($event.target.value))" :title="Math.round((trackVol[t.id] ?? 1) * 100) + '%'" />
+        <span class="muted small vpct">{{ Math.round((trackVol[t.id] ?? 1) * 100) }}%</span>
+        <button class="del" @click="removeTrack(t.id)" :disabled="!auth.canWrite" title="Remove this track">×</button>
+      </div>
+    </div>
+    <div class="trow" v-if="source === 'track'"><span class="muted">{{ playing ? '▶' : '⏸' }} {{ posText }}</span></div>
     <div class="trow">
       <label>Offset <input type="number" step="0.05" v-model.number="offset" :disabled="!auth.canWrite" /> s</label>
       <label>Tempo <input type="number" v-model.number="trackBpm" :disabled="!auth.canWrite" /> bpm</label>
-      <button @click="detectTempo" :disabled="!auth.canWrite">Auto-tempo</button>
-      <label class="loadtrack repl" :class="{ disabled: !auth.canWrite }">Replace<input type="file" accept="audio/*" @change="onLoadTrack" :disabled="!auth.canWrite" hidden /></label>
-      <button class="danger" @click="removeTrack" :disabled="!auth.canWrite">Remove track</button>
+      <button @click="detectTempo" :disabled="!auth.canWrite"
+        title="Estimate the track's tempo (BPM) from the audio and fill the Tempo field. The tempo maps audio time to the bar grid + drives the metronome, so the bars line up with what you hear.">Detect BPM</button>
+      <label class="loadtrack repl" :class="{ disabled: !auth.canWrite }">+ Add track<input type="file" accept="audio/*" multiple @change="onLoadTrack" :disabled="!auth.canWrite" hidden /></label>
     </div>
     <div class="markers">
       <div class="muted">Section markers — play the track, hit ⏺ when each section starts. “Theory” = time from tempo (bar 1 = 0s).</div>
@@ -807,6 +850,38 @@ h3 {
 .cfgpanel .beat.m1 { color: var(--fg); border-color: var(--fg); }
 .cfgpanel .beat.m2 { color: var(--accent); border-color: var(--accent); font-weight: 700; }
 .cfgpanel audio { width: 100%; max-width: 520px; height: 32px; }
+/* mixer: master bus row on top, per-stem rows below; columns kept aligned with a
+   shared grid template so every volume slider / % lines up vertically */
+.cfgpanel .mixer { display: flex; flex-direction: column; gap: 4px; max-width: 520px; }
+.cfgpanel .stem {
+  display: grid; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 6px;
+  grid-template-columns: 18px 26px 120px 1fr 38px 22px;
+}
+.cfgpanel .stem.master { background: color-mix(in srgb, var(--accent) 9%, transparent); padding-bottom: 4px; }
+.cfgpanel .stem.drop { outline: 1px dashed var(--accent); outline-offset: -1px; }
+.cfgpanel .stem .grip { cursor: grab; color: var(--muted); user-select: none; font-size: 13px; text-align: center; }
+.cfgpanel .stem .grip:active { cursor: grabbing; }
+.cfgpanel .stem .grip.ghost { cursor: default; }
+.cfgpanel .stem .mutebtn { padding: 1px 4px; font-size: 12px; line-height: 1; }
+.cfgpanel .stem .mutebtn.muted { opacity: 0.45; }
+.cfgpanel .stem .stem-name { font-size: 12px; padding: 2px 5px; min-width: 0; }
+/* name pill: colored tag, click to edit */
+.cfgpanel .stem .pill {
+  display: inline-flex; align-items: center; cursor: pointer; justify-self: start;
+  padding: 2px 10px; border-radius: 999px; color: #fff; font-size: 12px; font-weight: 600;
+  white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+}
+.cfgpanel .stem .pill.master-pill { background: var(--muted); cursor: default; letter-spacing: 0.5px; }
+.cfgpanel .stem .stem-vol { width: 100%; }
+.cfgpanel .stem .vpct { text-align: right; font-variant-numeric: tabular-nums; }
+.cfgpanel .stem .del { color: var(--muted); padding: 1px 4px; }
+.cfgpanel .stem .del:hover { color: var(--accent); }
+.cfgpanel .stem .del.ghost { cursor: default; }
+/* master seek bar: own line under the master row, spanning all columns */
+.cfgpanel .stem .seekrow { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+.cfgpanel .stem .seekrow .seek { flex: 1; }
+.cfgpanel .stem .seekrow .seektime { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cfgpanel audio.hidden { display: none; }
 .cfgpanel .trow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .cfgpanel .trow input[type='number'] { width: 70px; }
 .cfgpanel .trow .danger { margin-left: auto; }

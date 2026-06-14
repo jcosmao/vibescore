@@ -76,9 +76,11 @@ func (s *Server) Register(e *echo.Echo) {
 	g.DELETE("/songs/:id/annotations/:bar", s.deleteAnnotation)
 	g.PUT("/songs/:id/chords/:name", s.putChordOverride)
 	g.DELETE("/songs/:id/chords/:name", s.deleteChordOverride)
-	g.POST("/songs/:id/backing", s.uploadBacking)
-	g.DELETE("/songs/:id/backing", s.deleteBacking)
-	g.GET("/songs/:id/backing/audio", s.getBackingAudio)
+	g.POST("/songs/:id/backing/tracks", s.addBackingTrack)
+	g.PATCH("/songs/:id/backing/tracks/:tid", s.updateBackingTrack)
+	g.POST("/songs/:id/backing/tracks/reorder", s.reorderBackingTracks)
+	g.DELETE("/songs/:id/backing/tracks/:tid", s.deleteBackingTrack)
+	g.GET("/songs/:id/backing/tracks/:tid/audio", s.getBackingTrackAudio)
 	g.POST("/songs/:id/backing/sync", s.postBackingSync)
 	g.POST("/songs/:id/lyrics/sync", s.postLyricsSync)
 	g.DELETE("/songs/:id/lyrics/sync", s.deleteLyricsSync)
@@ -187,18 +189,20 @@ func (s *Server) getSong(c echo.Context) error {
 	if row.BackingSync != "" {
 		backingSync = json.RawMessage(row.BackingSync)
 	}
+	tracks, _ := s.st.BackingTracks(id)
 	return c.JSON(http.StatusOK, struct {
 		gpx.Song
-		Starred        bool            `json:"starred"`
-		Transpose      int             `json:"transpose"`
-		Note           string          `json:"note"`
-		Backing        string          `json:"backing"`
-		BackingSync    json.RawMessage `json:"backing_sync,omitempty"`
-		ChordOverrides []string        `json:"chord_overrides"`
-		LyricsSynced   bool            `json:"lyrics_synced"`
-		Format         string          `json:"format"`
-		Filename       string          `json:"filename"`
-	}{song, row.Starred, row.Transpose, row.Note, row.Backing, backingSync, overridden, lyricsSynced, row.Format, row.Filename})
+		Starred        bool                 `json:"starred"`
+		Transpose      int                  `json:"transpose"`
+		Note           string               `json:"note"`
+		Backing        string               `json:"backing"`
+		BackingTracks  []store.BackingTrack `json:"backing_tracks"`
+		BackingSync    json.RawMessage      `json:"backing_sync,omitempty"`
+		ChordOverrides []string             `json:"chord_overrides"`
+		LyricsSynced   bool                 `json:"lyrics_synced"`
+		Format         string               `json:"format"`
+		Filename       string               `json:"filename"`
+	}{song, row.Starred, row.Transpose, row.Note, row.Backing, tracks, backingSync, overridden, lyricsSynced, row.Format, row.Filename})
 }
 
 // downloadSong serves the original source file (the .gpx/.mscz/... on disk) as a
@@ -222,8 +226,9 @@ func (s *Server) downloadSong(c echo.Context) error {
 	return c.Attachment(filepath.Join(s.root, row.RelPath), name)
 }
 
-// uploadBacking stores an uploaded audio file as the song's backing track.
-func (s *Server) uploadBacking(c echo.Context) error {
+// addBackingTrack stores an uploaded audio file as a new backing track (stem)
+// for the song. The optional "name" form field labels it (e.g. bass, drums).
+func (s *Server) addBackingTrack(c echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -235,60 +240,130 @@ func (s *Server) uploadBacking(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "missing file")
 	}
+	name := c.FormValue("name")
+	if name == "" {
+		name = strings.TrimSuffix(fh.Filename, filepath.Ext(fh.Filename))
+	}
 	ext := strings.ToLower(filepath.Ext(fh.Filename))
 	if ext == "" {
 		ext = ".mp3"
 	}
-	name := strconv.FormatInt(id, 10) + ext
 	src, err := fh.Open()
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
 	defer src.Close()
-	// Remove any previous backing file for this song (possibly different ext).
-	if row, err := s.st.Get(id); err == nil && row.Backing != "" && row.Backing != name {
-		_ = os.Remove(filepath.Join(s.backingDir, row.Backing))
-	}
-	dst, err := os.Create(filepath.Join(s.backingDir, name))
+	tid, err := s.st.AddBackingTrack(id, name, "")
 	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	// File name embeds song+track id so multiple stems never collide on disk.
+	fname := strconv.FormatInt(id, 10) + "-" + strconv.FormatInt(tid, 10) + ext
+	dst, err := os.Create(filepath.Join(s.backingDir, fname))
+	if err != nil {
+		_ = s.st.DeleteBackingTrack(tid)
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	if _, err := io.Copy(dst, src); err != nil {
 		dst.Close()
+		_ = s.st.DeleteBackingTrack(tid)
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	dst.Close()
-	if err := s.st.SetBacking(id, name); err != nil {
+	if err := s.st.SetBackingTrackFilename(tid, fname); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
-	return c.JSON(http.StatusOK, map[string]any{"backing": name})
+	t, _ := s.st.GetBackingTrack(tid)
+	return c.JSON(http.StatusOK, t)
 }
 
-// deleteBacking removes the song's backing track (file + db reference + sync).
-func (s *Server) deleteBacking(c echo.Context) error {
-	id, err := idParam(c)
+// updateBackingTrack updates a track's name, volume and mute state.
+func (s *Server) updateBackingTrack(c echo.Context) error {
+	tid, err := tidParam(c)
 	if err != nil {
 		return err
 	}
-	if row, err := s.st.Get(id); err == nil && row.Backing != "" {
-		_ = os.Remove(filepath.Join(s.backingDir, row.Backing))
+	cur, err := s.st.GetBackingTrack(tid)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusNotFound, "track not found")
 	}
-	_ = s.st.SetBacking(id, "")
-	_ = s.st.SetBackingSync(id, "")
+	var body struct {
+		Name   *string  `json:"name"`
+		Volume *float64 `json:"volume"`
+		Muted  *bool    `json:"muted"`
+	}
+	if err := c.Bind(&body); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
+	}
+	name, vol, muted := cur.Name, cur.Volume, cur.Muted
+	if body.Name != nil {
+		name = *body.Name
+	}
+	if body.Volume != nil {
+		vol = *body.Volume
+	}
+	if body.Muted != nil {
+		muted = *body.Muted
+	}
+	if err := s.st.UpdateBackingTrack(tid, name, vol, muted); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
 	return c.NoContent(http.StatusNoContent)
 }
 
-// getBackingAudio serves the backing audio file (Range-enabled for seeking).
-func (s *Server) getBackingAudio(c echo.Context) error {
+// reorderBackingTracks persists a new stem order (body: {"order": [tid, ...]}).
+func (s *Server) reorderBackingTracks(c echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
 	}
-	row, err := s.st.Get(id)
-	if err != nil || row.Backing == "" {
+	var body struct {
+		Order []int64 `json:"order"`
+	}
+	if err := c.Bind(&body); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
+	}
+	if err := s.st.ReorderBackingTracks(id, body.Order); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.NoContent(http.StatusNoContent)
+}
+
+// deleteBackingTrack removes one track (file + db row). When the last track of a
+// song is removed, the per-song sync data is cleared too.
+func (s *Server) deleteBackingTrack(c echo.Context) error {
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	tid, err := tidParam(c)
+	if err != nil {
+		return err
+	}
+	if t, err := s.st.GetBackingTrack(tid); err == nil && t.Filename != "" {
+		_ = os.Remove(filepath.Join(s.backingDir, t.Filename))
+	}
+	if err := s.st.DeleteBackingTrack(tid); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	if rest, err := s.st.BackingTracks(id); err == nil && len(rest) == 0 {
+		_ = s.st.SetBacking(id, "")
+		_ = s.st.SetBackingSync(id, "")
+	}
+	return c.NoContent(http.StatusNoContent)
+}
+
+// getBackingTrackAudio serves a track's audio file (Range-enabled for seeking).
+func (s *Server) getBackingTrackAudio(c echo.Context) error {
+	tid, err := tidParam(c)
+	if err != nil {
+		return err
+	}
+	t, err := s.st.GetBackingTrack(tid)
+	if err != nil || t.Filename == "" {
 		return echo.NewHTTPError(http.StatusNotFound, "no backing track")
 	}
-	return c.File(filepath.Join(s.backingDir, row.Backing))
+	return c.File(filepath.Join(s.backingDir, t.Filename))
 }
 
 // postBackingSync stores the sync data (offset, bpm, section markers) as JSON.
@@ -632,6 +707,14 @@ func idParam(c echo.Context) (int64, error) {
 		return 0, echo.NewHTTPError(http.StatusBadRequest, "invalid id")
 	}
 	return id, nil
+}
+
+func tidParam(c echo.Context) (int64, error) {
+	tid, err := strconv.ParseInt(c.Param("tid"), 10, 64)
+	if err != nil {
+		return 0, echo.NewHTTPError(http.StatusBadRequest, "invalid track id")
+	}
+	return tid, nil
 }
 
 func atoiDefault(s string, def int) int {

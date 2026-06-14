@@ -130,6 +130,17 @@ function fileType(song) {
   const dot = name.lastIndexOf('.')
   return dot >= 0 ? name.slice(dot + 1).toUpperCase() : '—'
 }
+// number of backing stems (falls back to the legacy single-backing flag)
+function trackCount(song) {
+  if (typeof song.backing_count === 'number') return song.backing_count
+  return song.backing ? 1 : 0
+}
+function backingTitle(song) {
+  const n = trackCount(song)
+  if (n > 1) return `Multitrack — ${n} stems`
+  if (n === 1) return 'Has backing track'
+  return 'No backing track'
+}
 
 const pageInfo = () => {
   const from = result.value.total ? offset.value + 1 : 0
@@ -208,9 +219,9 @@ const pageInfo = () => {
       <span class="ellipsis muted col-artist">{{ song.artist || '—' }}</span>
       <span
         class="col-backing"
-        :class="song.backing ? 'has-backing' : 'muted'"
-        :title="song.backing ? 'Has backing track' : 'No backing track'"
-      >{{ song.backing ? '✓' : '—' }}</span>
+        :class="{ 'has-backing': trackCount(song) > 0, multi: trackCount(song) > 1, muted: trackCount(song) === 0 }"
+        :title="backingTitle(song)"
+      >{{ trackCount(song) > 1 ? '🎚 ' + trackCount(song) : trackCount(song) === 1 ? '✓' : '—' }}</span>
       <span class="col-type muted">{{ fileType(song) }}</span>
       <span class="muted col-key">{{ song.key || '—' }}</span>
       <span class="num col-tempo">{{ song.tempo_bpm || '—' }}</span>
