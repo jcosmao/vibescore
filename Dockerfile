@@ -25,6 +25,11 @@ FROM alpine:latest
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /vibescore /usr/local/bin/vibescore
 
+# Run as a non-root user; own /data so the index DB + uploads stay writable.
+RUN addgroup -S app && adduser -S -G app app \
+    && mkdir -p /data && chown app:app /data
+USER app
+
 WORKDIR /data
 EXPOSE 8080
 

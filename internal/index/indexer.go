@@ -3,6 +3,7 @@
 package index
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -83,6 +84,21 @@ func Run(st *store.Store, opt Options) (Stats, error) {
 
 func processFile(st *store.Store, opt Options, path string, stats *Stats) {
 	atomic.AddInt64(&stats.Scanned, 1)
+
+	// A malformed container can panic deep in the binary parsers. Contain it to
+	// this one file (count it as an error) so a single bad file never crashes the
+	// whole indexer goroutine and takes the server down with it.
+	defer func() {
+		if r := recover(); r != nil {
+			atomic.AddInt64(&stats.Errors, 1)
+			if opt.OnError != nil {
+				opt.OnError(path, fmt.Errorf("panic: %v", r))
+			}
+			if opt.Progress != nil {
+				opt.Progress(snapshot(stats), path)
+			}
+		}
+	}()
 
 	info, err := os.Stat(path)
 	if err != nil {

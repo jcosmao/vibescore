@@ -23,13 +23,23 @@ const (
 )
 
 func rint(data []byte, o int) int {
+	if o < 0 || o+4 > len(data) {
+		return 0
+	}
 	return int(int32(binary.LittleEndian.Uint32(data[o : o+4])))
 }
 
 // bcfzDecompress inflates a BCFZ (compressed GP6) container. Port of the Python
 // _bcfz_decompress.
+// maxBCFZ caps the decompressed size to bound memory against a crafted header
+// (the declared length is attacker-controlled). 256 MiB dwarfs any real score.
+const maxBCFZ = 256 << 20
+
 func bcfzDecompress(data []byte) []byte {
 	expected := rint(data, 4)
+	if expected < 0 || expected > maxBCFZ {
+		expected = maxBCFZ
+	}
 	padded := append(append([]byte{}, data...), make([]byte, 8)...)
 	br := newBitReader(padded, 8*8)
 	out := make([]byte, 0, expected)
@@ -43,6 +53,9 @@ func bcfzDecompress(data []byte) []byte {
 			n := cnt
 			if off < n {
 				n = off
+			}
+			if src < 0 {
+				break // malformed back-reference past the start of output
 			}
 			for i := 0; i < n; i++ {
 				out = append(out, out[src+i])
@@ -77,6 +90,9 @@ func bcfsFiles(data []byte) map[string][]byte {
 				}
 				start := blk * sector
 				end := start + sector
+				if start < 0 || start >= len(data) {
+					break // block pointer past end of container
+				}
 				if end > len(data) {
 					end = len(data)
 				}
