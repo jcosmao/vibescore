@@ -139,6 +139,7 @@ export function usePlayback({ props, view, meta, emit }) {
   const trackGains = new Map() // tid -> GainNode
   const sources = new Map()    // tid -> AudioBufferSourceNode (only while playing)
   const buffersReady = ref(false)
+  const loading = ref(false) // true only while loadBuffers is actually fetching/decoding
   let startCtxTime = 0         // actx time when the running sources were started
   let startOffset = 0          // playback position (s) at that moment
   let pausedAt = 0             // position (s) while paused / before first play
@@ -164,17 +165,24 @@ export function usePlayback({ props, view, meta, emit }) {
   async function loadBuffers() {
     if (!tracks.value.length) return
     ensureCtx()
-    await Promise.all(tracks.value.map(async (t) => {
-      if (buffers.has(t.id)) return
-      const res = await fetch(backingTrackAudioUrl(props.songId, t.id))
-      const buf = await actx.decodeAudioData(await res.arrayBuffer())
-      buffers.set(t.id, buf)
-      gainFor(t.id)
-      applyTrackAudio(t.id)
-    }))
-    applyMaster()
-    recomputeDur()
-    buffersReady.value = true
+    loading.value = true
+    try {
+      await Promise.all(tracks.value.map(async (t) => {
+        if (buffers.has(t.id)) return
+        const res = await fetch(backingTrackAudioUrl(props.songId, t.id))
+        const buf = await actx.decodeAudioData(await res.arrayBuffer())
+        buffers.set(t.id, buf)
+        gainFor(t.id)
+        applyTrackAudio(t.id)
+      }))
+      applyMaster()
+      recomputeDur()
+      buffersReady.value = true
+    } finally {
+      // always clear the spinner, even if a stem failed to fetch/decode, so the
+      // Play button can never get stuck on "loading"
+      loading.value = false
+    }
   }
   function pruneBuffers() {
     const live = new Set(tracks.value.map((t) => t.id))
@@ -674,7 +682,7 @@ export function usePlayback({ props, view, meta, emit }) {
     // metronome
     metroVol, clicks, cycleClick,
     // backing tracks
-    hasBacking, tracks, offset, posText, markers, buffersReady,
+    hasBacking, tracks, offset, posText, markers, buffersReady, loading,
     trackName, trackVol, trackMuted, setTrackVolume, toggleTrackMuted, renameTrack,
     moveTrack, colorFor,
     masterVol, masterMuted, setMasterVolume, toggleMasterMuted,

@@ -218,7 +218,7 @@ const {
   metroOpen, synthOpen, trackOpen,
   synth, userPresets, applyPreset, savePreset, deletePreset, testSynth,
   metroVol, clicks, cycleClick,
-  hasBacking, tracks, offset, posText, markers, buffersReady,
+  hasBacking, tracks, offset, posText, markers, buffersReady, loading,
   trackName, trackVol, trackMuted, setTrackVolume, toggleTrackMuted, renameTrack,
   moveTrack, colorFor,
   masterVol, masterMuted, setMasterVolume, toggleMasterMuted,
@@ -230,7 +230,7 @@ const {
 
 // backing-track audio is fetched + decoded before it can play; show a spinner on
 // the Play button while that's in flight so the load delay is visible.
-const trackLoading = computed(() => source.value === 'track' && hasBacking.value && !buffersReady.value)
+const trackLoading = computed(() => loading.value)
 
 // inline name editing + drag-reorder of stems (local UI state)
 const editingTid = ref(null)
@@ -346,7 +346,7 @@ function tokenizeRow(row) {
 
   <!-- playback bar (just below the song chords) -->
   <div class="playbar" v-if="songId != null">
-    <button class="play" :class="{ loading: trackLoading }" @click="togglePlay" :disabled="trackLoading"
+    <button class="play" :class="{ loading: trackLoading }" @click="togglePlay"
       title="Play / Pause — Space&#10;← → bar · ↑ ↓ section · Home start · M metronome">{{ trackLoading ? '⏳ Loading…' : playing ? '⏸ Pause' : '▶ Play' }}</button>
     <span class="src" v-if="hasBacking">
       <button :class="{ on: source === 'synth' }" @click="source = 'synth'">Synth</button>
