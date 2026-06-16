@@ -228,6 +228,10 @@ const {
   togglePlay, onBarClick,
 } = usePlayback({ props, view, meta, emit })
 
+// backing-track audio is fetched + decoded before it can play; show a spinner on
+// the Play button while that's in flight so the load delay is visible.
+const trackLoading = computed(() => source.value === 'track' && hasBacking.value && !buffersReady.value)
+
 // inline name editing + drag-reorder of stems (local UI state)
 const editingTid = ref(null)
 const dragIdx = ref(null)
@@ -342,8 +346,8 @@ function tokenizeRow(row) {
 
   <!-- playback bar (just below the song chords) -->
   <div class="playbar" v-if="songId != null">
-    <button class="play" @click="togglePlay"
-      title="Play / Pause — Space&#10;← → bar · ↑ ↓ section · Home start · M metronome">{{ playing ? '⏸ Pause' : '▶ Play' }}</button>
+    <button class="play" :class="{ loading: trackLoading }" @click="togglePlay" :disabled="trackLoading"
+      title="Play / Pause — Space&#10;← → bar · ↑ ↓ section · Home start · M metronome">{{ trackLoading ? '⏳ Loading…' : playing ? '⏸ Pause' : '▶ Play' }}</button>
     <span class="src" v-if="hasBacking">
       <button :class="{ on: source === 'synth' }" @click="source = 'synth'">Synth</button>
       <button :class="{ on: source === 'track' }" @click="source = 'track'">Track</button>
@@ -796,6 +800,8 @@ h3 {
   background: var(--accent); color: #1a1a1a; font-weight: 600; border: none; min-width: 84px;
 }
 .playbar .play:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
+.playbar .play.loading { cursor: progress; opacity: 0.8; animation: play-pulse 1s ease-in-out infinite; }
+@keyframes play-pulse { 50% { opacity: 0.45; } }
 .playbar .pmode.on { color: var(--accent); background: var(--border); }
 /* pill toggles (Metronome / Scroll) */
 .playbar .toggle { border: 1px solid var(--border); border-radius: 14px; padding: 4px 12px; color: var(--muted); }
