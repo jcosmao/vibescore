@@ -45,7 +45,7 @@ a { color: inherit; text-decoration: none; }
   padding: 14px 24px;
   border-bottom: 1px solid var(--border);
   display: flex;
-  gap: 16px;
+  gap: 32px;
   align-items: center;
   position: sticky;
   top: 0;
@@ -54,16 +54,7 @@ a { color: inherit; text-decoration: none; }
 }
 .app-header h1 { font-size: 18px; margin: 0; }
 .app-header h1 a { display: inline-flex; align-items: center; gap: 9px; }
-.app-header .brand { height: 30px; width: auto; display: block; }
-.app-header .wordmark {
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  font-size: 20px;
-  background: linear-gradient(120deg, #3fd6ff 0%, #7b8cff 45%, #a06bff 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
+.app-header .brand { height: 34px; width: auto; display: block; }
 main { padding: 24px; width: 90%; max-width: 1600px; margin: 0 auto; }
 
 .muted { color: var(--muted); }
