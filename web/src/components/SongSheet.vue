@@ -239,14 +239,35 @@ const dragIdx = ref(null)
 function startEditStem(tid) { if (auth.canWrite) editingTid.value = tid }
 function commitEditStem(tid, name) { renameTrack(tid, name); editingTid.value = null }
 function onDropStem(toIdx) { if (dragIdx.value != null) moveTrack(dragIdx.value, toIdx); dragIdx.value = null }
-// prompt for a new tempo snapshot: a percent of original (pitch preserved)
-function newVariant() {
-  const pct = prompt('New tempo snapshot — speed in % of original (e.g. 70):', '80')
-  if (pct == null) return
-  const s = parseFloat(pct) / 100
-  if (!(s > 0)) return
-  addVariant(prompt('Name?', `${Math.round(s * 100)}%`) || '', s)
+// prompt for a new tempo snapshot: accept either "80" / "80%" (percent of
+// original) or "90bpm" (absolute target tempo). Pitch is preserved either way.
+function parseTempoInput(str, base) {
+  const m = String(str).trim().toLowerCase()
+  if (/bpm/.test(m)) { const b = parseFloat(m); return b > 0 && base > 0 ? b / base : 0 }
+  const p = parseFloat(m.replace('%', ''))
+  return p > 0 ? p / 100 : 0
 }
+function newVariant() {
+  const base = trackBpm.value || 120
+  const inp = prompt(`New tempo snapshot — % of original (e.g. 80) or a tempo (e.g. 90bpm).\nOriginal ≈ ${base} bpm:`, '80')
+  if (inp == null) return
+  const s = parseTempoInput(inp, base)
+  if (!(s > 0)) return
+  const def = `${Math.round(s * base)}bpm`
+  const name = prompt('Snapshot name?', def)
+  if (name === null) return
+  addVariant(name || def, s)
+}
+// offset is stored in seconds; expose it as a tidy ms text field.
+const offsetMs = computed({
+  get: () => Math.round(offset.value * 1000),
+  set: (v) => { const n = parseFloat(v); offset.value = isFinite(n) ? n / 1000 : 0 },
+})
+// tempo as a plain text field (validated, no spinner arrows).
+const trackBpmText = computed({
+  get: () => trackBpm.value,
+  set: (v) => { const n = parseFloat(v); if (isFinite(n) && n > 0) trackBpm.value = Math.round(n) },
+})
 const vFocus = { mounted: (el) => el.focus() }
 
 // Port of lyricBlock(): align chord names above each visual lyric line, but
@@ -403,14 +424,16 @@ function tokenizeRow(row) {
     <!-- tempo snapshots: pitch-preserving speed variants. "Original" is always 1×. -->
     <div class="tempotabs">
       <button v-for="t in tabs" :key="t.id" class="ttab" :class="{ on: activeVariant === t.id }"
-        @click="selectVariant(t.id)" :title="`${Math.round(t.speed * 100)}% speed (pitch preserved)`">
+        @click="selectVariant(t.id)" :title="`${Math.round(t.speed * 100)}% · ${Math.round(t.speed * trackBpm)} bpm (pitch preserved)`">
         {{ t.name }}
         <span v-if="t.id !== 'original' && activeVariant === t.id" class="tdel"
           @click.stop="removeVariant(t.id)" :class="{ disabled: !auth.canWrite }" title="Delete snapshot">×</span>
       </button>
       <button class="ttab add" @click="newVariant" :disabled="!auth.canWrite" title="New tempo snapshot">+</button>
-      <span class="muted small spdpct">{{ Math.round(speed * 100) }}%</span>
+      <span class="muted small spdpct">{{ Math.round(speed * 100) }}% · {{ Math.round(speed * trackBpm) }} bpm</span>
     </div>
+    <div class="tpanel-body">
+    <div class="tpanel-main">
     <div class="mixer">
       <!-- master bus: global seek + volume/mute over every stem -->
       <div class="stem master">
@@ -445,28 +468,31 @@ function tokenizeRow(row) {
       </div>
     </div>
     <div class="trow" v-if="source === 'track'"><span class="muted">{{ playing ? '▶' : '⏸' }} {{ posText }}</span></div>
-    <div class="trow">
-      <label>Offset <input type="number" step="0.05" v-model.number="offset" :disabled="!auth.canWrite" /> s</label>
-      <label>Tempo <input type="number" v-model.number="trackBpm" :disabled="!auth.canWrite" /> bpm</label>
+    <div class="trow fields">
+      <label>Offset <input class="txtfield" type="text" inputmode="numeric" v-model="offsetMs" :disabled="!auth.canWrite" /> ms</label>
+      <label>Tempo <input class="txtfield" type="text" inputmode="numeric" v-model="trackBpmText" :disabled="!auth.canWrite" /> bpm</label>
       <button @click="detectTempo" :disabled="!auth.canWrite"
         title="Estimate the track's tempo (BPM) from the audio and fill the Tempo field. The tempo maps audio time to the bar grid + drives the metronome, so the bars line up with what you hear.">Detect BPM</button>
       <label class="loadtrack repl" :class="{ disabled: !auth.canWrite }">+ Add track<input type="file" accept="audio/*" multiple @change="onLoadTrack" :disabled="!auth.canWrite" hidden /></label>
     </div>
+    </div>
     <div class="markers">
-      <div class="muted">Section markers — play the track, hit ⏺ when each section starts. “Theory” = time from tempo (bar 1 = 0s).</div>
+      <div class="muted">Section markers — hit ⏺ at each section start. Times shown for the
+        <b>current tempo</b> ({{ Math.round(speed * 100) }}%). “Theory” = from tempo (bar 1 = 0s).</div>
       <div class="mrow mhead muted">
         <span>Section</span><span>Theory</span><span>Marked</span><span></span>
       </div>
       <div class="mrow" v-for="sec in view.sections" :key="sec.start_bar">
         <span class="mname">{{ sec.name }}</span>
-        <span class="mtime muted">{{ fmtTime(theoTime(sec.start_bar)) }}</span>
-        <span class="mtime">{{ markers[sec.start_bar] != null ? fmtTime(markers[sec.start_bar]) : '—' }}</span>
+        <span class="mtime muted">{{ fmtTime(theoTime(sec.start_bar) / speed) }}</span>
+        <span class="mtime">{{ markers[sec.start_bar] != null ? fmtTime(markers[sec.start_bar] / speed) : '—' }}</span>
         <span class="mbtns">
           <button @click="markSection(sec.start_bar)" :disabled="!auth.canWrite" title="Mark current audio time">⏺</button>
           <button v-if="markers[sec.start_bar] != null" @click="offsetFromMarker(sec.start_bar)" :disabled="!auth.canWrite" title="Set global offset from this marker">↳ offset</button>
           <button v-if="markers[sec.start_bar] != null" class="del" @click="clearMarker(sec.start_bar)" :disabled="!auth.canWrite" title="Clear">×</button>
         </span>
       </div>
+    </div>
     </div>
   </div>
 
@@ -869,6 +895,16 @@ h3 {
 .ttab .tdel:hover { opacity: 1; }
 .ttab .tdel.disabled { pointer-events: none; opacity: 0.3; }
 .tempotabs .spdpct { margin-left: auto; }
+/* backing panel: mixer/controls left, section markers right (uses the width) */
+.tpanel-body { display: flex; gap: 28px; align-items: flex-start; flex-wrap: wrap; }
+.tpanel-main { display: flex; flex-direction: column; gap: 8px; }
+/* tidy text fields (offset ms / tempo bpm) — no number-spinner arrows */
+.txtfield {
+  width: 72px; padding: 4px 9px; border: 1px solid var(--border); border-radius: 7px;
+  background: var(--bg); color: var(--fg); font: inherit; text-align: right;
+}
+.txtfield:focus { outline: none; border-color: var(--accent); }
+.cfgpanel .trow.fields label { display: inline-flex; align-items: center; gap: 6px; }
 .cfgpanel .synth-col { display: flex; flex-direction: column; gap: 7px; }
 /* name | slider | value, one control per row */
 .cfgpanel label { display: grid; grid-template-columns: 78px 1fr 52px; align-items: center; gap: 10px; }
