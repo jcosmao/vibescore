@@ -1,6 +1,7 @@
 import { computed, reactive, ref, watch, onMounted, onUnmounted } from 'vue'
 import { createPlayer, previewSynth } from './playback.js'
 import { guess } from 'web-audio-beat-detector'
+import { PitchShifter } from 'soundtouchjs'
 import { addBackingTrack, deleteBackingTrack, updateBackingTrack, reorderBackingTracks, setBackingSync, backingTrackAudioUrl } from './api.js'
 
 // usePlayback owns the whole playback subsystem of the song sheet: the synth
@@ -19,6 +20,15 @@ export function usePlayback({ props, view, meta, emit }) {
   const source = ref('synth')   // 'synth' | 'track'
   const bpm = ref(90)           // synth-mode tempo
   const trackBpm = ref(120)     // backing-track tempo (metronome + time↔bar mapping)
+  // Playback tempo factor (1 = original). Pitch-preserving: the audio is stretched
+  // by SoundTouch, NOT resampled, so pitch stays put. `trackBpm`/offset/markers all
+  // describe the ORIGINAL audio timeline and are unaffected by `speed`.
+  const speed = ref(1)
+  let curSpeed = 1              // speed captured when the running stems were started
+  // Tempo snapshots ("tabs"): the original is implicit; user variants store a name
+  // + speed only. Persisted inside backing_sync (no schema change).
+  const variants = ref([])      // [{ id, name, speed }]
+  const activeVariant = ref('original')
   const metronome = ref(true)
   const autoscroll = ref(true)
   const startBar = ref(0)
@@ -137,7 +147,8 @@ export function usePlayback({ props, view, meta, emit }) {
   let masterGain = null
   const buffers = new Map()    // tid -> AudioBuffer
   const trackGains = new Map() // tid -> GainNode
-  const sources = new Map()    // tid -> AudioBufferSourceNode (only while playing)
+  const sources = new Map()    // tid -> AudioBufferSourceNode (only while playing, speed === 1)
+  const shifters = new Map()   // tid -> PitchShifter (only while playing, speed !== 1)
   const buffersReady = ref(false)
   const loading = ref(false) // true only while loadBuffers is actually fetching/decoding
   let startCtxTime = 0         // actx time when the running sources were started
@@ -192,28 +203,45 @@ export function usePlayback({ props, view, meta, emit }) {
   }
   // current playback position in seconds
   function currentPos() {
-    if (playing.value && usingBacking && actx) return startOffset + (actx.currentTime - startCtxTime)
+    // source-time advances at `curSpeed` per wall-clock second (SoundTouch eats the
+    // buffer at `tempo`); at speed 1 this is plain elapsed time as before.
+    if (playing.value && usingBacking && actx) return startOffset + (actx.currentTime - startCtxTime) * curSpeed
     return pausedAt
   }
   function startSources(offset) {
     stopSources()
     ensureCtx()
+    curSpeed = speed.value
+    const stretch = curSpeed !== 1
     const when = actx.currentTime + 0.04 // tiny shared lead so all stems start together
     for (const t of tracks.value) {
       const buf = buffers.get(t.id)
       if (!buf || offset >= buf.duration) continue
-      const src = actx.createBufferSource()
-      src.buffer = buf
-      src.connect(gainFor(t.id))
-      src.start(when, Math.max(0, offset))
-      sources.set(t.id, src)
+      if (stretch) {
+        // pitch-preserving time-stretch. ScriptProcessor adds a little latency, so
+        // this path is only used when the user actually picks a non-1 tempo.
+        const sh = new PitchShifter(actx, buf, 4096)
+        sh.tempo = curSpeed
+        sh.pitch = 1
+        sh.percentagePlayed = Math.max(0, Math.min(0.999999, offset / buf.duration))
+        sh.connect(gainFor(t.id))
+        shifters.set(t.id, sh)
+      } else {
+        const src = actx.createBufferSource()
+        src.buffer = buf
+        src.connect(gainFor(t.id))
+        src.start(when, Math.max(0, offset))
+        sources.set(t.id, src)
+      }
     }
-    startCtxTime = when
+    startCtxTime = stretch ? actx.currentTime : when
     startOffset = offset
   }
   function stopSources() {
     for (const s of sources.values()) { try { s.stop() } catch (e) { /* already stopped */ } s.disconnect() }
     sources.clear()
+    for (const sh of shifters.values()) { try { sh.disconnect() } catch (e) { /* already gone */ } }
+    shifters.clear()
   }
   // live-editable per-track mix (seeded from the server, persisted on change)
   const trackName = reactive({})
@@ -312,8 +340,51 @@ export function usePlayback({ props, view, meta, emit }) {
       if (typeof syncData.bpm === 'number') trackBpm.value = syncData.bpm
       if (typeof syncData.master_vol === 'number') masterVol.value = syncData.master_vol
       if (typeof syncData.master_muted === 'boolean') masterMuted.value = syncData.master_muted
+      if (Array.isArray(syncData.variants)) variants.value = syncData.variants
+      if (typeof syncData.activeVariant === 'string') activeVariant.value = syncData.activeVariant
       for (const m of syncData.markers || []) markers[m.bar] = m.time
     }
+    // seed the playback speed from the active tab (no playback running yet)
+    speed.value = (variantById(activeVariant.value) || { speed: 1 }).speed
+  }
+
+  // --- tempo snapshots ("tabs") -------------------------------------------- //
+  function variantById(id) {
+    if (id === 'original') return { id: 'original', name: 'Original', speed: 1 }
+    return variants.value.find((v) => v.id === id) || null
+  }
+  // [Original, ...user variants] — what the tab strip renders.
+  const tabs = computed(() => [{ id: 'original', name: 'Original', speed: 1 }, ...variants.value])
+  // change the playback tempo live; restart the stems from the current position so
+  // the new tempo takes effect mid-song without losing the place.
+  function setSpeed(v) {
+    const nv = Math.max(0.25, Math.min(2, v || 1))
+    if (nv === speed.value) return
+    if (playing.value && usingBacking) {
+      const pos = currentPos()
+      speed.value = nv
+      startSources(pos)
+      resyncClicks()
+    } else {
+      speed.value = nv
+    }
+  }
+  function selectVariant(id) {
+    const v = variantById(id)
+    if (!v) return
+    activeVariant.value = id
+    setSpeed(v.speed)
+  }
+  function addVariant(name, spd) {
+    const s = Math.max(0.25, Math.min(2, spd || 1))
+    const id = 'v' + Date.now().toString(36)
+    variants.value = [...variants.value, { id, name: name || `${Math.round(s * 100)}%`, speed: s }]
+    selectVariant(id)
+  }
+  function removeVariant(id) {
+    if (id === 'original') return
+    variants.value = variants.value.filter((v) => v.id !== id)
+    if (activeVariant.value === id) selectVariant('original')
   }
   // default to the backing track when one exists, else the synth (which is also
   // the fallback if a track is later removed). Sync the metronome the same way
@@ -417,7 +488,7 @@ export function usePlayback({ props, view, meta, emit }) {
         if (beatTime >= now - 0.03) {
           const bib = ((beat % bpb) + bpb) % bpb
           const mode = clicks.value[bib] != null ? clicks.value[bib] : bib === 0 ? 2 : 1
-          if (mode > 0) scheduleClick(actx.currentTime + Math.max(0, beatTime - now), mode === 2)
+          if (mode > 0) scheduleClick(actx.currentTime + Math.max(0, (beatTime - now) / curSpeed), mode === 2)
         }
         lastScheduled = beat
         beat++
@@ -510,7 +581,7 @@ export function usePlayback({ props, view, meta, emit }) {
 
   // persist sync (debounced)
   let syncTimer = null
-  watch([offset, trackBpm, masterVol, masterMuted, () => ({ ...markers })], () => {
+  watch([offset, trackBpm, masterVol, masterMuted, variants, activeVariant, () => ({ ...markers })], () => {
     if (!hasBacking.value || props.songId == null) return
     clearTimeout(syncTimer)
     syncTimer = setTimeout(() => {
@@ -519,6 +590,8 @@ export function usePlayback({ props, view, meta, emit }) {
         bpm: trackBpm.value,
         master_vol: masterVol.value,
         master_muted: masterMuted.value,
+        variants: variants.value,
+        activeVariant: activeVariant.value,
         markers: Object.keys(markers).map((b) => ({ bar: Number(b), time: markers[b] })),
       }
       setBackingSync(props.songId, data).catch(() => {})
@@ -687,6 +760,8 @@ export function usePlayback({ props, view, meta, emit }) {
     moveTrack, colorFor,
     masterVol, masterMuted, setMasterVolume, toggleMasterMuted,
     masterDur, masterCur, seekMaster,
+    // tempo snapshots (pitch-preserving)
+    speed, setSpeed, tabs, activeVariant, selectVariant, addVariant, removeVariant,
     detectTempo, onLoadTrack, removeTrack, markSection, clearMarker,
     offsetFromMarker, theoTime, fmtTime, stopBacking, resyncClicks,
     // transport actions

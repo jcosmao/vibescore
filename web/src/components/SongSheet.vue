@@ -223,6 +223,7 @@ const {
   moveTrack, colorFor,
   masterVol, masterMuted, setMasterVolume, toggleMasterMuted,
   masterDur, masterCur, seekMaster,
+  speed, setSpeed, tabs, activeVariant, selectVariant, addVariant, removeVariant,
   detectTempo, onLoadTrack, removeTrack, markSection, clearMarker,
   offsetFromMarker, theoTime, fmtTime,
   togglePlay, onBarClick,
@@ -238,6 +239,14 @@ const dragIdx = ref(null)
 function startEditStem(tid) { if (auth.canWrite) editingTid.value = tid }
 function commitEditStem(tid, name) { renameTrack(tid, name); editingTid.value = null }
 function onDropStem(toIdx) { if (dragIdx.value != null) moveTrack(dragIdx.value, toIdx); dragIdx.value = null }
+// prompt for a new tempo snapshot: a percent of original (pitch preserved)
+function newVariant() {
+  const pct = prompt('New tempo snapshot — speed in % of original (e.g. 70):', '80')
+  if (pct == null) return
+  const s = parseFloat(pct) / 100
+  if (!(s > 0)) return
+  addVariant(prompt('Name?', `${Math.round(s * 100)}%`) || '', s)
+}
 const vFocus = { mounted: (el) => el.focus() }
 
 // Port of lyricBlock(): align chord names above each visual lyric line, but
@@ -391,6 +400,17 @@ function tokenizeRow(row) {
   <!-- backing tracks panel (multi-stem mixer) -->
   <div class="cfgpanel" v-if="songId != null && hasBacking" v-show="trackOpen">
     <div class="col-title">Backing tracks</div>
+    <!-- tempo snapshots: pitch-preserving speed variants. "Original" is always 1×. -->
+    <div class="tempotabs">
+      <button v-for="t in tabs" :key="t.id" class="ttab" :class="{ on: activeVariant === t.id }"
+        @click="selectVariant(t.id)" :title="`${Math.round(t.speed * 100)}% speed (pitch preserved)`">
+        {{ t.name }}
+        <span v-if="t.id !== 'original' && activeVariant === t.id" class="tdel"
+          @click.stop="removeVariant(t.id)" :class="{ disabled: !auth.canWrite }" title="Delete snapshot">×</span>
+      </button>
+      <button class="ttab add" @click="newVariant" :disabled="!auth.canWrite" title="New tempo snapshot">+</button>
+      <span class="muted small spdpct">{{ Math.round(speed * 100) }}%</span>
+    </div>
     <div class="mixer">
       <!-- master bus: global seek + volume/mute over every stem -->
       <div class="stem master">
@@ -836,6 +856,19 @@ h3 {
   font-size: 12px; color: var(--muted);
 }
 .cfgpanel .col-title { color: var(--fg); font-weight: 600; }
+/* tempo snapshot tabs */
+.tempotabs { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.ttab {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 9px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--bg); color: var(--muted); cursor: pointer; font-size: 12px;
+}
+.ttab.on { background: var(--accent); color: #1a1a1a; font-weight: 600; border-color: var(--accent); }
+.ttab.add { font-weight: 700; }
+.ttab .tdel { cursor: pointer; opacity: 0.7; }
+.ttab .tdel:hover { opacity: 1; }
+.ttab .tdel.disabled { pointer-events: none; opacity: 0.3; }
+.tempotabs .spdpct { margin-left: auto; }
 .cfgpanel .synth-col { display: flex; flex-direction: column; gap: 7px; }
 /* name | slider | value, one control per row */
 .cfgpanel label { display: grid; grid-template-columns: 78px 1fr 52px; align-items: center; gap: 10px; }
