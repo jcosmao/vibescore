@@ -16,6 +16,9 @@ function toggleTheme() {
   applyTheme()
 }
 
+// Logo swaps with theme: night (yellow) on dark, day (brown) on light.
+const logoSrc = computed(() => theme.value === 'dark' ? '/logo-dark.png' : '/logo-light.png')
+
 const route = useRoute()
 // Active tab is driven by the query, which vue-router ignores for active-class.
 const starredTab = computed(() => route.path === '/' && route.query.starred === '1')
@@ -68,7 +71,7 @@ onUnmounted(() => poll && clearInterval(poll))
 <template>
   <header class="app-header">
     <h1><RouterLink to="/">
-      <img class="brand" src="/logo.png" alt="" aria-hidden="true" /><span class="wordmark">VibeScore</span></RouterLink></h1>
+      <img class="brand" :src="logoSrc" alt="" aria-hidden="true" /><span class="wordmark">VibeScore</span></RouterLink></h1>
     <nav class="nav">
       <RouterLink to="/" :class="{ active: allTab }">All</RouterLink>
       <RouterLink :to="{ path: '/', query: { starred: 1 } }" :class="{ active: starredTab }">★ My songs</RouterLink>
