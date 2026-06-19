@@ -803,3 +803,60 @@ func min(a, b int) int {
 	}
 	return b
 }
+
+// normWord lowercases a token and strips everything but letters, digits and
+// apostrophes (so "Won-derin'," matches "wonderin'"). Used to align the parsed
+// syllables against the track's reference line text for line-break placement.
+func normWord(s string) string {
+	var b strings.Builder
+	for _, c := range strings.ToLower(s) {
+		switch {
+		case unicode.IsLetter(c) || unicode.IsDigit(c):
+			b.WriteRune(c)
+		case c == '\'' || c == '’':
+			b.WriteByte('\'')
+		}
+	}
+	return b.String()
+}
+
+// lcsPair is one aligned (our, ref) index.
+type lcsPair struct{ our, ref int }
+
+// lcsPairs returns the index pairs of a longest common subsequence between two
+// sequences of lengths n and m, with eq reporting element equality.
+func lcsPairs(n, m int, eq func(a, b int) bool) []lcsPair {
+	if n == 0 || m == 0 {
+		return nil
+	}
+	dp := make([][]int, n+1)
+	for i := range dp {
+		dp[i] = make([]int, m+1)
+	}
+	for i := n - 1; i >= 0; i-- {
+		for j := m - 1; j >= 0; j-- {
+			if eq(i, j) {
+				dp[i][j] = dp[i+1][j+1] + 1
+			} else if dp[i+1][j] >= dp[i][j+1] {
+				dp[i][j] = dp[i+1][j]
+			} else {
+				dp[i][j] = dp[i][j+1]
+			}
+		}
+	}
+	var out []lcsPair
+	i, j := 0, 0
+	for i < n && j < m {
+		switch {
+		case eq(i, j):
+			out = append(out, lcsPair{i, j})
+			i++
+			j++
+		case dp[i+1][j] >= dp[i][j+1]:
+			i++
+		default:
+			j++
+		}
+	}
+	return out
+}

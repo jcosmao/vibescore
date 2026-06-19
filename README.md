@@ -20,9 +20,9 @@ grid, and chords aligned above the lyrics — all colored by scale degree.
     diagram;
   - chords aligned to the changes above the lyrics.
 - **Playback**: tunable synth bass (presets), a real **backing track** synced
-  to the bar grid, metronome, auto-scroll, keyboard shortcuts.
-- **Lyrics sync** from [LRCLIB](https://lrclib.net) (re-flows lines to align
-  with the chords).
+  to the bar grid, metronome, auto-scroll, a floating mini-transport that stays
+  reachable while the sheet scrolls, and karaoke lyric highlighting that follows
+  the bars.
 - **Per-song, without touching the source file**: favourite, per-bar
   annotations (text + custom diagram), fingering overrides, display
   **transposition** (±11), markdown note.

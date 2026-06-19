@@ -623,25 +623,6 @@ func (s *Store) SetSongNote(id int64, note string) error {
 	return err
 }
 
-// SetLyricsSync stores the synced-lyrics overlay JSON ({source, plain}) for a
-// song; passing "" clears it (reverting to the parser's own lyric layout).
-func (s *Store) SetLyricsSync(id int64, blob string) error {
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, err := s.db.Exec(`UPDATE songs SET lyrics_sync = ? WHERE id = ?`, blob, id)
-	return err
-}
-
-// LyricsSync returns a song's synced-lyrics overlay JSON, ok=false when unset.
-func (s *Store) LyricsSync(id int64) (string, bool, error) {
-	var blob string
-	err := s.db.QueryRow(`SELECT lyrics_sync FROM songs WHERE id = ?`, id).Scan(&blob)
-	if err != nil {
-		return "", false, err
-	}
-	return blob, blob != "", nil
-}
-
 // SetTranspose stores the display transposition (in semitones) for a song.
 func (s *Store) SetTranspose(id int64, semitones int) error {
 	s.wmu.Lock()

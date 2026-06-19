@@ -6,7 +6,7 @@ info:
     REST API for VibeScore: indexes a collection of Guitar Pro / MuseScore
     files, serves a searchable index and on-demand full-song JSON, and stores
     per-song overlay state (favourites, annotations, chord overrides, transpose,
-    notes, backing tracks, synced lyrics) without touching the source files.
+    notes, backing tracks) without touching the source files.
 servers:
   - url: /api
 
@@ -305,35 +305,6 @@ paths:
         "204": { description: Stored }
         "400": { description: Invalid JSON }
 
-  /songs/{id}/lyrics/sync:
-    post:
-      summary: Fetch and store lyrics from LRCLIB
-      operationId: postLyricsSync
-      description: Manual only; never runs during indexing. Reports alignment quality.
-      parameters: [{ $ref: "#/components/parameters/id" }]
-      responses:
-        "200":
-          description: Synced; alignment stats
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  source: { type: string, description: 'e.g. "lrclib:12345"' }
-                  matched: { type: integer }
-                  total: { type: integer }
-                  track: { type: string }
-                  artist: { type: string }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "422": { description: "No title to search by, or no usable lyrics" }
-        "502": { description: LRCLIB request failed }
-    delete:
-      summary: Clear synced lyrics (revert to parser layout)
-      operationId: deleteLyricsSync
-      parameters: [{ $ref: "#/components/parameters/id" }]
-      responses:
-        "204": { description: Cleared }
-
   /facets:
     get:
       summary: Filter values for the search UI
@@ -449,7 +420,6 @@ components:
               type: array
               items: { type: string }
               description: Names of chords with a custom fingering
-            lyrics_synced: { type: boolean }
             format: { type: string }
             filename: { type: string }
 

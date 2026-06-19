@@ -559,6 +559,11 @@ export function usePlayback({ props, view, meta, emit }) {
     markers[absBar] = +currentPos().toFixed(2)
   }
   function clearMarker(absBar) { delete markers[absBar] }
+  // set a marker by hand (original-timeline seconds); negative/NaN clears it
+  function setMarker(absBar, t) {
+    if (t == null || !isFinite(t) || t < 0) { delete markers[absBar]; return }
+    markers[absBar] = +t.toFixed(2)
+  }
   function fmtTime(t) {
     if (t == null) return '—'
     const m = Math.floor(t / 60)
@@ -570,13 +575,6 @@ export function usePlayback({ props, view, meta, emit }) {
   function theoTime(absBar) {
     const i = idxOfBar(absBar)
     return i < 0 ? 0 : i * (60 / trackBpm.value) * beatsPerBar.value
-  }
-  // align the whole grid by tempo using this tapped point, then drop the marker
-  function offsetFromMarker(absBar) {
-    const m = markers[absBar]
-    if (m == null) return
-    offset.value = +(theoTime(absBar) - m).toFixed(2)
-    delete markers[absBar]
   }
 
   // persist sync (debounced)
@@ -762,9 +760,9 @@ export function usePlayback({ props, view, meta, emit }) {
     masterDur, masterCur, seekMaster,
     // tempo snapshots (pitch-preserving)
     speed, setSpeed, tabs, activeVariant, selectVariant, addVariant, removeVariant,
-    detectTempo, onLoadTrack, removeTrack, markSection, clearMarker,
-    offsetFromMarker, theoTime, fmtTime, stopBacking, resyncClicks,
+    detectTempo, onLoadTrack, removeTrack, markSection, clearMarker, setMarker,
+    theoTime, fmtTime, stopBacking, resyncClicks,
     // transport actions
-    togglePlay, onBarClick,
+    togglePlay, onBarClick, navBar, navSection,
   }
 }

@@ -2,7 +2,6 @@
 import { computed, reactive, ref } from 'vue'
 import ChordDiagram from './ChordDiagram.vue'
 import SongNote from './SongNote.vue'
-import LyricsSyncBar from './LyricsSyncBar.vue'
 import { chordDegree, degreeRank, degreeColorIndex, diatonicChords } from '../music.js'
 import { chordShape, transposeSong } from '../chordlib.js'
 import { usePlayback } from '../usePlayback.js'
@@ -30,8 +29,6 @@ const meta = computed(() => view.value.metadata || {})
 // startNote() is exposed for the parent toolbar; delegate to the note panel.
 const songNote = ref(null)
 defineExpose({ startNote: () => songNote.value?.startNote() })
-
-const lyricsSynced = computed(() => !!props.song.lyrics_synced)
 
 // Source file format tag (from the indexed file on disk).
 const fileFormat = computed(() => {
@@ -224,10 +221,28 @@ const {
   masterVol, masterMuted, setMasterVolume, toggleMasterMuted,
   masterDur, masterCur, seekMaster,
   speed, setSpeed, tabs, activeVariant, selectVariant, addVariant, removeVariant,
-  detectTempo, onLoadTrack, removeTrack, markSection, clearMarker,
-  offsetFromMarker, theoTime, fmtTime,
-  togglePlay, onBarClick,
+  detectTempo, onLoadTrack, removeTrack, markSection, clearMarker, setMarker,
+  theoTime, fmtTime,
+  togglePlay, onBarClick, navBar, navSection,
 } = usePlayback({ props, view, meta, emit })
+
+// Parse a hand-typed marker time: "m:ss(.d)", or plain seconds. null = clear.
+function parseTime(str) {
+  const s = String(str).trim()
+  if (!s) return null
+  if (s.includes(':')) {
+    const [m, sec] = s.split(':')
+    return (parseFloat(m) || 0) * 60 + (parseFloat(sec) || 0)
+  }
+  const v = parseFloat(s)
+  return isFinite(v) ? v : null
+}
+// Times in the markers panel are shown at the current tempo (raw / speed), so a
+// hand-typed value is scaled back to the original timeline before storing.
+function onEditMarker(bar, val) {
+  const v = parseTime(val)
+  setMarker(bar, v == null ? -1 : v * speed.value)
+}
 
 // backing-track audio is fetched + decoded before it can play; show a spinner on
 // the Play button while that's in flight so the load delay is visible.
@@ -411,8 +426,6 @@ function tokenizeRow(row) {
     </div>
   </div>
 
-  <LyricsSyncBar :song-id="songId" :synced="lyricsSynced" @changed="emit('changed')" />
-
   <!-- playback bar (just below the song chords) -->
   <div class="playbar" v-if="songId != null">
     <button class="play" :class="{ loading: trackLoading }" @click="togglePlay"
@@ -524,10 +537,17 @@ function tokenizeRow(row) {
       <div class="mrow" v-for="sec in view.sections" :key="sec.start_bar">
         <span class="mname">{{ sec.name }}</span>
         <span class="mtime muted">{{ fmtTime(theoTime(sec.start_bar) / speed) }}</span>
-        <span class="mtime">{{ markers[sec.start_bar] != null ? fmtTime(markers[sec.start_bar] / speed) : '—' }}</span>
+        <input
+          class="mtime mtime-edit"
+          type="text"
+          :value="markers[sec.start_bar] != null ? fmtTime(markers[sec.start_bar] / speed) : ''"
+          :disabled="!auth.canWrite"
+          placeholder="—"
+          title="Marked time — type to edit (m:ss or seconds)"
+          @change="onEditMarker(sec.start_bar, $event.target.value)"
+        />
         <span class="mbtns">
           <button @click="markSection(sec.start_bar)" :disabled="!auth.canWrite" title="Mark current audio time">⏺</button>
-          <button v-if="markers[sec.start_bar] != null" @click="offsetFromMarker(sec.start_bar)" :disabled="!auth.canWrite" title="Set global offset from this marker">↳ offset</button>
           <button v-if="markers[sec.start_bar] != null" class="del" @click="clearMarker(sec.start_bar)" :disabled="!auth.canWrite" title="Clear">×</button>
         </span>
       </div>
@@ -594,7 +614,17 @@ function tokenizeRow(row) {
   </div>
 
   <div class="section" v-for="(sec, si) in view.sections" :key="si">
-    <h2>{{ sec.name }} <span class="muted">(bar {{ sec.start_bar }})</span></h2>
+    <h2>
+      {{ sec.name }} <span class="muted">(bar {{ sec.start_bar }})</span>
+      <button
+        v-if="songId != null && hasBacking && source === 'track'"
+        class="sec-mark"
+        :class="{ marked: markers[sec.start_bar] != null }"
+        :disabled="!auth.canWrite"
+        :title="auth.canWrite ? 'Mark this section at the current audio time' : 'Read-only access'"
+        @click="markSection(sec.start_bar)"
+      >⏺ {{ markers[sec.start_bar] != null ? fmtTime(markers[sec.start_bar] / speed) : 'mark' }}</button>
+    </h2>
     <div class="secrow">
       <div
         class="barchords"
@@ -712,6 +742,22 @@ function tokenizeRow(row) {
       </div>
     </div>
   </div>
+
+  <!-- floating transport: stays put while the sheet autoscrolls so the controls
+       are always reachable without scrolling back to the playbar -->
+  <template v-if="songId != null">
+    <div class="mt-spacer"></div>
+    <div class="mini-transport">
+      <button class="mt-play" @click="togglePlay" :title="playing ? 'Pause (Space)' : 'Play (Space)'">{{ playing ? '⏸' : '▶' }}</button>
+      <button @click="navSection(-1)" title="Previous section (↑)">⏮</button>
+      <button @click="navBar(-1)" title="Previous bar (←)">‹</button>
+      <button @click="navBar(1)" title="Next bar (→)">›</button>
+      <button @click="navSection(1)" title="Next section (↓)">⏭</button>
+      <button class="mt-toggle" :class="{ on: autoscroll }" @click="autoscroll = !autoscroll" title="Auto-scroll">⟳</button>
+      <span class="mt-pos">bar {{ currentBar || startBar || 1 }}</span>
+      <span class="mt-time" v-if="hasBacking">{{ fmtTime(masterCur) }} / {{ fmtTime(masterDur) }}</span>
+    </div>
+  </template>
 </template>
 
 <style scoped>
@@ -872,6 +918,18 @@ h3 {
 }
 .bar.pick { cursor: pointer; }
 .bar.pick:hover { background: var(--border); }
+
+/* per-section "mark audio time" button, lives in the section header */
+.section h2 .sec-mark {
+  font-size: 11px; text-transform: none; letter-spacing: 0; font-weight: 500;
+  padding: 2px 8px; margin-left: 8px; vertical-align: middle; cursor: pointer;
+  color: var(--muted); background: transparent;
+  border: 1px solid var(--border); border-radius: 7px;
+  font-variant-numeric: tabular-nums;
+}
+.section h2 .sec-mark:hover:not(:disabled) { color: var(--fg); background: var(--border); }
+.section h2 .sec-mark:disabled { opacity: .4; cursor: not-allowed; }
+.section h2 .sec-mark.marked { color: var(--accent); border-color: var(--accent); }
 
 .playbar {
   display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
@@ -1078,4 +1136,42 @@ h3 {
   font-size: 12px;
   padding: 4px 8px;
 }
+
+/* floating mini-transport (always reachable during autoscroll) */
+.mt-spacer { height: 70px; } /* keep the last section clear of the floating bar */
+.mini-transport {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: 16px; z-index: 40;
+  display: flex; align-items: center; gap: 4px;
+  padding: 6px 10px; border-radius: 999px;
+  background: var(--card); border: 1px solid var(--border);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.38);
+  color: var(--fg);
+}
+.mini-transport button {
+  background: transparent; border: none; color: var(--fg); cursor: pointer;
+  padding: 6px 8px; border-radius: 50%; line-height: 1; font-size: 15px;
+}
+.mini-transport button:hover { background: var(--border); }
+.mini-transport .mt-play {
+  background: var(--accent); color: #1a1a1a; font-weight: 700;
+  width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center;
+}
+.mini-transport .mt-play:hover { filter: brightness(1.08); background: var(--accent); }
+.mini-transport .mt-toggle.on { color: var(--accent); }
+.mini-transport .mt-pos {
+  font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums;
+  padding: 0 6px; min-width: 50px; text-align: center;
+}
+.mini-transport .mt-time {
+  font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums;
+  padding: 0 6px 0 0; white-space: nowrap;
+}
+/* editable marker time in the backing-track markers panel */
+.cfgpanel .mtime-edit {
+  width: 100%; min-width: 0; box-sizing: border-box;
+  padding: 2px 5px; font: inherit; font-size: 12px; font-variant-numeric: tabular-nums;
+  background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px;
+}
+.cfgpanel .mtime-edit:focus { outline: none; border-color: var(--accent); }
+.cfgpanel .mtime-edit:disabled { opacity: .5; cursor: not-allowed; }
 </style>
