@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/beevik/etree"
 )
@@ -266,35 +265,176 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 		t += barQuarters(mb)
 	}
 
-	// vocal syllable beats: (onset, tieDest, barIndex)
-	type sylBeat struct {
-		onset   float64
-		tieDest bool
-		bar     int
+	// ---- vocal lyrics, one syllable per beat straight from GP's own per-beat chunks ----
+	// Guitar Pro binds exactly one lyric chunk to each beat; an empty chunk is a
+	// melisma hold (the note continues the previous syllable). That per-beat map is
+	// authoritative, so we read it directly. Re-deriving syllable->beat by counting
+	// a flat token list (as before) silently drifts by one on every melisma or
+	// hyphen split, and the error accumulates over the whole song.
+	type offBar struct{ off, bar int }
+	type oo struct {
+		off   int
+		onset float64
 	}
-	var sylBeats []sylBeat
+	var block []rune
+	var pairs []oo    // (block offset, absolute onset) per syllable
+	var vals []offBar // (block offset, bar) per syllable
+
 	if vocalPos >= 0 {
+		// A beat can carry several parallel lyric lines; pick the <Line> index that
+		// actually holds the words (the one with the most non-empty chunks).
+		lyricLineIdx := 0
+		counts := map[int]int{}
+		for _, mb := range masterBars {
+			for _, b := range voiceBeats(barFor(mb, vocalPos)) {
+				if b == nil {
+					continue
+				}
+				if ly := b.SelectElement("Lyrics"); ly != nil {
+					for i, ln := range ly.SelectElements("Line") {
+						if strings.TrimSpace(ln.Text()) != "" {
+							counts[i]++
+						}
+					}
+				}
+			}
+		}
+		best := -1
+		for i, c := range counts {
+			if c > best {
+				best, lyricLineIdx = c, i
+			}
+		}
+		beatChunk := func(b *etree.Element) string {
+			ly := b.SelectElement("Lyrics")
+			if ly == nil {
+				return ""
+			}
+			lines := ly.SelectElements("Line")
+			if lyricLineIdx >= len(lines) {
+				return ""
+			}
+			return strings.TrimSpace(lines[lyricLineIdx].Text())
+		}
+		beatTieDest := func(b *etree.Element) bool {
+			for _, nid := range fields(findtext(b, "Notes")) {
+				if nn := notes[nid]; nn != nil {
+					if tie := nn.SelectElement("Tie"); tie != nil && attr(tie, "destination") == "true" {
+						return true
+					}
+				}
+			}
+			return false
+		}
+
+		// 1) Ordered syllables, each bound to its beat's onset and bar.
+		type vsyl struct {
+			text  string
+			onset float64
+			bar   int
+		}
+		var vsyls []vsyl
 		for bi, mb := range masterBars {
 			tt := barStart[bi]
 			for _, b := range voiceBeats(barFor(mb, vocalPos)) {
 				if b == nil {
 					continue
 				}
-				if findtext(b, "Notes") != "" {
-					tieDest := false
-					for _, nid := range fields(findtext(b, "Notes")) {
-						if nn := notes[nid]; nn != nil {
-							if tie := nn.SelectElement("Tie"); tie != nil && attr(tie, "destination") == "true" {
-								tieDest = true
-								break
-							}
-						}
+				d := duration(attr(b.SelectElement("Rhythm"), "ref"))
+				if findtext(b, "Notes") != "" && !beatTieDest(b) {
+					if c := beatChunk(b); c != "" {
+						vsyls = append(vsyls, vsyl{c, tt, bi})
 					}
-					sylBeats = append(sylBeats, sylBeat{tt, tieDest, bi})
 				}
-				tt += duration(attr(b.SelectElement("Rhythm"), "ref"))
+				tt += d
 			}
 		}
+
+		// 2) Group syllables into words: a trailing/leading hyphen glues two chunks
+		//    ("noth-" + "ing") into one word, so line breaks fall between words.
+		glued := func(prev, cur string) bool {
+			return strings.HasSuffix(prev, "-") || strings.HasPrefix(cur, "-")
+		}
+		type word struct{ start, end int }
+		var words []word
+		for i := 0; i < len(vsyls); {
+			j := i + 1
+			for j < len(vsyls) && glued(vsyls[j-1].text, vsyls[j].text) {
+				j++
+			}
+			words = append(words, word{i, j})
+			i = j
+		}
+
+		// 3) Map each word to a reference track line, advancing the reference pointer
+		//    only on a textual match so an occasional mismatch can't cascade. The
+		//    newline after a word comes from where that reference line ends.
+		type tw struct {
+			norm string
+			line int
+		}
+		// The reference line breaks live as '\n' inside the track lyric text, so
+		// number each newline-delimited sub-line and tag every word with it.
+		var tws []tw
+		lineNo := 0
+		for _, lyl := range lyricLines {
+			for _, sub := range strings.Split(lyl, "\n") {
+				for _, w := range strings.Fields(sub) {
+					if n := normWord(w); n != "" {
+						tws = append(tws, tw{n, lineNo})
+					}
+				}
+				lineNo++
+			}
+		}
+		// Align our words to the reference word stream with an LCS, so a divergence
+		// (a repeated filler, a word with no beat) can't desync the numbering. Each
+		// word takes the reference line it matched, inheriting the last line across
+		// unmatched words.
+		wordNorm := make([]string, len(words))
+		for wi, w := range words {
+			var jb strings.Builder
+			for k := w.start; k < w.end; k++ {
+				jb.WriteString(vsyls[k].text)
+			}
+			wordNorm[wi] = normWord(jb.String())
+		}
+		wpairs := lcsPairs(len(words), len(tws), func(a, b int) bool {
+			return wordNorm[a] != "" && wordNorm[a] == tws[b].norm
+		})
+		wordLine := make([]int, len(words))
+		pi, curLine := 0, 0
+		for wi := range words {
+			if pi < len(wpairs) && wpairs[pi].our == wi {
+				curLine = tws[wpairs[pi].ref].line
+				pi++
+			}
+			wordLine[wi] = curLine
+		}
+
+		// 4) Lay out the block: chunks glued inside a word, a space between words on
+		//    the same reference line, a newline where the reference line changes.
+		for wi, w := range words {
+			for k := w.start; k < w.end; k++ {
+				off := len(block)
+				block = append(block, []rune(vsyls[k].text)...)
+				pairs = append(pairs, oo{off, vsyls[k].onset})
+				vals = append(vals, offBar{off, vsyls[k].bar})
+			}
+			if wi+1 < len(words) {
+				if wordLine[wi+1] != wordLine[wi] {
+					block = append(block, '\n')
+				} else {
+					block = append(block, ' ')
+				}
+			}
+		}
+		sort.Slice(pairs, func(i, j int) bool {
+			if pairs[i].off != pairs[j].off {
+				return pairs[i].off < pairs[j].off
+			}
+			return pairs[i].onset < pairs[j].onset
+		})
 	}
 
 	// chord change events + per-bar chords
@@ -338,65 +478,6 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 		}
 	}
 
-	// ---- one lyric block (rune-indexed), syllables tokenised ----
-	var block []rune
-	type syl struct {
-		off  int
-		text string
-	}
-	var syllables []syl
-	isSep := func(r rune) bool { return unicode.IsSpace(r) || r == '-' }
-	for _, line := range lyricLines {
-		lr := []rune(line)
-		base := len(block)
-		i := 0
-		for i < len(lr) {
-			if isSep(lr[i]) {
-				i++
-				continue
-			}
-			start := i
-			for i < len(lr) && !isSep(lr[i]) {
-				i++
-			}
-			syllables = append(syllables, syl{base + start, string(lr[start:i])})
-		}
-		block = append(block, lr...)
-		block = append(block, '\n')
-	}
-
-	// assign syllables to non-tie vocal beats -> beat index : (offset, bar)
-	type offBar struct{ off, bar int }
-	beatToSyl := map[int]offBar{}
-	si := 0
-	for k, sb := range sylBeats {
-		if sb.tieDest {
-			continue
-		}
-		if si < len(syllables) {
-			beatToSyl[k] = offBar{syllables[si].off, sb.bar}
-			si++
-		}
-	}
-
-	lineStarts := computeLineStarts(block)
-
-	// (off, onset) pairs for assigned syllables, sorted
-	type oo struct {
-		off   int
-		onset float64
-	}
-	var pairs []oo
-	for k := range beatToSyl {
-		pairs = append(pairs, oo{beatToSyl[k].off, sylBeats[k].onset})
-	}
-	sort.Slice(pairs, func(i, j int) bool {
-		if pairs[i].off != pairs[j].off {
-			return pairs[i].off < pairs[j].off
-		}
-		return pairs[i].onset < pairs[j].onset
-	})
-
 	// ---- sections (structure) ----
 	var sections []Section
 	cur := -1
@@ -435,10 +516,6 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 		return i
 	}
 	// first syllable offset per section, scanning syllables in (off,bar) order
-	var vals []offBar
-	for _, v := range beatToSyl {
-		vals = append(vals, v)
-	}
 	sort.Slice(vals, func(i, j int) bool {
 		if vals[i].off != vals[j].off {
 			return vals[i].off < vals[j].off
@@ -453,21 +530,13 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 		}
 	}
 
-	// snap each boundary to the nearest lyric line start
-	snap := func(a int) int {
-		best := lineStarts[0]
-		bestD := abs(best - a)
-		for _, s := range lineStarts {
-			if d := abs(s - a); d < bestD {
-				bestD, best = d, s
-			}
-		}
-		return best
-	}
+	// Each section's lyric span is the block slice from its first syllable up to
+	// the next section's first syllable. Every syllable already carries its bar, so
+	// this partitions the text by section exactly — no line-snapping guesswork.
 	type bound struct{ a, idx int }
 	var bounds []bound
 	for idx, a := range firstOff {
-		bounds = append(bounds, bound{snap(a), idx})
+		bounds = append(bounds, bound{a, idx})
 	}
 	sort.Slice(bounds, func(i, j int) bool {
 		if bounds[i].a != bounds[j].a {
@@ -485,7 +554,6 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 		if strings.TrimSpace(txt) == "" {
 			continue
 		}
-		tlen := utf8.RuneCountInString(txt)
 
 		// The chords for this section's lyrics are exactly its bar's chord changes
 		// (same set/order as the grid), distributed over this section's syllables.
@@ -507,7 +575,7 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 		// Syllables within this lyric segment, in time order.
 		var syl []oo
 		for _, p := range pairs {
-			if a <= p.off && p.off < a+tlen {
+			if a <= p.off && p.off < b {
 				syl = append(syl, p)
 			}
 		}
@@ -660,16 +728,6 @@ func firstTempo(root *etree.Element) *int {
 	return nil
 }
 
-func computeLineStarts(block []rune) []int {
-	starts := []int{0}
-	for i, r := range block {
-		if r == '\n' {
-			starts = append(starts, i+1)
-		}
-	}
-	return starts
-}
-
 // firstKey reads the key signature from the first MasterBar that declares one
 // and renders it as a human key name ("D Major", "A Minor"). "" when absent.
 func firstKey(root *etree.Element) string {
@@ -737,13 +795,6 @@ func bisectRightInt(a []int, x int) int {
 		}
 	}
 	return lo
-}
-
-func abs(x int) int {
-	if x < 0 {
-		return -x
-	}
-	return x
 }
 
 func min(a, b int) int {
