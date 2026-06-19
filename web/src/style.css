@@ -182,8 +182,13 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .lyrics pre {
   font-family: ui-monospace, 'DejaVu Sans Mono', monospace; font-size: 15px;
-  line-height: 1.25; margin: 0 0 6px; white-space: pre; overflow-x: auto;
+  line-height: 1.25; white-space: pre; overflow-x: auto;
 }
 .lyrics .chordrow { color: var(--accent); font-weight: 600; }
+.lyrics .lyric-line { margin: 0 0 6px; }
+.lyrics .lyric-line pre { margin: 0; }
+/* karaoke: recolour only the word-group of the bar currently sounding */
+.lyrics .lyr span { transition: color .12s ease; }
+.lyrics .lyr span.sung { color: var(--accent); font-weight: 600; }
 .state { color: var(--muted); padding: 40px; text-align: center; }
 .back { font-size: 14px; }

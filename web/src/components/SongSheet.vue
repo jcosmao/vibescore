@@ -271,14 +271,26 @@ const trackBpmText = computed({
 const vFocus = { mounted: (el) => el.focus() }
 
 // Port of lyricBlock(): align chord names above each visual lyric line, but
-// emit the chord row as tokens so each chord can keep its own colour.
-function lyricLines(lyrics) {
+// emit the chord row as tokens so each chord can keep its own colour. The lyric
+// itself is split into word-groups by bar, so playback can recolour just the
+// group of words currently sounding (karaoke-style).
+function lyricLines(sec) {
+  const lyrics = sec.lyrics
   if (!lyrics) return []
   const at = {}
   ;(lyrics.chords || []).forEach((c) => { at[c.pos] = c.chord })
+  // lyrics.chords are the section's bar-grid chords in order, so pairing them
+  // with the bars that emit those chords gives each chord offset its bar.
+  const barOfChord = []
+  for (const b of (sec.bars || [])) for (const _ of (b.chords || [])) barOfChord.push(b.bar)
+  const posBar = {}
+  ;(lyrics.chords || []).forEach((c, i) => { if (i < barOfChord.length) posBar[c.pos] = barOfChord[i] })
   const out = []
   let offset = 0
+  let curBar = sec.start_bar // carries across lines where a group has no chord
+  let ord = 0                // monotonic word-group id within the section
   for (const line of lyrics.text.split('\n')) {
+    // chord names aligned above the line
     let row = ''
     for (let i = 0; i < line.length; i++) {
       const c = at[offset + i]
@@ -287,11 +299,34 @@ function lyricLines(lyrics) {
         row += c + ' '
       }
     }
-    out.push({ chordRow: row.trimEnd() ? tokenizeRow(row) : null, lyric: line || ' ' })
+    // split the line into word-groups, a new group wherever the bar changes
+    const segs = []
+    let buf = ''
+    for (let i = 0; i < line.length; i++) {
+      const pb = posBar[offset + i]
+      if (pb != null && pb !== curBar) {
+        if (buf) { segs.push({ text: buf, bar: curBar, ord: ord++ }) ; buf = '' }
+        curBar = pb
+      }
+      buf += line[i]
+    }
+    segs.push({ text: buf || ' ', bar: curBar, ord: ord++ })
+    out.push({ chordRow: row.trimEnd() ? tokenizeRow(row) : null, segs })
     offset += line.length + 1
   }
   return out
 }
+// Lyric lines (with per-bar word-groups) per section, computed once.
+const sectionLyricLines = computed(() => (view.value.sections || []).map((s) => lyricLines(s)))
+// The word-group currently sounding, per section: the last group whose bar has
+// been reached. -1 when stopped (currentBar 0).
+const activeOrd = computed(() => sectionLyricLines.value.map((lines) => {
+  const cb = currentBar.value
+  if (!cb) return -1
+  let best = -1
+  for (const ln of lines) for (const sg of ln.segs) if (sg.bar <= cb) best = sg.ord
+  return best
+}))
 
 // Split a padded chord row into chord/whitespace tokens, preserving spacing.
 function tokenizeRow(row) {
@@ -658,14 +693,18 @@ function tokenizeRow(row) {
         </div>
       </div>
       <div class="lyrics" v-if="sec.lyrics">
-        <template v-for="(l, li) in lyricLines(sec.lyrics)" :key="li">
+        <div class="lyric-line" v-for="(l, li) in sectionLyricLines[si]" :key="li">
           <pre v-if="l.chordRow" class="chordrow"><span
             v-for="(p, pi) in l.chordRow"
             :key="pi"
             :style="p.chord ? { color: chordColor(p.t), fontWeight: 600 } : null"
           >{{ p.t }}</span></pre>
-          <pre>{{ l.lyric }}</pre>
-        </template>
+          <pre class="lyr"><span
+            v-for="(sg, gi) in l.segs"
+            :key="gi"
+            :class="{ sung: sg.ord === activeOrd[si] }"
+          >{{ sg.text }}</span></pre>
+        </div>
       </div>
     </div>
   </div>
