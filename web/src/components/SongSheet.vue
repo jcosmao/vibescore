@@ -318,15 +318,19 @@ function lyricLines(sec) {
 }
 // Lyric lines (with per-bar word-groups) per section, computed once.
 const sectionLyricLines = computed(() => (view.value.sections || []).map((s) => lyricLines(s)))
-// The word-group currently sounding, per section: the last group whose bar has
-// been reached. -1 when stopped (currentBar 0).
-const activeOrd = computed(() => sectionLyricLines.value.map((lines) => {
+// The single word-group currently sounding across the whole song: the last
+// group (in reading order) whose bar has been reached. Bars are monotonic across
+// sections, so this is exactly the current group — past sections don't keep
+// their last group lit. null when stopped (currentBar 0).
+const activeKey = computed(() => {
   const cb = currentBar.value
-  if (!cb) return -1
-  let best = -1
-  for (const ln of lines) for (const sg of ln.segs) if (sg.bar <= cb) best = sg.ord
+  if (!cb) return null
+  let best = null
+  sectionLyricLines.value.forEach((lines, si) => {
+    for (const ln of lines) for (const sg of ln.segs) if (sg.bar <= cb) best = { si, ord: sg.ord }
+  })
   return best
-}))
+})
 
 // Split a padded chord row into chord/whitespace tokens, preserving spacing.
 function tokenizeRow(row) {
@@ -702,7 +706,7 @@ function tokenizeRow(row) {
           <pre class="lyr"><span
             v-for="(sg, gi) in l.segs"
             :key="gi"
-            :class="{ sung: sg.ord === activeOrd[si] }"
+            :class="{ sung: activeKey && activeKey.si === si && sg.ord === activeKey.ord }"
           >{{ sg.text }}</span></pre>
         </div>
       </div>
