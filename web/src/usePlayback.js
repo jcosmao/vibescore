@@ -33,16 +33,16 @@ export function usePlayback({ props, view, meta, emit }) {
   const autoscroll = ref(true)
   const startBar = ref(0)
   const currentBar = ref(0)
-  const metroOpen = ref(false)
+  // single config panel: metronome+synth when source==='synth', backing mixer
+  // when source==='track'. Replaces the old separate metro/synth/track toggles.
+  const cfgOpen = ref(false)
   let player = null
 
   // live-tunable synth params (persisted as one JSON blob)
-  const synthOpen = ref(false)
   const SYNTH_DEFAULTS = {
-    engine: 'Synth', wave: 'triangle', octave: 2, volume: -10, wet: 0.4,
-    cutoff: 400, filterQ: 1, detune: 0, portamento: 0,
-    harmonicity: 1, modIndex: 5,
-    attack: 0.04, decay: 0.2, sustain: 0.7, release: 0.6,
+    wave: 'sawtooth', octave: 2, volume: -15, wet: 0.45,
+    cutoff: 1200, filterQ: 1, detune: 0, spread: 30,
+    attack: 0.12, decay: 0.3, sustain: 0.85, release: 0.8,
   }
   const synth = reactive({ ...SYNTH_DEFAULTS, ...readSynth() })
   function readSynth() {
@@ -50,11 +50,9 @@ export function usePlayback({ props, view, meta, emit }) {
   }
   watch(synth, () => localStorage.setItem('synth', JSON.stringify(synth)), { deep: true })
 
+  // The single built-in preset (also the "reset to default" for the Bourdon).
   const BUILTIN_PRESETS = {
-    Piano: { engine: 'Synth', wave: 'triangle', octave: 4, attack: 0.005, decay: 1.2, sustain: 0.0, release: 0.5, cutoff: 1800, filterQ: 1, wet: 0.3, volume: -8 },
-    Bass: { engine: 'Synth', wave: 'triangle', octave: 2, attack: 0.04, decay: 0.2, sustain: 0.7, release: 0.6, cutoff: 400, filterQ: 1, wet: 0.4, volume: -10 },
-    Pad: { engine: 'Synth', wave: 'sawtooth', octave: 3, attack: 0.6, decay: 0.4, sustain: 0.8, release: 1.5, cutoff: 900, filterQ: 1, wet: 0.7, volume: -14 },
-    EPiano: { engine: 'FM', wave: 'sine', octave: 4, harmonicity: 3, modIndex: 8, attack: 0.005, decay: 1.0, sustain: 0.1, release: 0.6, cutoff: 2500, filterQ: 1, wet: 0.35, volume: -10 },
+    Bourdon: { ...SYNTH_DEFAULTS },
   }
   // user-saved presets (persisted)
   const userPresets = reactive(readUserPresets())
@@ -136,10 +134,9 @@ export function usePlayback({ props, view, meta, emit }) {
   })
   const tracks = computed(() => trackOrder.value.map((id) => trackById.value[id]).filter(Boolean))
   const hasBacking = computed(() => tracks.value.length > 0)
-  const trackOpen = ref(false)
-  // opening the track settings disables auto-scroll (user is editing the mix,
-  // not following along), re-enables it on close
-  watch(trackOpen, (open) => { autoscroll.value = !open })
+  // opening the config panel over a backing track disables auto-scroll (user is
+  // editing the mix, not following along), re-enables it on close
+  watch(cfgOpen, (open) => { if (source.value === 'track') autoscroll.value = !open })
   // Web Audio engine. Every stem is decoded into an AudioBuffer and played through
   // its own GainNode from a SINGLE AudioContext clock, so all stems are
   // sample-accurate in sync (separate <audio> elements inevitably drift).
@@ -321,6 +318,22 @@ export function usePlayback({ props, view, meta, emit }) {
   // master transport: a single custom seek bar that scrubs every stem at once.
   const masterDur = ref(0)
   const masterCur = ref(0)
+  // synth-mode elapsed time, derived from the Tone.Transport clock via a rAF.
+  const synthCur = ref(0)
+  let synthRaf = null
+  function loopSynth() {
+    if (!player || usingBacking) { synthRaf = null; return }
+    synthCur.value = player.seconds()
+    synthRaf = requestAnimationFrame(loopSynth)
+  }
+  function startSynthClock() { if (!synthRaf) synthRaf = requestAnimationFrame(loopSynth) }
+  function stopSynthClock() { if (synthRaf) { cancelAnimationFrame(synthRaf); synthRaf = null } }
+  // whole-song duration at the synth tempo: every bar = beatsPerBar beats.
+  const synthDur = computed(() => flatBars.value.length * beatsPerBar.value * (60 / bpm.value))
+  // unified transport readout: audio clock for the backing track, tempo-derived
+  // time for the synth (so the floating bar always shows a time).
+  const songCur = computed(() => (source.value === 'track' && hasBacking.value ? masterCur.value : synthCur.value))
+  const songDur = computed(() => (source.value === 'track' && hasBacking.value ? masterDur.value : synthDur.value))
   function seekTo(t) {
     const v = Math.max(0, Math.min(masterDur.value || t, t))
     pausedAt = v
@@ -642,8 +655,9 @@ export function usePlayback({ props, view, meta, emit }) {
         ...synth,
       }),
       onBar: (absBar) => { currentBar.value = absBar; if (autoscroll.value) scrollToBar(absBar) },
-      onStop: () => { playing.value = false; player = null; currentBar.value = 0 },
+      onStop: () => { playing.value = false; player = null; currentBar.value = 0; stopSynthClock(); synthCur.value = 0 },
     })
+    startSynthClock()
   }
 
   function togglePlay() {
@@ -652,7 +666,7 @@ export function usePlayback({ props, view, meta, emit }) {
     if (usingBacking) {
       playFrom(pausedAt) // resume all stems together from where we paused
     } else if (player) {
-      player.resume(); playing.value = true
+      player.resume(); playing.value = true; startSynthClock()
     } else if (source.value === 'track' && hasBacking.value) {
       startBacking()
     } else {
@@ -669,6 +683,7 @@ export function usePlayback({ props, view, meta, emit }) {
     } else {
       playing.value = false
       player?.pause()
+      stopSynthClock()
     }
   }
 
@@ -724,7 +739,8 @@ export function usePlayback({ props, view, meta, emit }) {
       case 'ArrowDown': e.preventDefault(); navSection(1); break
       case 'ArrowUp': e.preventDefault(); navSection(-1); break
       case 'Home': e.preventDefault(); jumpTo(flatBars.value[0] && flatBars.value[0].absBar); break
-      case 'KeyM': metronome.value = !metronome.value; break
+      // metronome is synth-only; never let it run over a backing track
+      case 'KeyM': if (source.value === 'synth') metronome.value = !metronome.value; break
     }
   }
   onMounted(() => {
@@ -746,8 +762,10 @@ export function usePlayback({ props, view, meta, emit }) {
   return {
     // transport state
     playing, source, bpm, trackBpm, metronome, autoscroll, startBar, currentBar,
-    // panel toggles
-    metroOpen, synthOpen, trackOpen,
+    // single config panel toggle
+    cfgOpen,
+    // unified transport time (synth = derived from tempo, track = audio clock)
+    songCur, songDur,
     // synth
     synth, userPresets, applyPreset, savePreset, deletePreset, testSynth,
     // metronome

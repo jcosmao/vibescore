@@ -5,6 +5,8 @@
   --accent: #e0a020;
   --card: #1e2128;
   --border: #2a2e36;
+  /* app-header height — sticky elements (playbar) park just below it */
+  --header-h: 63px;
   /* scale-degree colours I..VII (tuned for the dark background) */
   --deg-0: #e0a020;
   --deg-1: #6fbf5f;
@@ -101,6 +103,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .filters label { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
 .range-inputs input { width: 70px; }
+
+/* charte: all sliders + progress bars use the accent (yellow), theme-aware */
+input[type='range'], progress { accent-color: var(--accent); }
 
 /* tempo dual-range slider */
 .tempo-filter { gap: 10px; }

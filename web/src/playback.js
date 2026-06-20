@@ -16,43 +16,55 @@ function rootFreq(chordName, octave) {
   return midiFreq((octave + 1) * 12 + pc) // octave 2 -> C2..B2
 }
 
-// previewSynth plays a short Cmaj arpeggio with the given synth params so a
-// preset can be auditioned without starting the whole song.
+// The bass voice is a "Bourdon": a sustained, polyphonic drone (root + fifth +
+// octave, no third) on a detuned "fat" oscillator so it stays rich in harmonics,
+// gently animated by vibrato + chorus so it never sounds too smooth.
+//
+// droneFreqs stacks the root with its fifth and octave — an open, ambiguous
+// drone (no third) in the spirit of a hurdy-gurdy / bagpipe bourdon.
+function droneFreqs(root) { return [root, root * Math.pow(2, 7 / 12), root * 2] }
+// makeVoice builds the polyphonic drone voice (so the stacked notes ring together).
+function makeVoice() {
+  const p = new Tone.PolySynth(Tone.Synth)
+  p.maxPolyphony = 12
+  return p
+}
+// applyVoiceParams pushes the live UI params onto the voice + its movement nodes.
+function applyVoiceParams(voice, o, { vibrato, chorus, filt, verb } = {}) {
+  voice.volume.value = o.volume
+  voice.set({
+    oscillator: { type: 'fat' + o.wave, count: 3, spread: o.spread != null ? o.spread : 30 },
+    envelope: { attack: o.attack, decay: o.decay, sustain: o.sustain, release: o.release },
+    detune: o.detune || 0,
+  })
+  if (filt) { filt.frequency.value = o.cutoff; filt.Q.value = o.filterQ }
+  if (verb) verb.wet.value = o.wet
+  if (vibrato) { vibrato.depth.value = 0.07; vibrato.frequency.value = 4.5 }
+  if (chorus) chorus.wet.value = 0.4
+}
+
+// previewSynth auditions the current params with a held drone chord.
 export async function previewSynth(o) {
   await Tone.start()
   const out = new Tone.Limiter(-3).toDestination()
   const verb = new Tone.Reverb({ decay: 4, wet: o.wet }).connect(out)
   const filt = new Tone.Filter({ type: 'lowpass', frequency: o.cutoff, rolloff: -24, Q: o.filterQ }).connect(verb)
-  const ctor = o.engine === 'FM' ? Tone.FMSynth : o.engine === 'AM' ? Tone.AMSynth : Tone.Synth
-  const s = new ctor().connect(filt)
-  s.volume.value = o.volume
-  const p = {
-    oscillator: { type: o.wave },
-    envelope: { attack: o.attack, decay: o.decay, sustain: o.sustain, release: o.release },
-    portamento: o.portamento || 0,
-    detune: o.detune || 0,
-  }
-  if (o.engine === 'FM' || o.engine === 'AM') {
-    p.harmonicity = o.harmonicity
-    if (o.engine === 'FM') p.modulationIndex = o.modIndex
-  }
-  s.set(p)
-  const base = (o.octave + 1) * 12
-  const now = Tone.now()
-  ;[0, 4, 7, 12].forEach((semi, i) => {
-    s.triggerAttackRelease(midiFreq(base + semi), 0.4, now + i * 0.3)
-  })
-  setTimeout(() => { s.dispose(); filt.dispose(); verb.dispose(); out.dispose() }, 3000)
+  const chorus = new Tone.Chorus({ frequency: 0.6, delayTime: 3.5, depth: 0.6, wet: 0 }).connect(filt).start()
+  const vibrato = new Tone.Vibrato({ frequency: 4.5, depth: 0 }).connect(chorus)
+  const s = makeVoice().connect(vibrato)
+  applyVoiceParams(s, o, { vibrato, chorus, filt, verb })
+  s.triggerAttackRelease(droneFreqs(midiFreq((o.octave + 1) * 12)), 2.4, Tone.now())
+  setTimeout(() => { s.dispose(); vibrato.dispose(); chorus.dispose(); filt.dispose(); verb.dispose(); out.dispose() }, 3500)
 }
 
 // createPlayer(bars in play order) → { stop }. opts() returns live toggles.
 export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
   let disposed = false
-  let metro, bassSynth, bassFilter, bassVerb, out, transport, repeatId
+  let metro, bassSynth, bassFilter, bassVerb, bassVibrato, bassChorus, out, transport, repeatId
 
   function teardown() {
     if (transport) { transport.stop(); transport.cancel() }
-    for (const n of [metro, bassSynth, bassFilter, bassVerb, out]) if (n) n.dispose()
+    for (const n of [metro, bassSynth, bassVibrato, bassChorus, bassFilter, bassVerb, out]) if (n) n.dispose()
   }
   function stop() {
     if (disposed) return
@@ -75,37 +87,17 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
     }).connect(out)
     metro.volume.value = -14
 
-    // Monophonic voice (so bars never stack) → low-pass → reverb. The synth
-    // engine + all params are live-tunable from the UI.
+    // Bourdon voice → vibrato → chorus → low-pass → reverb. All params are
+    // live-tunable from the UI.
     bassVerb = new Tone.Reverb({ decay: 4, wet: a.wet }).connect(out)
     bassFilter = new Tone.Filter({ type: 'lowpass', frequency: a.cutoff, rolloff: -24 }).connect(bassVerb)
+    bassChorus = new Tone.Chorus({ frequency: 0.6, delayTime: 3.5, depth: 0.6, wet: 0 }).connect(bassFilter).start()
+    bassVibrato = new Tone.Vibrato({ frequency: 4.5, depth: 0 }).connect(bassChorus)
 
-    const engineCtor = (e) => (e === 'FM' ? Tone.FMSynth : e === 'AM' ? Tone.AMSynth : Tone.Synth)
-    let curEngine = a.engine || 'Synth'
-    const makeSynth = (o) => {
-      const s = new (engineCtor(o.engine))()
-      s.connect(bassFilter)
-      return s
-    }
-    bassSynth = makeSynth(a)
-
-    const applyParams = (o) => {
-      bassSynth.volume.value = o.volume
-      const p = {
-        oscillator: { type: o.wave },
-        envelope: { attack: o.attack, decay: o.decay, sustain: o.sustain, release: o.release },
-        portamento: o.portamento || 0,
-        detune: o.detune || 0,
-      }
-      if (o.engine === 'FM' || o.engine === 'AM') {
-        p.harmonicity = o.harmonicity
-        if (o.engine === 'FM') p.modulationIndex = o.modIndex
-      }
-      bassSynth.set(p)
-      bassFilter.frequency.value = o.cutoff
-      bassFilter.Q.value = o.filterQ
-      bassVerb.wet.value = o.wet
-    }
+    bassSynth = makeVoice().connect(bassVibrato)
+    const applyParams = (o) => applyVoiceParams(bassSynth, o, {
+      vibrato: bassVibrato, chorus: bassChorus, filt: bassFilter, verb: bassVerb,
+    })
     applyParams(a)
 
     transport = Tone.getTransport()
@@ -121,12 +113,6 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
       }
       const beatInBar = beat % beatsPerBar
       const o = opts()
-      // recreate the voice if the engine changed, else just push params live
-      if ((o.engine || 'Synth') !== curEngine) {
-        bassSynth.dispose()
-        bassSynth = makeSynth(o)
-        curEngine = o.engine || 'Synth'
-      }
       applyParams(o)
       if (o.metronome) {
         // per-beat pattern: 0=off, 1=click, 2=accent (default: accent on beat 1)
@@ -150,7 +136,10 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
             const startBeat = Math.floor((i * beatsPerBar) / n)
             const endBeat = Math.floor(((i + 1) * beatsPerBar) / n)
             const f = rootFreq(chs[i], o.octave)
-            if (f) bassSynth.triggerAttackRelease(f, (endBeat - startBeat) * spb * 0.98, time + startBeat * spb)
+            if (!f) continue
+            const dur = (endBeat - startBeat) * spb * 0.99
+            // hold the chord's open drone (root+fifth+octave) the whole span
+            bassSynth.triggerAttackRelease(droneFreqs(f), dur, time + startBeat * spb)
           }
         }
         const absBar = bars[barIdx].absBar
@@ -164,5 +153,7 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
 
   function pause() { if (transport) transport.pause() }
   function resume() { if (transport) transport.start() }
-  return { stop, pause, resume }
+  // elapsed transport time in seconds (for the synth-mode time readout)
+  function seconds() { return transport ? transport.seconds : 0 }
+  return { stop, pause, resume, seconds }
 }

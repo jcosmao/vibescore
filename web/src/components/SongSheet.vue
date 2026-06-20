@@ -212,7 +212,7 @@ const sectionCells = computed(() => (view.value.sections || []).map((s) => barCe
 // --- playback (synth / backing track / metronome / transport) ------------- //
 const {
   playing, source, bpm, trackBpm, metronome, autoscroll, startBar, currentBar,
-  metroOpen, synthOpen, trackOpen,
+  cfgOpen, songCur, songDur,
   synth, userPresets, applyPreset, savePreset, deletePreset, testSynth,
   metroVol, clicks, cycleClick,
   hasBacking, tracks, offset, posText, markers, buffersReady, loading,
@@ -299,7 +299,13 @@ function lyricLines(sec) {
   const barOfChord = []
   for (const b of (sec.bars || [])) for (const _ of (b.chords || [])) barOfChord.push(b.bar)
   const posBar = {}
-  ;(lyrics.chords || []).forEach((c, i) => { if (i < barOfChord.length) posBar[c.pos] = barOfChord[i] })
+  // Keep the FIRST bar for a given char position: several chords can share a
+  // pos (e.g. an intro whose repeated lyric carries no positional info, so every
+  // chord lands at pos 0). Overwriting would tag the text with the last/late bar
+  // and shift the highlight forward.
+  ;(lyrics.chords || []).forEach((c, i) => {
+    if (i < barOfChord.length && posBar[c.pos] == null) posBar[c.pos] = barOfChord[i]
+  })
   const out = []
   let offset = 0
   let curBar = sec.start_bar // carries across lines where a group has no chord
@@ -333,16 +339,22 @@ function lyricLines(sec) {
 }
 // Lyric lines (with per-bar word-groups) per section, computed once.
 const sectionLyricLines = computed(() => (view.value.sections || []).map((s) => lyricLines(s)))
-// The single word-group currently sounding across the whole song: the last
-// group (in reading order) whose bar has been reached. Bars are monotonic across
-// sections, so this is exactly the current group — past sections don't keep
-// their last group lit. null when stopped (currentBar 0).
-const activeKey = computed(() => {
+// The bar currently sounding: the HIGHEST word-group bar still reached. Bars are
+// monotonic across sections, so a bar number maps to exactly one section — past
+// sections don't keep their groups lit. null when stopped (currentBar 0).
+// We track the bar (not a single group): several groups can share one bar (a held
+// chord spanning multiple lyric lines, or several chord-slots collapsing onto the
+// same bar). Highlighting one of them — the old rule picked the highest ord —
+// left every earlier group on that bar dark, so only the last syllable lit. The
+// template lights ALL groups whose bar === this, so the whole bar's words sing.
+const activeBar = computed(() => {
   const cb = currentBar.value
   if (!cb) return null
   let best = null
-  sectionLyricLines.value.forEach((lines, si) => {
-    for (const ln of lines) for (const sg of ln.segs) if (sg.bar <= cb) best = { si, ord: sg.ord }
+  sectionLyricLines.value.forEach((lines) => {
+    for (const ln of lines) for (const sg of ln.segs) {
+      if (sg.bar <= cb && (best === null || sg.bar > best)) best = sg.bar
+    }
   })
   return best
 })
@@ -434,28 +446,18 @@ function tokenizeRow(row) {
       <button :class="{ on: source === 'synth' }" @click="source = 'synth'">Synth</button>
       <button :class="{ on: source === 'track' }" @click="source = 'track'">Track</button>
     </span>
-    <button class="pmode toggle" :class="{ on: metronome }" @click="metronome = !metronome">Metronome</button>
     <button class="pmode toggle" :class="{ on: autoscroll }" @click="autoscroll = !autoscroll">Scroll</button>
+    <span class="ptime">bar {{ currentBar || startBar || 1 }} · {{ fmtTime(songCur) }} / {{ fmtTime(songDur) }}</span>
     <span class="muted">Start: bar {{ startBar || 1 }} <span class="hint">(click a bar)</span></span>
     <span class="spacer" />
-    <button class="pmode ico" :class="{ on: synthOpen }" @click="synthOpen = !synthOpen" title="Synth">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-        <line x1="4" y1="8" x2="20" y2="8" /><circle cx="9" cy="8" r="2.2" fill="var(--card)" />
-        <line x1="4" y1="16" x2="20" y2="16" /><circle cx="15" cy="16" r="2.2" fill="var(--card)" />
+    <button class="pmode ico" :class="{ on: cfgOpen }" @click="cfgOpen = !cfgOpen"
+      :title="source === 'track' ? 'Backing track settings' : 'Metronome + synth settings'">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3" />
+        <path d="M12 2.5v3M12 18.5v3M21.5 12h-3M5.5 12h-3M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1M18.4 18.4l-2.1-2.1M7.7 7.7 5.6 5.6" />
       </svg>
     </button>
-    <button class="pmode ico" :class="{ on: metroOpen }" @click="metroOpen = !metroOpen" title="Metronome">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
-        <path d="M8 21 L10 4 h4 l2 17 Z" /><line x1="6.5" y1="21" x2="17.5" y2="21" /><line x1="13" y1="8" x2="16" y2="5" />
-      </svg>
-    </button>
-    <button v-if="hasBacking" class="pmode ico" :class="{ on: trackOpen }" @click="trackOpen = !trackOpen" title="Backing track">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-        <line x1="4" y1="10" x2="4" y2="14" /><line x1="9" y1="5" x2="9" y2="19" />
-        <line x1="14" y1="8" x2="14" y2="16" /><line x1="19" y1="3" x2="19" y2="21" />
-      </svg>
-    </button>
-    <label v-else class="loadtrack ico" :class="{ disabled: !auth.canWrite }" :title="auth.canWrite ? 'Load backing track' : 'Read-only access'">
+    <label v-if="!hasBacking" class="loadtrack ico" :class="{ disabled: !auth.canWrite }" :title="auth.canWrite ? 'Load backing track' : 'Read-only access'">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
         <line x1="4" y1="10" x2="4" y2="14" /><line x1="9" y1="5" x2="9" y2="19" />
         <line x1="14" y1="8" x2="14" y2="16" /><line x1="19" y1="3" x2="19" y2="21" />
@@ -470,8 +472,8 @@ function tokenizeRow(row) {
     </button>
   </div>
 
-  <!-- backing tracks panel (multi-stem mixer) -->
-  <div class="cfgpanel" v-if="songId != null && hasBacking" v-show="trackOpen">
+  <!-- backing tracks panel (multi-stem mixer) — config for 'track' source -->
+  <div class="cfgpanel" v-if="songId != null && hasBacking && cfgOpen && source === 'track'">
     <div class="col-title">Backing tracks</div>
     <!-- tempo snapshots: pitch-preserving speed variants. "Original" is always 1×. -->
     <div class="tempotabs">
@@ -555,8 +557,11 @@ function tokenizeRow(row) {
     </div>
   </div>
 
-  <!-- metronome panel -->
-  <div class="cfgpanel" v-if="songId != null && metroOpen">
+  <!-- metronome + synth panel — config for 'synth' source (metronome left, synth right) -->
+  <div class="cfgpanel synthcfg" v-if="songId != null && cfgOpen && source === 'synth'">
+   <div class="synthcfg-cols">
+   <!-- metronome (left) -->
+   <div class="cfgcol metrocol">
     <div class="col-title">Metronome</div>
     <label class="cfg-row">Volume <input type="range" min="-40" max="12" step="1" v-model.number="metroVol" /> {{ metroVol }} dB</label>
     <div class="beats">
@@ -571,14 +576,14 @@ function tokenizeRow(row) {
       </span>
     </div>
     <p class="muted small">click a beat: off → click → accent</p>
-  </div>
+   </div>
 
-  <!-- synth panel -->
-  <div class="cfgpanel" v-if="songId != null && synthOpen">
-    <div class="col-title">Synth (generated bass)</div>
+   <!-- synth (right) -->
+   <div class="cfgcol synthcol">
+    <div class="col-title">Bourdon (generated bass)</div>
     <div class="presets">
       <span class="muted">Presets:</span>
-      <button v-for="p in ['Piano', 'EPiano', 'Bass', 'Pad']" :key="p" @click="applyPreset(p)">{{ p }}</button>
+      <button @click="applyPreset('Bourdon')">Bourdon (reset)</button>
       <button v-for="(_, name) in userPresets" :key="name" class="upreset" @click="applyPreset(name)">
         {{ name }} <span class="del" @click.stop="deletePreset(name)">×</span>
       </button>
@@ -587,9 +592,6 @@ function tokenizeRow(row) {
     </div>
     <div class="synth-col">
       <label>Tempo <input type="range" min="40" max="240" step="1" v-model.number="bpm" /> {{ bpm }} bpm</label>
-      <label>Engine
-        <select v-model="synth.engine"><option>Synth</option><option>FM</option><option>AM</option></select>
-      </label>
       <label>Wave
         <select v-model="synth.wave">
           <option>sine</option><option>triangle</option><option>sawtooth</option><option>square</option>
@@ -604,13 +606,11 @@ function tokenizeRow(row) {
       <label>Cutoff <input type="range" min="100" max="4000" step="50" v-model.number="synth.cutoff" /> {{ synth.cutoff }} Hz</label>
       <label>Filter Q <input type="range" min="0" max="12" step="0.5" v-model.number="synth.filterQ" /> {{ synth.filterQ }}</label>
       <label>Detune <input type="range" min="-1200" max="1200" step="10" v-model.number="synth.detune" /> {{ synth.detune }} c</label>
-      <label>Glide <input type="range" min="0" max="0.3" step="0.01" v-model.number="synth.portamento" /> {{ synth.portamento }} s</label>
       <label>Reverb <input type="range" min="0" max="1" step="0.05" v-model.number="synth.wet" /> {{ Math.round(synth.wet * 100) }} %</label>
-      <template v-if="synth.engine === 'FM' || synth.engine === 'AM'">
-        <label>Harmonics <input type="range" min="0.5" max="8" step="0.5" v-model.number="synth.harmonicity" /> {{ synth.harmonicity }}</label>
-        <label v-if="synth.engine === 'FM'">Mod idx <input type="range" min="0" max="20" step="1" v-model.number="synth.modIndex" /> {{ synth.modIndex }}</label>
-      </template>
+      <label>Spread <input type="range" min="0" max="60" step="2" v-model.number="synth.spread" /> {{ synth.spread }} c</label>
     </div>
+   </div>
+   </div>
   </div>
 
   <div class="section" v-for="(sec, si) in view.sections" :key="si">
@@ -736,28 +736,13 @@ function tokenizeRow(row) {
           <pre class="lyr"><span
             v-for="(sg, gi) in l.segs"
             :key="gi"
-            :class="{ sung: activeKey && activeKey.si === si && sg.ord === activeKey.ord }"
+            :class="{ sung: activeBar !== null && sg.bar === activeBar }"
           >{{ sg.text }}</span></pre>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- floating transport: stays put while the sheet autoscrolls so the controls
-       are always reachable without scrolling back to the playbar -->
-  <template v-if="songId != null">
-    <div class="mt-spacer"></div>
-    <div class="mini-transport">
-      <button class="mt-play" @click="togglePlay" :title="playing ? 'Pause (Space)' : 'Play (Space)'">{{ playing ? '⏸' : '▶' }}</button>
-      <button @click="navSection(-1)" title="Previous section (↑)">⏮</button>
-      <button @click="navBar(-1)" title="Previous bar (←)">‹</button>
-      <button @click="navBar(1)" title="Next bar (→)">›</button>
-      <button @click="navSection(1)" title="Next section (↓)">⏭</button>
-      <button class="mt-toggle" :class="{ on: autoscroll }" @click="autoscroll = !autoscroll" title="Auto-scroll">⟳</button>
-      <span class="mt-pos">bar {{ currentBar || startBar || 1 }}</span>
-      <span class="mt-time" v-if="hasBacking">{{ fmtTime(masterCur) }} / {{ fmtTime(masterDur) }}</span>
-    </div>
-  </template>
 </template>
 
 <style scoped>
@@ -936,6 +921,16 @@ h3 {
   margin: 4px 0 18px; padding: 8px 12px;
   border: 1px solid var(--border); border-radius: 10px; background: var(--card);
   font-size: 13px; color: var(--muted);
+  /* always reachable: sticks just below the app header (never over it) while the
+     sheet scrolls under it. top = header height; z-index below the header's (10) */
+  position: sticky; top: var(--header-h, 63px); z-index: 9;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28);
+}
+/* live transport readout (current bar + elapsed / total time) */
+.playbar .ptime {
+  font-variant-numeric: tabular-nums; color: var(--fg);
+  padding: 4px 10px; border: 1px solid var(--border); border-radius: 7px;
+  white-space: nowrap;
 }
 /* sober ghost buttons */
 .playbar button {
@@ -976,13 +971,18 @@ h3 {
 /* config panels (synth / metronome / backing track) */
 .cfgpanel {
   display: flex; flex-direction: column; gap: 8px;
-  width: fit-content; max-width: 100%;
+  width: auto; box-sizing: border-box;
   margin: -10px 0 18px; padding: 10px 12px;
   border: 1px solid var(--border); border-top: none;
   border-radius: 0 0 10px 10px; background: var(--card);
   font-size: 12px; color: var(--muted);
 }
 .cfgpanel .col-title { color: var(--fg); font-weight: 600; }
+/* synth config: metronome (left) + synth (right) side by side */
+.synthcfg .synthcfg-cols { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+.synthcfg .cfgcol { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.synthcfg .metrocol { flex: 0 0 auto; }
+.synthcfg .synthcol { flex: 1 1 360px; min-width: 280px; }
 /* tempo snapshot tabs */
 .tempotabs { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .ttab {
@@ -1137,35 +1137,6 @@ h3 {
   padding: 4px 8px;
 }
 
-/* floating mini-transport (always reachable during autoscroll) */
-.mt-spacer { height: 70px; } /* keep the last section clear of the floating bar */
-.mini-transport {
-  position: fixed; left: 50%; transform: translateX(-50%); bottom: 16px; z-index: 40;
-  display: flex; align-items: center; gap: 4px;
-  padding: 6px 10px; border-radius: 999px;
-  background: var(--card); border: 1px solid var(--border);
-  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.38);
-  color: var(--fg);
-}
-.mini-transport button {
-  background: transparent; border: none; color: var(--fg); cursor: pointer;
-  padding: 6px 8px; border-radius: 50%; line-height: 1; font-size: 15px;
-}
-.mini-transport button:hover { background: var(--border); }
-.mini-transport .mt-play {
-  background: var(--accent); color: #1a1a1a; font-weight: 700;
-  width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center;
-}
-.mini-transport .mt-play:hover { filter: brightness(1.08); background: var(--accent); }
-.mini-transport .mt-toggle.on { color: var(--accent); }
-.mini-transport .mt-pos {
-  font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums;
-  padding: 0 6px; min-width: 50px; text-align: center;
-}
-.mini-transport .mt-time {
-  font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums;
-  padding: 0 6px 0 0; white-space: nowrap;
-}
 /* editable marker time in the backing-track markers panel */
 .cfgpanel .mtime-edit {
   width: 100%; min-width: 0; box-sizing: border-box;
