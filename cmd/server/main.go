@@ -27,6 +27,8 @@ func main() {
 	root := flag.String("root", "", "collection root (enables POST /api/reindex)")
 	addr := flag.String("addr", ":8080", "listen address")
 	backing := flag.String("backing", "", "directory for uploaded backing tracks (default: <db dir>/backing)")
+	soundfontDir := flag.String("soundfont-dir", envOr("SOUNDFONT_DIR", ""), "directory of uploadable .sf2/.sf3 soundfonts (default: <db dir>/soundfonts)")
+	mscore := flag.String("mscore", envOr("MSCORE", ""), "MuseScore binary for .gp/.mscz -> .mid generation (empty disables it)")
 	dev := flag.Bool("dev", false, "enable permissive CORS for the Vite dev server")
 
 	// Header-based auth (populated by an upstream SSO proxy). Each -auth-*-group
@@ -54,6 +56,10 @@ func main() {
 	if backingDir == "" {
 		backingDir = filepath.Join(filepath.Dir(*dbPath), "backing")
 	}
+	sfDir := expandHome(*soundfontDir)
+	if sfDir == "" {
+		sfDir = filepath.Join(filepath.Dir(*dbPath), "soundfonts") // on the data PVC
+	}
 
 	st, err := store.Open(*dbPath)
 	if err != nil {
@@ -74,12 +80,22 @@ func main() {
 	// the chain, but it skips /api so API routes are reached.
 	serveSPA(e, web.Dist())
 
-	api.New(st, *root, backingDir, auth).Register(e)
+	api.New(st, *root, backingDir, sfDir, expandHome(*mscore), auth).Register(e)
 
 	log.Printf("vibescore listening on %s (db=%s, auth=%v)", *addr, *dbPath, auth.Enabled())
 	if err := e.Start(*addr); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+}
+
+// expandHome turns a leading ~ into the user's home directory.
+func expandHome(p string) string {
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, p[1:])
+		}
+	}
+	return p
 }
 
 // envOr returns the environment variable named key, or def when it is unset.

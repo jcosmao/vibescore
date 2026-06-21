@@ -218,7 +218,7 @@ const sectionCells = computed(() => (view.value.sections || []).map((s) => barCe
 
 // --- playback (synth / backing track / metronome / transport) ------------- //
 const {
-  playing, source, bpm, trackBpm, metronome, autoscroll, startBar, currentBar,
+  playing, source, trackBpm, tempo, tempoBase, resetTempo, stepTempo, metronome, autoscroll, startBar, currentBar,
   cfgOpen, songCur, songDur,
   synth, userPresets, applyPreset, savePreset, deletePreset, testSynth,
   metroVol, clicks, cycleClick,
@@ -230,6 +230,8 @@ const {
   speed, setSpeed, tabs, activeVariant, selectVariant, addVariant, removeVariant,
   detectTempo, onLoadTrack, removeTrack, markSection, clearMarker, setMarker,
   theoTime, fmtTime,
+  hasMidi, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
+  midiChannels, toggleMidiMute, midiSolo, midiUnmuteAll, setMidiVolume, refreshMidiChannels,
   togglePlay, onBarClick, navBar, navSection,
 } = usePlayback({ props, view, meta, emit })
 
@@ -254,6 +256,9 @@ function onEditMarker(bar, val) {
 // backing-track audio is fetched + decoded before it can play; show a spinner on
 // the Play button while that's in flight so the load delay is visible.
 const trackLoading = computed(() => loading.value)
+// Play button shows a loader while either the backing audio or the MIDI engine
+// (soundfont + .mid) is still loading.
+const busy = computed(() => loading.value || midiLoading.value)
 
 // inline name editing + drag-reorder of stems (local UI state)
 const editingTid = ref(null)
@@ -449,15 +454,38 @@ function tokenizeRow(row) {
     </div>
   </div>
 
+  <!-- transport: the floating bar + its config panels stick together -->
+  <div class="transport" v-if="songId != null">
   <!-- playback bar (just below the song chords) -->
-  <div class="playbar" v-if="songId != null">
-    <button class="play" :class="{ loading: trackLoading }" @click="togglePlay"
-      title="Play / Pause — Space&#10;← → bar · ↑ ↓ section · Home start · M metronome">{{ trackLoading ? '⏳ Loading…' : playing ? '⏸ Pause' : '▶ Play' }}</button>
-    <span class="src" v-if="hasBacking">
+  <div class="playbar">
+    <button class="play" :class="{ loading: busy }" @click="togglePlay"
+      title="Play / Pause — Space&#10;← → bar · ↑ ↓ section · Home start · M metronome">
+      <svg v-if="busy" class="spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+        <path d="M12 3a9 9 0 1 0 9 9" />
+      </svg>
+      <span v-else>{{ playing ? '⏸ Pause' : '▶ Play' }}</span>
+    </button>
+    <span class="src" v-if="hasBacking || hasMidi">
       <button :class="{ on: source === 'synth' }" @click="source = 'synth'">Synth</button>
-      <button :class="{ on: source === 'track' }" @click="source = 'track'">Track</button>
+      <button v-if="hasBacking" :class="{ on: source === 'track' }" @click="source = 'track'">Track</button>
+      <button v-if="hasMidi" :class="{ on: source === 'midi' }" @click="source = 'midi'">MIDI</button>
     </span>
-    <button class="pmode toggle" :class="{ on: autoscroll }" @click="autoscroll = !autoscroll">Scroll</button>
+    <button class="pmode ico tgl" :class="{ on: metronome }" @click="metronome = !metronome" title="Metronome">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8 21h8l-2.2-15.5A1.5 1.5 0 0 0 12.3 4h-.6a1.5 1.5 0 0 0-1.5 1.5L8 21Z" /><path d="M6.5 16h11" /><path d="m12 14 4-7" />
+      </svg>
+    </button>
+    <button class="pmode ico tgl" :class="{ on: autoscroll }" @click="autoscroll = !autoscroll" title="Auto-scroll">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="12" y1="4" x2="12" y2="20" /><polyline points="8 8 12 4 16 8" /><polyline points="8 16 12 20 16 16" />
+      </svg>
+    </button>
+    <span class="tempo" title="Tempo (bpm)">
+      <button class="tstep" @click="stepTempo(-1)">−</button>
+      <input type="number" min="20" max="300" v-model.number="tempo" />
+      <button class="tstep" @click="stepTempo(1)">+</button>
+      <button class="treset" v-if="tempo !== tempoBase" @click="resetTempo" :title="`Reset to ${tempoBase} bpm`">↺</button>
+    </span>
     <span class="ptime">bar {{ currentBar || startBar || 1 }} · {{ fmtTime(songCur) }} / {{ fmtTime(songDur) }}</span>
     <span class="muted">Start: bar {{ startBar || 1 }} <span class="hint">(click a bar)</span></span>
     <span class="spacer" />
@@ -475,12 +503,51 @@ function tokenizeRow(row) {
       </svg>
       <input type="file" accept="audio/*" multiple @change="onLoadTrack" :disabled="!auth.canWrite" hidden />
     </label>
+    <button v-if="!hasMidi" class="pmode ico" :class="{ on: midiLoading }" @click="genMidi" :disabled="!auth.canWrite || midiLoading" :title="auth.canWrite ? 'Generate MIDI from the score' : 'Read-only access'">
+      <span class="midi-badge">MIDI</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 12a9 9 0 1 1-9-9" /><polyline points="21 3 21 9 15 9" />
+      </svg>
+    </button>
+    <label v-if="!hasMidi" class="loadtrack ico" :class="{ disabled: !auth.canWrite }" :title="auth.canWrite ? 'Upload a .mid manually' : 'Read-only access'">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M12 16V4" /><polyline points="7 9 12 4 17 9" /><path d="M5 20h14" />
+      </svg>
+      <input type="file" accept=".mid,.midi,audio/midi" @change="onLoadMidi" :disabled="!auth.canWrite" hidden />
+    </label>
     <button class="pmode ico help"
       title="Shortcuts&#10;Space  play / pause&#10;← →   bar&#10;↑ ↓   section&#10;Home  start&#10;M     metronome">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="9" /><path d="M9.5 9.2a2.6 2.6 0 1 1 3.6 2.4c-.9.5-1.1 1-1.1 1.9" /><circle cx="12" cy="17" r="0.6" fill="currentColor" />
       </svg>
     </button>
+  </div>
+
+  <!-- MIDI panel — config for 'midi' source -->
+  <div class="cfgpanel" v-if="songId != null && hasMidi && cfgOpen && source === 'midi'">
+    <div class="col-title">MIDI backing</div>
+    <div class="trow fields">
+      <span v-if="midiLoading" class="muted">Loading soundfont…</span>
+      <span v-if="midiErr" class="midi-err">{{ midiErr }}</span>
+    </div>
+    <!-- per-instrument mixer: mute / solo / volume per channel used by the file -->
+    <div class="midi-mixer" v-if="midiChannels.length">
+      <div class="mrow" v-for="ch in midiChannels" :key="ch.g" :class="{ off: ch.muted }">
+        <button class="chbtn" :class="{ on: ch.muted }" @click="toggleMidiMute(ch.g)" title="Mute">M</button>
+        <button class="chbtn" @click="midiSolo(ch.g)" title="Solo">S</button>
+        <span class="mname">{{ ch.name }}</span>
+        <input class="mvol" type="range" min="0" max="1.5" step="0.01" :value="ch.gain"
+          @input="setMidiVolume(ch.g, Number($event.target.value))" :title="Math.round(ch.gain * 100) + '%'" />
+      </div>
+      <div class="trow"><button @click="midiUnmuteAll">Unmute all</button></div>
+    </div>
+    <div class="trow fields">
+      <button @click="genMidi" :disabled="!auth.canWrite || midiLoading" title="Regenerate from the score">Regenerate</button>
+      <label class="loadtrack repl" :class="{ disabled: !auth.canWrite }">Replace .mid
+        <input type="file" accept=".mid,.midi,audio/midi" @change="onLoadMidi" :disabled="!auth.canWrite" hidden /></label>
+      <button @click="removeMidi" :disabled="!auth.canWrite" title="Remove MIDI backing">Remove</button>
+    </div>
+    <div class="muted small">Rendered in-browser from the server soundfont. First play downloads it (cached after). Instrument names appear after the first play.</div>
   </div>
 
   <!-- backing tracks panel (multi-stem mixer) — config for 'track' source -->
@@ -568,28 +635,28 @@ function tokenizeRow(row) {
     </div>
   </div>
 
-  <!-- metronome + synth panel — config for 'synth' source (metronome left, synth right) -->
-  <div class="cfgpanel synthcfg" v-if="songId != null && cfgOpen && source === 'synth'">
-   <div class="synthcfg-cols">
-   <!-- metronome (left) -->
-   <div class="cfgcol metrocol">
-    <div class="col-title">Metronome</div>
-    <label class="cfg-row">Volume <input type="range" min="-40" max="12" step="1" v-model.number="metroVol" /> {{ metroVol }} dB</label>
-    <div class="beats">
-      <span class="pname">Clicks</span>
-      <span class="beatrow">
-        <button
-          v-for="(m, i) in clicks" :key="i"
-          class="beat" :class="'m' + m"
-          @click="cycleClick(i)"
-          :title="['off', 'click', 'accent'][m]"
-        >{{ i + 1 }}</button>
-      </span>
+  <!-- metronome panel — shared across all sources -->
+  <div class="cfgpanel metropanel" v-if="songId != null && cfgOpen">
+    <div class="metro-body">
+      <span class="col-title">Metronome</span>
+      <label class="cfg-row">Volume <input type="range" min="-40" max="12" step="1" v-model.number="metroVol" /> {{ metroVol }} dB</label>
+      <div class="beats">
+        <span class="pname">Clicks</span>
+        <span class="beatrow">
+          <button
+            v-for="(m, i) in clicks" :key="i"
+            class="beat" :class="'m' + m"
+            @click="cycleClick(i)"
+            :title="['off', 'click', 'accent'][m]"
+          >{{ i + 1 }}</button>
+        </span>
+      </div>
     </div>
     <p class="muted small">click a beat: off → click → accent</p>
-   </div>
+  </div>
 
-   <!-- synth (right) -->
+  <!-- synth (Bourdon) panel — config for 'synth' source -->
+  <div class="cfgpanel synthcfg" v-if="songId != null && cfgOpen && source === 'synth'">
    <div class="cfgcol synthcol">
     <div class="col-title">Bourdon (generated bass)</div>
     <div class="presets">
@@ -602,7 +669,6 @@ function tokenizeRow(row) {
       <button class="test" @click="testSynth">▶ Test</button>
     </div>
     <div class="synth-col">
-      <label>Tempo <input type="range" min="40" max="240" step="1" v-model.number="bpm" /> {{ bpm }} bpm</label>
       <label>Wave
         <select v-model="synth.wave">
           <option>sine</option><option>triangle</option><option>sawtooth</option><option>square</option>
@@ -621,8 +687,8 @@ function tokenizeRow(row) {
       <label>Spread <input type="range" min="0" max="60" step="2" v-model.number="synth.spread" /> {{ synth.spread }} c</label>
     </div>
    </div>
-   </div>
   </div>
+  </div><!-- /transport -->
 
   <div class="section" v-for="(sec, si) in view.sections" :key="si">
     <h2>
@@ -934,16 +1000,39 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .section h2 .sec-mark:disabled { opacity: .4; cursor: not-allowed; }
 .section h2 .sec-mark.marked { color: var(--accent); border-color: var(--accent); }
 
-.playbar {
-  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
-  margin: 4px 0 18px; padding: 8px 12px;
-  border: 1px solid var(--border); border-radius: 10px; background: var(--card);
-  font-size: 13px; color: var(--muted);
-  /* always reachable: sticks just below the app header (never over it) while the
-     sheet scrolls under it. top = header height; z-index below the header's (10) */
+/* the whole transport (bar + open config panels) sticks together below the
+   app header, so the panel stays attached to the floating bar while scrolling. */
+.transport {
+  margin: 4px 0 18px;
   position: sticky; top: var(--header-h, 63px); z-index: 9;
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28);
+  border-radius: 10px;
 }
+.playbar {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 8px 12px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--card);
+  font-size: 13px; color: var(--muted);
+}
+/* when a panel is open below it, the bar squares off its bottom corners */
+.transport:has(.cfgpanel) .playbar { border-radius: 10px 10px 0 0; }
+/* compact tempo stepper in the bar: [-] 112 [+] (↺) */
+.playbar .tempo { display: inline-flex; align-items: center; gap: 4px; color: var(--fg); }
+.playbar .tempo input {
+  width: 46px; text-align: center; background: var(--bg); color: var(--fg);
+  border: 1px solid var(--border); border-radius: 6px; padding: 3px 4px;
+  font-variant-numeric: tabular-nums; -moz-appearance: textfield;
+}
+.playbar .tempo input::-webkit-outer-spin-button,
+.playbar .tempo input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.playbar .tempo .tstep {
+  width: 24px; height: 24px; padding: 0; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--fg);
+  font-size: 16px; line-height: 1; cursor: pointer;
+}
+.playbar .tempo .tstep:hover { background: var(--border); }
+.playbar .tempo .treset { background: transparent; border: none; color: var(--muted); cursor: pointer; padding: 2px; font-size: 14px; }
+.playbar .tempo .treset:hover { color: var(--fg); }
 /* live transport readout (current bar + elapsed / total time) */
 .playbar .ptime {
   font-variant-numeric: tabular-nums; color: var(--fg);
@@ -960,9 +1049,10 @@ h3.fold.open .caret { transform: rotate(90deg); }
   background: var(--accent); color: #1a1a1a; font-weight: 600; border: none; min-width: 84px;
 }
 .playbar .play:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
-.playbar .play.loading { cursor: progress; opacity: 0.8; animation: play-pulse 1s ease-in-out infinite; }
-@keyframes play-pulse { 50% { opacity: 0.45; } }
-.playbar .pmode.on { color: var(--accent); background: var(--border); }
+.playbar .play.loading { cursor: progress; }
+.playbar .play .spinner { width: 18px; height: 18px; display: block; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.playbar .pmode.on { color: var(--fg); }
 /* pill toggles (Metronome / Scroll) */
 .playbar .toggle { border: 1px solid var(--border); border-radius: 14px; padding: 4px 12px; color: var(--muted); }
 .playbar .toggle::before {
@@ -974,7 +1064,7 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .playbar .toggle:hover { background: var(--border); }
 .playbar .ico { display: inline-flex; align-items: center; justify-content: center; padding: 5px; color: var(--muted); }
 .playbar .ico:hover { color: var(--fg); background: var(--border); }
-.playbar .ico.on { color: var(--accent); }
+.playbar .ico.on { color: var(--fg); }
 .playbar .ico svg { width: 18px; height: 18px; display: block; }
 .playbar .help { margin-left: 2px; }
 .playbar label { display: flex; align-items: center; gap: 5px; }
@@ -990,12 +1080,17 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .cfgpanel {
   display: flex; flex-direction: column; gap: 8px;
   width: auto; box-sizing: border-box;
-  margin: -10px 0 18px; padding: 10px 12px;
+  margin: 0; padding: 10px 12px;
   border: 1px solid var(--border); border-top: none;
-  border-radius: 0 0 10px 10px; background: var(--card);
+  background: var(--card);
   font-size: 12px; color: var(--muted);
 }
+/* the last open panel rounds off the transport's bottom corners */
+.transport > .cfgpanel:last-child { border-radius: 0 0 10px 10px; }
 .cfgpanel .col-title { color: var(--fg); font-weight: 600; }
+/* shared metronome panel: volume + click pattern on one row */
+.metropanel .metro-body { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.metropanel .metro-body .col-title { margin-right: 4px; }
 /* synth config: metronome (left) + synth (right) side by side */
 .synthcfg .synthcfg-cols { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
 .synthcfg .cfgcol { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -1089,6 +1184,25 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .cfgpanel .mbtns .del { color: var(--muted); }
 .loadtrack { cursor: pointer; }
 .loadtrack.disabled { opacity: .4; cursor: not-allowed; }
+.midi-badge { font-size: 10px; font-weight: 700; letter-spacing: .5px; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; }
+.midi-err { color: #e2555a; font-size: 12px; }
+.midi-mixer { display: flex; flex-direction: column; gap: 2px; max-width: 460px; }
+.midi-mixer .mrow { display: grid; grid-template-columns: auto auto 1fr 120px; gap: 8px; align-items: center; padding: 2px 0; }
+.midi-mixer .mname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.midi-mixer .mrow.off .mname { opacity: .4; }
+.midi-mixer .mvol { width: 100%; }
+.midi-mixer .chbtn {
+  width: 24px; height: 22px; padding: 0; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 600;
+}
+.midi-mixer .chbtn:hover { color: var(--fg); }
+.midi-mixer .chbtn.on { color: var(--fg); border-color: var(--fg); background: var(--border); }
+.midi-mixer .mutebtn, .midi-mixer .solobtn {
+  background: transparent; border: 1px solid var(--border); border-radius: 6px;
+  padding: 2px 8px; color: var(--muted); cursor: pointer; font-size: 12px;
+}
+.midi-mixer .mutebtn.muted { color: #e2555a; border-color: #e2555a; }
+.midi-mixer .solobtn:hover { color: var(--fg); }
 .playbar button:disabled,
 .cfgpanel button:disabled,
 .cfgpanel input:disabled,
@@ -1168,24 +1282,24 @@ h3.fold.open .caret { transform: rotate(90deg); }
    Sticky-below-header broke on phones (the wrapped header made --header-h
    wrong, so the bar parked over content). Fixed-to-bottom is always reachable. */
 @media (max-width: 640px) {
-  .playbar {
+  /* the whole transport (bar + its panels) pins to the bottom and scrolls as one
+     block, so panels stay attached to the floating bar. */
+  .transport {
     position: fixed; top: auto; bottom: 0; left: 0; right: 0;
-    margin: 0; border-radius: 0; border-left: none; border-right: none;
+    margin: 0; border-radius: 0; z-index: 30;
+    max-height: 80vh; overflow-y: auto;
+    box-shadow: 0 -6px 22px rgba(0, 0, 0, 0.34);
+    display: flex; flex-direction: column-reverse; /* bar at the very bottom */
+  }
+  .transport:has(.cfgpanel) .playbar { border-radius: 0; }
+  .playbar {
+    border-radius: 0; border-left: none; border-right: none;
     gap: 8px 10px; padding: 8px 12px;
     padding-bottom: calc(8px + env(safe-area-inset-bottom));
-    z-index: 30; box-shadow: 0 -6px 22px rgba(0, 0, 0, 0.34);
   }
-  /* drop the wordy bits + spacer so the controls fit a short row */
   .playbar .muted { display: none; }
   .playbar .spacer { display: none; }
   .playbar .ptime { font-size: 12px; padding: 3px 7px; }
-  /* config panel slides up from the bottom, above the floating bar */
-  .cfgpanel, .cfgpanel.synthcfg {
-    position: fixed; top: auto; bottom: 0; left: 0; right: 0;
-    margin: 0; border-radius: 0; border: 1px solid var(--border);
-    max-height: 72vh; overflow-y: auto;
-    padding-bottom: 76px; /* clear the floating bar sitting on top */
-    z-index: 20;
-  }
+  .cfgpanel { border-radius: 0; }
 }
 </style>

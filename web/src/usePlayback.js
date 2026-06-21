@@ -3,6 +3,8 @@ import { createPlayer, previewSynth } from './playback.js'
 import { guess } from 'web-audio-beat-detector'
 import { PitchShifter } from 'soundtouchjs'
 import { addBackingTrack, deleteBackingTrack, updateBackingTrack, reorderBackingTracks, setBackingSync, backingTrackAudioUrl } from './api.js'
+import { uploadMidi, deleteMidi, generateMidi, songMidiUrl, fetchSoundfont } from './api.js'
+import { createMidiPlayer } from './midiPlayer.js'
 
 // usePlayback owns the whole playback subsystem of the song sheet: the synth
 // engine, the real backing-track player, the metronome, transport state and
@@ -17,7 +19,7 @@ export function usePlayback({ props, view, meta, emit }) {
   // backing track (real audio, uses `trackBpm` for the mapping/metronome). The
   // metronome is independent of both and can play over either.
   const playing = ref(false)
-  const source = ref('synth')   // 'synth' | 'track'
+  const source = ref('synth')   // 'synth' | 'track' | 'midi'
   const bpm = ref(90)           // synth-mode tempo
   const trackBpm = ref(120)     // backing-track tempo (metronome + time↔bar mapping)
   // Playback tempo factor (1 = original). Pitch-preserving: the audio is stretched
@@ -29,7 +31,7 @@ export function usePlayback({ props, view, meta, emit }) {
   // + speed only. Persisted inside backing_sync (no schema change).
   const variants = ref([])      // [{ id, name, speed }]
   const activeVariant = ref('original')
-  const metronome = ref(true)
+  const metronome = ref(false)
   const autoscroll = ref(true)
   const startBar = ref(0)
   const currentBar = ref(0)
@@ -37,6 +39,22 @@ export function usePlayback({ props, view, meta, emit }) {
   // when source==='track'. Replaces the old separate metro/synth/track toggles.
   const cfgOpen = ref(false)
   let player = null
+
+  // --- MIDI backing (a .mid played in-browser by spessasynth via the global
+  // soundfont). Exclusive with synth/track: the user picks one source. ----- //
+  const hasMidi = ref(!!props.song.has_midi)
+  const midiCur = ref(0)
+  const midiDur = ref(0)
+  const midiLoading = ref(false)
+  const midiErr = ref('')
+  const midiChannels = ref([]) // [{ g, name, drum, muted }] — the mixer rows
+  const midiTempo = ref(0)     // playback bpm (0 until the file is loaded)
+  const midiBpm = ref(120)     // the file's own base tempo (reactive for reset)
+  let midiBeat = -1            // last beat index a metronome click fired on
+  let midiBarTimes = []        // start time (s) of each play-order bar, from MIDI ticks
+  let midiPlayer = null
+  let midiRaf = null
+  let usingMidi = false
 
   // live-tunable synth params (persisted as one JSON blob)
   const SYNTH_DEFAULTS = {
@@ -332,8 +350,14 @@ export function usePlayback({ props, view, meta, emit }) {
   const synthDur = computed(() => flatBars.value.length * beatsPerBar.value * (60 / bpm.value))
   // unified transport readout: audio clock for the backing track, tempo-derived
   // time for the synth (so the floating bar always shows a time).
-  const songCur = computed(() => (source.value === 'track' && hasBacking.value ? masterCur.value : synthCur.value))
-  const songDur = computed(() => (source.value === 'track' && hasBacking.value ? masterDur.value : synthDur.value))
+  const songCur = computed(() => (
+    source.value === 'midi' ? midiCur.value
+      : source.value === 'track' && hasBacking.value ? masterCur.value
+        : synthCur.value))
+  const songDur = computed(() => (
+    source.value === 'midi' ? midiDur.value
+      : source.value === 'track' && hasBacking.value ? masterDur.value
+        : synthDur.value))
   function seekTo(t) {
     const v = Math.max(0, Math.min(masterDur.value || t, t))
     pausedAt = v
@@ -404,16 +428,17 @@ export function usePlayback({ props, view, meta, emit }) {
   // watch(source) does, since that watcher isn't registered yet on first run.
   watch(hasBacking, (h) => {
     source.value = h ? 'track' : 'synth'
-    metronome.value = source.value === 'synth'
   }, { immediate: true })
   // fully stop any playback (used when switching source so a paused engine can't
-  // resume on the wrong source)
+  // resume on the wrong source). Metronome is a global setting now — not forced
+  // per source.
   function fullStop() {
     if (usingBacking) stopBacking()
     if (player) { player.stop(); player = null }
+    if (usingMidi) stopMidi()
     playing.value = false
   }
-  watch(source, (s) => { fullStop(); metronome.value = s === 'synth' })
+  watch(source, () => { fullStop() })
 
   const barDur = () => (60 / trackBpm.value) * beatsPerBar.value
   // Raw anchors (no offset): bar 1 at 0 by tempo, plus each section marker pinning
@@ -637,6 +662,253 @@ export function usePlayback({ props, view, meta, emit }) {
     } catch (err) { alert('Tempo detection failed: ' + err) }
   }
 
+  // --- MIDI engine -------------------------------------------------------- //
+  // currentTime is the song-timeline position (seconds at the file's base
+  // tempo), so the bar grid maps with the file's own bpm regardless of the
+  // playback-rate (tempo) override.
+  function secPerBar() { return (60 / midiBpm.value) * beatsPerBar.value }
+  // Precompute each play-order bar's start time (seconds) from the MIDI's own
+  // ticks + tempo map, so the bar highlight follows the file exactly (not an
+  // approximate constant-tempo guess).
+  function buildMidiBarTimes() {
+    midiBarTimes = []
+    if (!midiPlayer || !midiPlayer.ppq) return
+    const ts = (meta.value.time_signatures || [])[0] || '4/4'
+    const parts = String(ts).split('/').map(Number)
+    const num = parts[0] || beatsPerBar.value || 4
+    const den = parts[1] || 4
+    const barTicks = num * midiPlayer.ppq * 4 / den
+    const n = flatBars.value.length
+    for (let k = 0; k < n; k++) midiBarTimes.push(midiPlayer.ticksToSeconds(k * barTicks))
+  }
+  function midiBarTime(absBar) {
+    const i = Math.max(0, idxOfBar(absBar))
+    if (midiBarTimes.length) return midiBarTimes[Math.min(i, midiBarTimes.length - 1)] || 0
+    return i * secPerBar()
+  }
+  function midiBarFromTime(t) {
+    const fb = flatBars.value
+    if (!fb.length) return 0
+    if (midiBarTimes.length) {
+      let idx = 0
+      for (let k = 0; k < midiBarTimes.length; k++) {
+        if (midiBarTimes[k] <= t + 1e-3) idx = k; else break
+      }
+      return fb[Math.min(idx, fb.length - 1)].absBar
+    }
+    const idx = Math.min(fb.length - 1, Math.max(0, Math.floor(t / secPerBar() + 1e-3)))
+    return fb[idx].absBar
+  }
+  function startMidiClock() { if (!midiRaf) midiRaf = requestAnimationFrame(midiClock) }
+  function stopMidiClock() { if (midiRaf) { cancelAnimationFrame(midiRaf); midiRaf = null } }
+  function midiClock() {
+    if (!midiPlayer || !playing.value) { midiRaf = null; return }
+    midiCur.value = midiPlayer.currentTime
+    const ab = midiBarFromTime(midiCur.value)
+    if (ab !== currentBar.value) {
+      currentBar.value = ab
+      if (autoscroll.value) scrollToBar(ab)
+    }
+    // metronome: schedule each upcoming beat at its EXACT audio time (lookahead),
+    // not "now" when the rAF happens to notice it (that lagged by a frame).
+    if (metronome.value && actx) {
+      const spb = 60 / midiBpm.value
+      const now = midiCur.value
+      const curBeat = Math.floor(now / spb)
+      if (midiBeat < curBeat - 1) midiBeat = curBeat - 1 // resync after a seek/loop (no burst)
+      while ((midiBeat + 1) * spb <= now + 0.18) {       // 180ms lookahead
+        midiBeat++
+        const when = actx.currentTime + (midiBeat * spb - now) // beat's audio time
+        midiClick(midiBeat % beatsPerBar.value, when)
+      }
+    }
+    midiRaf = requestAnimationFrame(midiClock)
+  }
+  // a tiny WebAudio blip (spessasynth has no metronome); accent on beat 1.
+  // `when` = absolute AudioContext time to fire at (precise, scheduled ahead).
+  function midiClick(beatInBar, when) {
+    if (!actx || actx.state !== 'running') return
+    const t0 = Math.max(when || 0, actx.currentTime)
+    if (!isFinite(t0)) return
+    const accent = beatInBar === 0
+    const osc = actx.createOscillator()
+    const g = actx.createGain()
+    const vol = Math.pow(10, (metroVol.value || -14) / 20)
+    osc.frequency.value = accent ? 1568 : 880
+    g.gain.setValueAtTime(accent ? vol : vol * 0.55, t0)
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.05)
+    osc.connect(g).connect(actx.destination)
+    osc.start(t0)
+    osc.stop(t0 + 0.06)
+  }
+
+  function refreshMidiChannels() {
+    if (midiPlayer) midiChannels.value = midiPlayer.channelInfo()
+  }
+  function toggleMidiMute(g) {
+    if (!midiPlayer) return
+    const row = midiChannels.value.find((r) => r.g === g)
+    const m = !(row && row.muted)
+    midiPlayer.setMute(g, m)
+    refreshMidiChannels()
+  }
+  function midiSolo(g) {
+    if (!midiPlayer) return
+    for (const r of midiChannels.value) midiPlayer.setMute(r.g, r.g !== g)
+    refreshMidiChannels()
+  }
+  function midiUnmuteAll() {
+    if (!midiPlayer) return
+    for (const r of midiChannels.value) midiPlayer.setMute(r.g, false)
+    refreshMidiChannels()
+  }
+  function setMidiVolume(g, v) {
+    if (!midiPlayer) return
+    midiPlayer.setVolume(g, v)
+    const row = midiChannels.value.find((r) => r.g === g)
+    if (row) row.gain = v // update the slider without a full refresh
+  }
+  watch(midiTempo, (v) => { if (midiPlayer && v > 0) midiPlayer.setTempo(v / midiBpm.value) })
+  watch([cfgOpen, source], async () => {
+    if (cfgOpen.value && source.value === 'midi') {
+      try { await ensureMidi() } catch (e) { midiErr.value = String(e?.message || e) }
+      refreshMidiChannels()
+    }
+  })
+
+  // Unified playback tempo (bpm) shared across sources: synth -> generator bpm,
+  // midi -> playback rate, track -> pitch-preserving speed relative to its own bpm.
+  const tempo = computed({
+    get() {
+      if (source.value === 'midi') return midiTempo.value || Math.round(bpm.value)
+      if (source.value === 'track' && hasBacking.value) return Math.round(trackBpm.value * speed.value)
+      return bpm.value
+    },
+    set(v) {
+      v = Math.max(20, Math.min(300, Math.round(Number(v)) || 0))
+      if (!v) return
+      if (source.value === 'midi') midiTempo.value = v
+      else if (source.value === 'track' && hasBacking.value) setSpeed(v / (trackBpm.value || v))
+      else bpm.value = v
+    },
+  })
+  // the source's "original" tempo, for the reset button.
+  const tempoBase = computed(() => {
+    if (source.value === 'midi') return Math.round(midiBpm.value)
+    if (source.value === 'track' && hasBacking.value) return Math.round(trackBpm.value)
+    return meta.value.tempo_bpm || 90
+  })
+  function resetTempo() { tempo.value = tempoBase.value }
+  function stepTempo(d) { tempo.value = tempo.value + d }
+
+  // Build the spessasynth player once (fetches the global sf2 + this song's .mid).
+  async function ensureMidi() {
+    if (midiPlayer) return
+    midiErr.value = ''
+    midiLoading.value = true
+    try {
+      ensureCtx()
+      try { await actx.resume() } catch { /* ignore */ }
+      const [sf2Buf, midiBuf] = await Promise.all([
+        fetchSoundfont(),
+        fetch(songMidiUrl(props.songId)).then((r) => {
+          if (!r.ok) throw new Error('no MIDI for this song')
+          return r.arrayBuffer()
+        }),
+      ])
+      midiPlayer = await createMidiPlayer(midiBuf, sf2Buf, actx)
+      midiDur.value = midiPlayer.duration
+      midiBpm.value = midiPlayer.midiBpm || 120
+      // Default the playback tempo to the SONG's tempo (the .mid is generated from
+      // the .gp, so they should match); playback rate then maps it onto the file's
+      // own embedded tempo. Falls back to the file tempo if the song has none.
+      if (!midiTempo.value) midiTempo.value = Math.round(midiBpm.value) // keep the .mid's own tempo
+      buildMidiBarTimes()
+      refreshMidiChannels()
+    } finally {
+      midiLoading.value = false
+    }
+  }
+
+  async function startMidi() {
+    if (player) { player.stop(); player = null }
+    if (usingBacking) stopBacking()
+    try {
+      await ensureMidi()
+    } catch (e) {
+      midiErr.value = String(e?.message || e)
+      return
+    }
+    midiPlayer.setLoop(false)
+    if (midiTempo.value > 0) midiPlayer.setTempo(midiTempo.value / midiBpm.value)
+    midiBeat = -1
+    midiPlayer.play()
+    // seek AFTER play (live seek is robust; seeking while paused then playing can
+    // schedule a buffer in the past -> "start time outside valid range").
+    const t = midiBarTime(startBar.value)
+    if (t > 0.05) midiPlayer.seq.currentTime = t
+    usingMidi = true
+    playing.value = true
+    startMidiClock()
+    // instrument names resolve once the synth has processed the file's program
+    // changes — refresh the mixer rows shortly after playback starts.
+    setTimeout(refreshMidiChannels, 300)
+  }
+  function startOrResumeMidi() {
+    if (midiPlayer && usingMidi && !playing.value) {
+      midiPlayer.play(); playing.value = true; startMidiClock(); return
+    }
+    startMidi()
+  }
+  function pauseMidi() {
+    midiPlayer?.pause()
+    playing.value = false
+    stopMidiClock()
+  }
+  function stopMidi() {
+    midiPlayer?.stop()
+    playing.value = false
+    usingMidi = false
+    stopMidiClock()
+    currentBar.value = 0
+    midiCur.value = 0
+  }
+
+  async function onLoadMidi(e) {
+    const file = e.target.files && e.target.files[0]
+    e.target.value = ''
+    if (!file) return
+    try {
+      await uploadMidi(props.songId, file)
+      // drop any built player so the next play fetches the new file
+      if (midiPlayer) { midiPlayer.destroy(); midiPlayer = null }
+      hasMidi.value = true
+      source.value = 'midi'
+    } catch (err) { alert(String(err)) }
+  }
+  async function genMidi() {
+    midiErr.value = ''
+    midiLoading.value = true
+    try {
+      await generateMidi(props.songId)
+      if (midiPlayer) { midiPlayer.destroy(); midiPlayer = null }
+      hasMidi.value = true
+      source.value = 'midi'
+    } catch (err) {
+      midiErr.value = String(err)
+      alert(String(err))
+    } finally {
+      midiLoading.value = false
+    }
+  }
+  async function removeMidi() {
+    stopMidi()
+    if (midiPlayer) { midiPlayer.destroy(); midiPlayer = null }
+    try { await deleteMidi(props.songId) } catch (err) { alert(String(err)) }
+    hasMidi.value = false
+    if (source.value === 'midi') source.value = 'synth'
+  }
+
   function startSynth() {
     if (usingBacking) stopBacking()
     let bars = flatBars.value
@@ -662,6 +934,7 @@ export function usePlayback({ props, view, meta, emit }) {
 
   function togglePlay() {
     if (playing.value) { pausePlayback(); return }
+    if (source.value === 'midi') { startOrResumeMidi(); return }
     // resume if already engaged, else start fresh
     if (usingBacking) {
       playFrom(pausedAt) // resume all stems together from where we paused
@@ -674,6 +947,7 @@ export function usePlayback({ props, view, meta, emit }) {
     }
   }
   function pausePlayback() {
+    if (source.value === 'midi') { pauseMidi(); return }
     if (usingBacking) {
       pausedAt = currentPos() // capture before clearing playing
       stopSources()
@@ -690,6 +964,11 @@ export function usePlayback({ props, view, meta, emit }) {
   function onBarClick(absBar) {
     startBar.value = absBar
     currentBar.value = absBar
+    if (source.value === 'midi') {
+      // live-seek only while playing; otherwise startBar drives the next play
+      if (midiPlayer && playing.value) midiPlayer.seq.currentTime = midiBarTime(absBar)
+      return
+    }
     if (source.value === 'track' && hasBacking.value) {
       // jump to that bar (keeps playing if it was)
       seekTo(Math.max(0, indexToTime(Math.max(0, idxOfBar(absBar)))))
@@ -752,6 +1031,8 @@ export function usePlayback({ props, view, meta, emit }) {
   })
   onUnmounted(() => {
     player?.stop()
+    if (midiPlayer) { try { midiPlayer.destroy() } catch { /* ignore */ } }
+    stopMidiClock()
     if (raf) cancelAnimationFrame(raf)
     stopClicks()
     stopSources()
@@ -762,6 +1043,7 @@ export function usePlayback({ props, view, meta, emit }) {
   return {
     // transport state
     playing, source, bpm, trackBpm, metronome, autoscroll, startBar, currentBar,
+    tempo, tempoBase, resetTempo, stepTempo, // unified tempo across sources
     // single config panel toggle
     cfgOpen,
     // unified transport time (synth = derived from tempo, track = audio clock)
@@ -780,6 +1062,9 @@ export function usePlayback({ props, view, meta, emit }) {
     speed, setSpeed, tabs, activeVariant, selectVariant, addVariant, removeVariant,
     detectTempo, onLoadTrack, removeTrack, markSection, clearMarker, setMarker,
     theoTime, fmtTime, stopBacking, resyncClicks,
+    // MIDI backing
+    hasMidi, midiCur, midiDur, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
+    midiChannels, toggleMidiMute, midiSolo, midiUnmuteAll, setMidiVolume, refreshMidiChannels,
     // transport actions
     togglePlay, onBarClick, navBar, navSection,
   }

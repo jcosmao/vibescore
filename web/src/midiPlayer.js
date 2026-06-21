@@ -1,0 +1,126 @@
+// SPIKE: play a Standard MIDI file in the browser with a SoundFont (.sf2),
+// rendered by spessasynth — a real SF2/MIDI synthesizer (AudioWorklet). It
+// parses the .sf2 + the whole MIDI itself (all tracks, drums on ch10, tempo,
+// envelopes), so playback quality is close to FluidSynth/MuseScore. This
+// replaces the earlier hand-rolled smplr scheduler (which sounded broken).
+import { WorkletSynthesizer, Sequencer } from 'spessasynth_lib'
+import { BasicMIDI } from 'spessasynth_core'
+import workletURL from 'spessasynth_lib/dist/spessasynth_processor.min.js?url'
+
+// General MIDI program names (index = program number 0..127), for showing
+// instrument names immediately without waiting for the synth to process the file.
+const GM_NAMES = [
+  'Acoustic Grand Piano', 'Bright Acoustic Piano', 'Electric Grand Piano', 'Honky-tonk Piano',
+  'Electric Piano 1', 'Electric Piano 2', 'Harpsichord', 'Clavi',
+  'Celesta', 'Glockenspiel', 'Music Box', 'Vibraphone', 'Marimba', 'Xylophone', 'Tubular Bells', 'Dulcimer',
+  'Drawbar Organ', 'Percussive Organ', 'Rock Organ', 'Church Organ', 'Reed Organ', 'Accordion', 'Harmonica', 'Tango Accordion',
+  'Acoustic Guitar (nylon)', 'Acoustic Guitar (steel)', 'Electric Guitar (jazz)', 'Electric Guitar (clean)',
+  'Electric Guitar (muted)', 'Overdriven Guitar', 'Distortion Guitar', 'Guitar Harmonics',
+  'Acoustic Bass', 'Electric Bass (finger)', 'Electric Bass (pick)', 'Fretless Bass',
+  'Slap Bass 1', 'Slap Bass 2', 'Synth Bass 1', 'Synth Bass 2',
+  'Violin', 'Viola', 'Cello', 'Contrabass', 'Tremolo Strings', 'Pizzicato Strings', 'Orchestral Harp', 'Timpani',
+  'String Ensemble 1', 'String Ensemble 2', 'Synth Strings 1', 'Synth Strings 2',
+  'Choir Aahs', 'Voice Oohs', 'Synth Voice', 'Orchestra Hit',
+  'Trumpet', 'Trombone', 'Tuba', 'Muted Trumpet', 'French Horn', 'Brass Section', 'Synth Brass 1', 'Synth Brass 2',
+  'Soprano Sax', 'Alto Sax', 'Tenor Sax', 'Baritone Sax', 'Oboe', 'English Horn', 'Bassoon', 'Clarinet',
+  'Piccolo', 'Flute', 'Recorder', 'Pan Flute', 'Blown Bottle', 'Shakuhachi', 'Whistle', 'Ocarina',
+  'Lead 1 (square)', 'Lead 2 (sawtooth)', 'Lead 3 (calliope)', 'Lead 4 (chiff)',
+  'Lead 5 (charang)', 'Lead 6 (voice)', 'Lead 7 (fifths)', 'Lead 8 (bass + lead)',
+  'Pad 1 (new age)', 'Pad 2 (warm)', 'Pad 3 (polysynth)', 'Pad 4 (choir)',
+  'Pad 5 (bowed)', 'Pad 6 (metallic)', 'Pad 7 (halo)', 'Pad 8 (sweep)',
+  'FX 1 (rain)', 'FX 2 (soundtrack)', 'FX 3 (crystal)', 'FX 4 (atmosphere)',
+  'FX 5 (brightness)', 'FX 6 (goblins)', 'FX 7 (echoes)', 'FX 8 (sci-fi)',
+  'Sitar', 'Banjo', 'Shamisen', 'Koto', 'Kalimba', 'Bag pipe', 'Fiddle', 'Shanai',
+  'Tinkle Bell', 'Agogo', 'Steel Drums', 'Woodblock', 'Taiko Drum', 'Melodic Tom', 'Synth Drum', 'Reverse Cymbal',
+  'Guitar Fret Noise', 'Breath Noise', 'Seashore', 'Bird Tweet', 'Telephone Ring', 'Helicopter', 'Applause', 'Gunshot',
+]
+
+// The worklet processor module is added once per AudioContext.
+let workletAdded = null
+function ensureWorklet(ctx) {
+  if (!workletAdded) workletAdded = ctx.audioWorklet.addModule(workletURL)
+  return workletAdded
+}
+
+// createMidiPlayer(midiBuf, sf2Buf, ctx) -> player. Both buffers are ArrayBuffers.
+export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
+  // Parse the MIDI ourselves (sync, no worklet round-trip) for the mixer/tempo —
+  // seq.getMIDI() goes through the worklet and could hang. Slice so the original
+  // stays intact for loadNewSongList (which may transfer/detach it).
+  const mid = BasicMIDI.fromArrayBuffer(midiBuf.slice(0))
+
+  await ensureWorklet(ctx)
+  const synth = new WorkletSynthesizer(ctx)
+  await synth.isReady
+  // addSoundBank transfers the buffer to the worklet (detaching it). Pass a COPY
+  // so the cached soundfont ArrayBuffer stays usable for the next song/player.
+  await synth.soundBankManager.addSoundBank(sf2Buf.slice(0), 'main')
+  synth.connect(ctx.destination)
+
+  const seq = new Sequencer(synth, { skipToFirstNoteOn: false })
+  seq.loadNewSongList([{ binary: midiBuf }])
+  seq.pause() // don't auto-start; wait for an explicit play()
+
+  // Channels actually used by the file (across all ports), for the mixer.
+  const offsets = mid.portChannelOffsetMap || []
+  const usedSet = new Set()
+  for (const t of (mid.tracks || [])) {
+    const base = offsets[t.port] || 0
+    for (const ch of (t.channels || [])) usedSet.add(base + ch)
+  }
+  const channels = [...usedSet].sort((a, b) => a - b)
+  // First program-change per channel, read straight from the file, so instrument
+  // names show immediately (no need to play first). status 0xC0 = programChange.
+  const program = {}
+  for (const t of (mid.tracks || [])) {
+    const base = offsets[t.port] || 0
+    for (const ev of (t.events || [])) {
+      if ((ev.statusByte & 0xf0) === 0xc0) {
+        const g = base + (ev.statusByte & 0x0f)
+        if (program[g] == null) program[g] = ev.data[0]
+      }
+    }
+  }
+  const channelName = (g) => {
+    if ((g % 16) === 9) return 'Drums'
+    const p = program[g]
+    return (p != null && GM_NAMES[p]) || 'Channel ' + (g + 1)
+  }
+  // tempoChanges are ordered last->first, so the last entry is the initial tempo.
+  const tc = mid.tempoChanges || []
+  const midiBpm = tc.length ? tc[tc.length - 1].tempo : 120
+
+  return {
+    synth,
+    seq,
+    channels,
+    midiBpm,
+    ppq: mid.timeDivision,
+    // tick -> seconds on the file's own timeline (accounts for tempo changes).
+    ticksToSeconds(ticks) { return mid.midiTicksToSeconds(ticks) },
+    get duration() { return seq.duration || mid.duration || 0 },
+    get currentTime() { return seq.currentTime },
+    setLoop(on) { seq.loopCount = on ? -1 : 0 }, // -1 = infinite
+    setTempo(rate) { seq.playbackRate = Math.max(0.25, Math.min(3, rate || 1)) },
+    // Mixer rows. Names come from the file's program changes (instant); mute/gain
+    // are read live from the synth's channel state.
+    channelInfo() {
+      return channels.map((g) => {
+        const sp = synth.midiChannels[g] && synth.midiChannels[g].systemParameters
+        return {
+          g,
+          name: channelName(g),
+          drum: (g % 16) === 9,
+          muted: !!(sp && sp.isMuted),
+          gain: sp && typeof sp.gain === 'number' ? sp.gain : 1,
+        }
+      })
+    },
+    setMute(g, m) { const c = synth.midiChannels[g]; if (c) c.setSystemParameter('isMuted', m) },
+    setVolume(g, v) { const c = synth.midiChannels[g]; if (c) c.setSystemParameter('gain', Math.max(0, v)) },
+    play() { seq.play() },
+    pause() { seq.pause() },
+    stop() { seq.pause(); seq.currentTime = 0 },
+    destroy() { try { seq.pause() } catch { /* ignore */ } try { synth.destroy() } catch { /* ignore */ } },
+  }
+}

@@ -3,7 +3,17 @@ ROOT ?= $(HOME)/nas.lan/guitare/GuitarPro
 DB   ?= vibescore.db
 ADDR ?= :8080
 
-.PHONY: all web build server indexer index serve dev test tidy clean clear-cache
+# Docker
+IMAGE      ?= jcosmao/vibescore
+TAG        ?= latest
+DOCKER     ?= sudo docker
+# apt needs DNS in the build container; the default bridge often can't resolve.
+NET        ?= host
+# MuseScore base image (MuseScore 3.6.2 AppImage — solid GP import, no crashpad).
+BASE_IMAGE ?= jcosmao/musescore:3.6.2
+
+.PHONY: all web build server indexer index serve dev test tidy clean clear-cache \
+        docker-base docker docker-push docker-all docker-base-push
 
 all: web build
 
@@ -44,3 +54,19 @@ tidy:
 
 clean:
 	rm -rf bin $(DB) $(DB)-wal $(DB)-shm
+
+# --- Docker ---------------------------------------------------------------- #
+# Heavy base (Debian + MuseScore + Qt libs). Build/push rarely (MS version bump).
+docker-base:
+	$(DOCKER) build --network=$(NET) -f Dockerfile.base -t $(BASE_IMAGE) .
+docker-base-push: docker-base
+	$(DOCKER) push $(BASE_IMAGE)
+
+# App image (FROM the base). Fast: just web+go+binary.
+docker:
+	$(DOCKER) build --network=$(NET) --build-arg BASE_IMAGE=$(BASE_IMAGE) -t $(IMAGE):$(TAG) .
+docker-push: docker
+	$(DOCKER) push $(IMAGE):$(TAG)
+
+# Everything: base + app, both pushed.
+docker-all: docker-base-push docker-push

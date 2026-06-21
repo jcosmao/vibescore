@@ -147,6 +147,76 @@ export async function setBackingSync(id, data) {
   if (!r.ok && r.status !== 204) throw new Error('sync save failed: ' + r.status)
 }
 
+// --- per-song MIDI backing + global soundfont ---------------------------- //
+export function songMidiUrl(id) {
+  return '/api/songs/' + encodeURIComponent(id) + '/midi'
+}
+export async function uploadMidi(id, file) {
+  const fd = new FormData()
+  fd.append('file', file)
+  const r = await fetch(songMidiUrl(id), { method: 'POST', body: fd })
+  if (!r.ok) throw new Error('midi upload failed: ' + r.status)
+  return r.json()
+}
+export async function deleteMidi(id) {
+  const r = await fetch(songMidiUrl(id), { method: 'DELETE' })
+  if (!r.ok && r.status !== 204) throw new Error('midi delete failed: ' + r.status)
+}
+export async function generateMidi(id) {
+  const r = await fetch(songMidiUrl(id) + '/generate', { method: 'POST' })
+  if (!r.ok) throw new Error('midi generate failed: ' + r.status + ' ' + (await r.text().catch(() => '')))
+  return r.json()
+}
+// Soundfonts: a server-side library (uploaded via the UI, stored on the data
+// PVC); one is the global default used for MIDI playback.
+export function soundfontFileUrl(name) {
+  return '/api/soundfont/file/' + encodeURIComponent(name)
+}
+export async function soundfontInfo() {
+  const r = await fetch('/api/soundfont/info')
+  if (!r.ok) throw new Error('soundfont info failed: ' + r.status)
+  return r.json() // { present, selected, files }
+}
+export async function selectSoundfont(name) {
+  const r = await fetch('/api/soundfont/select', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
+  })
+  if (!r.ok) throw new Error('soundfont select failed: ' + r.status)
+  return r.json()
+}
+export async function uploadSoundfont(file) {
+  const fd = new FormData()
+  fd.append('file', file)
+  const r = await fetch('/api/soundfont/upload', { method: 'POST', body: fd })
+  if (!r.ok) throw new Error('soundfont upload failed: ' + r.status)
+  return r.json()
+}
+export async function deleteSoundfont(name) {
+  const r = await fetch(soundfontFileUrl(name), { method: 'DELETE' })
+  if (!r.ok) throw new Error('soundfont delete failed: ' + r.status)
+  return r.json()
+}
+// Fetch the SELECTED soundfont's bytes, cached by name (the browser HTTP cache —
+// immutable, name-keyed — also keeps it across reloads). Refetches if the default
+// changes. Call prefetchSoundfont() at app start to warm it in the background.
+let sf2Cache = { name: null, promise: null }
+export async function fetchSoundfont() {
+  const info = await soundfontInfo()
+  const name = info.selected
+  if (!name) throw new Error('no soundfont installed')
+  if (sf2Cache.name !== name) {
+    sf2Cache = {
+      name,
+      promise: fetch(soundfontFileUrl(name)).then((r) => {
+        if (!r.ok) { sf2Cache = { name: null, promise: null }; throw new Error('soundfont fetch failed: ' + r.status) }
+        return r.arrayBuffer()
+      }),
+    }
+  }
+  return sf2Cache.promise
+}
+export function prefetchSoundfont() { fetchSoundfont().catch(() => { /* none yet */ }) }
+
 export async function reindex(full = false) {
   const r = await fetch('/api/reindex' + (full ? '?full=true' : ''), { method: 'POST' })
   if (!r.ok) throw new Error('reindex failed: ' + r.status)

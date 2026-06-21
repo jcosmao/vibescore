@@ -10,6 +10,7 @@
   "dependencies": {
     "marked": "^18.0.5",
     "soundtouchjs": "^0.3.0",
+    "spessasynth_lib": "^4.3.7",
     "tone": "^15.1.22",
     "vue": "^3.5.13",
     "vue-router": "^4.5.0",

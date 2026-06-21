@@ -1,10 +1,39 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
-import { reindex, reindexStatus, clearCache } from './api.js'
+import { reindex, reindexStatus, clearCache, prefetchSoundfont, soundfontInfo, selectSoundfont, uploadSoundfont, deleteSoundfont } from './api.js'
 import { auth, loadAuth } from './auth.js'
 
 onMounted(loadAuth)
+// Warm the MIDI soundfont in the background at app start so the first MIDI play
+// is instant (it's large; the browser HTTP cache keeps it across reloads).
+onMounted(prefetchSoundfont)
+
+// Global soundfont config (admin): pick the default + upload/delete .sf2/.sf3.
+const sf = ref({ present: false, selected: '', files: [] })
+const sfBusy = ref(false)
+async function refreshSf() {
+  try { const i = await soundfontInfo(); i.files = i.files || []; sf.value = i } catch { /* ignore */ }
+}
+onMounted(refreshSf)
+async function onSelectSf(e) {
+  try { await selectSoundfont(e.target.value); await refreshSf(); prefetchSoundfont() }
+  catch (err) { alert(String(err)) }
+}
+async function onUploadSf(e) {
+  const f = e.target.files && e.target.files[0]
+  e.target.value = ''
+  if (!f) return
+  sfBusy.value = true
+  try { await uploadSoundfont(f); await refreshSf() }
+  catch (err) { alert(String(err)) }
+  finally { sfBusy.value = false }
+}
+async function onDeleteSf() {
+  if (!sf.value.selected || !confirm('Delete soundfont ' + sf.value.selected + '?')) return
+  try { await deleteSoundfont(sf.value.selected); await refreshSf(); prefetchSoundfont() }
+  catch (err) { alert(String(err)) }
+}
 
 // Theme (persisted). Default dark.
 const theme = ref(localStorage.getItem('theme') || 'dark')
@@ -95,6 +124,23 @@ onUnmounted(() => poll && clearInterval(poll))
         <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /><line x1="10" y1="11" x2="10" y2="17" /><line x1="14" y1="11" x2="14" y2="17" />
       </svg>
     </button>
+    <span class="sfcfg" v-if="auth.admin" title="Default MIDI soundfont">
+      <select v-if="sf.files.length" :value="sf.selected" @change="onSelectSf">
+        <option v-for="f in sf.files" :key="f" :value="f">{{ f }}</option>
+      </select>
+      <span v-else class="muted small">no soundfont</span>
+      <label class="ico" :class="{ spin: sfBusy }" title="Upload .sf2/.sf3">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 16V4" /><polyline points="7 9 12 4 17 9" /><path d="M5 20h14" />
+        </svg>
+        <input type="file" accept=".sf2,.sf3" @change="onUploadSf" hidden />
+      </label>
+      <button class="ico" v-if="sf.selected" @click="onDeleteSf" title="Delete selected soundfont">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+        </svg>
+      </button>
+    </span>
     <button class="ico" @click="toggleTheme" :title="theme === 'dark' ? 'Light mode' : 'Dark mode'">
       <svg v-if="theme === 'dark'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19" />
@@ -139,5 +185,11 @@ onUnmounted(() => poll && clearInterval(poll))
 .ico:disabled { opacity: .4; cursor: not-allowed; }
 .ico svg { width: 18px; height: 18px; display: block; }
 .ico.spin svg { animation: spin 1s linear infinite; }
+.sfcfg { display: inline-flex; align-items: center; gap: 4px; }
+.sfcfg select {
+  max-width: 150px; background: var(--card); color: var(--fg);
+  border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; font-size: 12px;
+}
+.sfcfg label.ico { cursor: pointer; }
 @keyframes spin { to { transform: rotate(360deg); } }
 </style>

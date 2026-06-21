@@ -3,14 +3,20 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/labstack/echo/v4"
@@ -25,6 +31,8 @@ type Server struct {
 	st         *store.Store
 	root       string // collection root, used by reindex
 	backingDir string // where uploaded backing tracks are stored
+	soundfontDir string // dir of uploadable .sf2/.sf3 soundfonts (on the data PVC)
+	mscore       string // MuseScore binary for .gp/.mscz -> .mid generation ("" = off)
 	auth       AuthConfig
 
 	reindex reindexState
@@ -40,19 +48,32 @@ type reindexState struct {
 
 // New creates an API server over the given store, collection root, the
 // directory where backing tracks are uploaded, and the auth configuration.
-func New(st *store.Store, root, backingDir string, auth AuthConfig) *Server {
+func New(st *store.Store, root, backingDir, soundfontDir, mscore string, auth AuthConfig) *Server {
 	if backingDir != "" {
 		_ = os.MkdirAll(backingDir, 0o755)
 	}
-	return &Server{st: st, root: root, backingDir: backingDir, auth: auth}
+	if soundfontDir != "" {
+		_ = os.MkdirAll(soundfontDir, 0o755)
+	}
+	if mscore == "" {
+		log.Printf("midi generation: disabled (no -mscore)")
+	} else if !fileExists(mscore) {
+		log.Printf("midi generation: WARNING mscore not found at %q — generation will fail", mscore)
+	} else {
+		log.Printf("midi generation: enabled (%s)", mscore)
+	}
+	return &Server{st: st, root: root, backingDir: backingDir, soundfontDir: soundfontDir, mscore: mscore, auth: auth}
 }
 
 // Register mounts the API routes under /api on e.
 func (s *Server) Register(e *echo.Echo) {
 	g := e.Group("/api")
 	g.Use(s.auth.authMiddleware(map[string]bool{
-		"/api/reindex":    true,
-		"/api/clearcache": true,
+		"/api/reindex":              true,
+		"/api/clearcache":           true,
+		"/api/soundfont/upload":     true, // admin: upload a soundfont
+		"/api/soundfont/select":     true, // admin: set the global default
+		"/api/soundfont/file/:name": true, // DELETE is admin (GET is open: handled first)
 	}))
 	g.GET("/me", s.getMe)
 	g.GET("/songs", s.searchSongs)
@@ -72,6 +93,18 @@ func (s *Server) Register(e *echo.Echo) {
 	g.DELETE("/songs/:id/backing/tracks/:tid", s.deleteBackingTrack)
 	g.GET("/songs/:id/backing/tracks/:tid/audio", s.getBackingTrackAudio)
 	g.POST("/songs/:id/backing/sync", s.postBackingSync)
+	// Per-song MIDI backing (played in the browser via the global soundfont).
+	g.POST("/songs/:id/midi", s.uploadMidi)
+	g.POST("/songs/:id/midi/generate", s.generateMidi)
+	g.GET("/songs/:id/midi", s.getMidi)
+	g.DELETE("/songs/:id/midi", s.deleteMidi)
+	// One global SoundFont (.sf2) shared by every song's MIDI playback.
+	g.GET("/soundfont/info", s.soundfontInfo)
+	g.GET("/soundfont/list", s.soundfontList)
+	g.POST("/soundfont/upload", s.uploadSoundfont)
+	g.POST("/soundfont/select", s.selectSoundfont)
+	g.GET("/soundfont/file/:name", s.soundfontFile)
+	g.DELETE("/soundfont/file/:name", s.deleteSoundfont)
 	g.GET("/openapi.yaml", s.getOpenAPISpec)
 	g.GET("/docs", s.getDocs)
 	g.GET("/facets", s.getFacets)
@@ -178,7 +211,8 @@ func (s *Server) getSong(c echo.Context) error {
 		ChordOverrides []string             `json:"chord_overrides"`
 		Format         string               `json:"format"`
 		Filename       string               `json:"filename"`
-	}{song, row.Starred, row.Transpose, row.Note, row.Backing, tracks, backingSync, overridden, row.Format, row.Filename})
+		HasMidi        bool                 `json:"has_midi"`
+	}{song, row.Starred, row.Transpose, row.Note, row.Backing, tracks, backingSync, overridden, row.Format, row.Filename, fileExists(s.midiPath(id))})
 }
 
 // downloadSong serves the original source file (the .gpx/.mscz/... on disk) as a
@@ -340,6 +374,358 @@ func (s *Server) getBackingTrackAudio(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "no backing track")
 	}
 	return c.File(filepath.Join(s.backingDir, t.Filename))
+}
+
+// fileExists reports whether path names an existing regular file.
+func fileExists(path string) bool {
+	if path == "" {
+		return false
+	}
+	fi, err := os.Stat(path)
+	return err == nil && !fi.IsDir()
+}
+
+// midiPath is the per-song .mid under backingDir; "" when unconfigured.
+func (s *Server) midiPath(id int64) string {
+	if s.backingDir == "" {
+		return ""
+	}
+	return filepath.Join(s.backingDir, strconv.FormatInt(id, 10)+".mid")
+}
+
+// uploadMidi stores an uploaded .mid as the song's MIDI backing (one per song).
+func (s *Server) uploadMidi(c echo.Context) error {
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	if s.backingDir == "" {
+		return echo.NewHTTPError(http.StatusServiceUnavailable, "storage not configured")
+	}
+	if _, err := s.st.Get(id); err != nil {
+		return echo.NewHTTPError(http.StatusNotFound, "song not found")
+	}
+	if err := saveUpload(c, s.midiPath(id)); err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, map[string]bool{"has_midi": true})
+}
+
+// generateMidi converts the song's source .gp/.mscz to a .mid via MuseScore
+// (headless) and stores it as the song's MIDI backing.
+func (s *Server) generateMidi(c echo.Context) error {
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	if s.mscore == "" {
+		return echo.NewHTTPError(http.StatusNotImplemented, "MIDI generation not configured")
+	}
+	if s.root == "" || s.backingDir == "" {
+		return echo.NewHTTPError(http.StatusServiceUnavailable, "server not configured for generation")
+	}
+	row, err := s.st.Get(id)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusNotFound, "song not found")
+	}
+	in := filepath.Join(s.root, row.RelPath)
+	if !fileExists(in) {
+		return echo.NewHTTPError(http.StatusNotFound, "source file missing")
+	}
+	out := s.midiPath(id)
+	_ = os.Remove(out)
+	log.Printf("midi: generating id=%d %q -> %q via %q", id, in, out, s.mscore)
+	start := time.Now()
+	if err := runMscore(s.mscore, in, out); err != nil {
+		_ = os.Remove(out)
+		log.Printf("midi: generate FAILED id=%d after %s: %v", id, time.Since(start), err)
+		return echo.NewHTTPError(http.StatusInternalServerError, "generation failed: "+err.Error())
+	}
+	log.Printf("midi: generated id=%d in %s", id, time.Since(start))
+	return c.JSON(http.StatusOK, map[string]bool{"has_midi": true})
+}
+
+// isMIDIFile reports whether path starts with the "MThd" SMF header.
+func isMIDIFile(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var h [4]byte
+	n, _ := f.Read(h[:])
+	return n == 4 && string(h[:]) == "MThd"
+}
+
+// runMscore converts in -> out with MuseScore. MuseScore 4 (offscreen) often
+// writes the file correctly but then hangs on shutdown, so instead of waiting
+// for the process to exit we poll the output: once it's a valid, size-stable
+// MIDI we kill the process and succeed. Fails only if no valid file appears.
+func runMscore(bin, in, out string) error {
+	cmd := exec.Command(bin, "-o", out, in) // bin runs MuseScore under xvfb
+	var logbuf bytes.Buffer                 // capture stdout+stderr for diagnosis
+	cmd.Stdout = &logbuf
+	cmd.Stderr = &logbuf
+	tail := func() string {
+		s := logbuf.String()
+		if len(s) > 800 {
+			s = s[len(s)-800:]
+		}
+		return s
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // own group, so we can
+	if err := cmd.Start(); err != nil { //                  kill xvfb + mscore too
+		return err
+	}
+	// buffered so the Wait goroutine never blocks; it always reaps the process.
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	// kill the whole group (sh wrapper + xvfb + mscore) when we return; the
+	// goroutine above reaps it. Do NOT read `done` here (we may have already).
+	defer func() {
+		if cmd.Process != nil {
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+	}()
+
+	deadline := time.After(90 * time.Second)
+	tick := time.NewTicker(400 * time.Millisecond)
+	defer tick.Stop()
+	var lastSize int64 = -1
+	for {
+		select {
+		case e := <-done: // exited on its own
+			if isMIDIFile(out) {
+				return nil
+			}
+			return fmt.Errorf("mscore exited (%v) without a MIDI: %s", e, tail())
+		case <-deadline:
+			if isMIDIFile(out) {
+				return nil // wrote it, just hung at shutdown
+			}
+			if cmd.Process != nil {
+				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			}
+			<-done // let the output copiers finish before reading the log
+			return fmt.Errorf("mscore timed out: %s", tail())
+		case <-tick.C:
+			fi, err := os.Stat(out)
+			if err != nil || fi.Size() < 8 {
+				continue
+			}
+			if fi.Size() == lastSize && isMIDIFile(out) {
+				return nil // file written + stable -> done (deferred kill stops the hang)
+			}
+			lastSize = fi.Size()
+		}
+	}
+}
+
+// getMidi serves the song's stored .mid bytes.
+func (s *Server) getMidi(c echo.Context) error {
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	if !fileExists(s.midiPath(id)) {
+		return echo.NewHTTPError(http.StatusNotFound, "no midi")
+	}
+	return c.File(s.midiPath(id))
+}
+
+// deleteMidi removes the song's MIDI backing.
+func (s *Server) deleteMidi(c echo.Context) error {
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	if p := s.midiPath(id); p != "" {
+		_ = os.Remove(p)
+	}
+	return c.NoContent(http.StatusNoContent)
+}
+
+// --- soundfonts: a directory of .sf2/.sf3 files; one is the global default --- //
+
+// validSoundfont reports whether path is a real soundfont (not missing, and not a
+// tiny Git LFS pointer left in place of the binary — which would be served as
+// garbage and fail to parse in the browser, "Expected riff got vers").
+func validSoundfont(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && !fi.IsDir() && fi.Size() >= 1<<20 // real soundfonts are MBs
+}
+
+// listSoundfonts returns the available .sf2/.sf3 filenames (sorted) in the dir.
+func (s *Server) listSoundfonts() []string {
+	if s.soundfontDir == "" {
+		return []string{}
+	}
+	out := []string{}
+	ents, err := os.ReadDir(s.soundfontDir)
+	if err != nil {
+		return out
+	}
+	for _, e := range ents {
+		if e.IsDir() {
+			continue
+		}
+		ext := strings.ToLower(filepath.Ext(e.Name()))
+		if ext == ".sf2" || ext == ".sf3" {
+			if validSoundfont(filepath.Join(s.soundfontDir, e.Name())) {
+				out = append(out, e.Name())
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (s *Server) selPath() string {
+	if s.backingDir == "" {
+		return ""
+	}
+	return filepath.Join(s.backingDir, "soundfont.sel")
+}
+
+// selectedSoundfont is the chosen default filename, falling back to the first
+// available one. "" when no soundfont is available.
+func (s *Server) selectedSoundfont() string {
+	list := s.listSoundfonts()
+	if len(list) == 0 {
+		return ""
+	}
+	if b, err := os.ReadFile(s.selPath()); err == nil {
+		name := strings.TrimSpace(string(b))
+		for _, f := range list {
+			if f == name {
+				return name
+			}
+		}
+	}
+	return list[0]
+}
+
+// soundfontList reports the available soundfonts + the selected default.
+func (s *Server) soundfontList(c echo.Context) error {
+	return c.JSON(http.StatusOK, map[string]any{
+		"files":    s.listSoundfonts(),
+		"selected": s.selectedSoundfont(),
+	})
+}
+
+// soundfontInfo: whether a usable soundfont is available + the selected name.
+func (s *Server) soundfontInfo(c echo.Context) error {
+	sel := s.selectedSoundfont()
+	return c.JSON(http.StatusOK, map[string]any{
+		"present":  sel != "",
+		"selected": sel,
+		"files":    s.listSoundfonts(),
+	})
+}
+
+// selectSoundfont sets the global default soundfont (admin only).
+func (s *Server) selectSoundfont(c echo.Context) error {
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := c.Bind(&body); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
+	}
+	ok := false
+	for _, f := range s.listSoundfonts() {
+		if f == body.Name {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return echo.NewHTTPError(http.StatusBadRequest, "unknown soundfont")
+	}
+	if s.selPath() == "" {
+		return echo.NewHTTPError(http.StatusServiceUnavailable, "storage not configured")
+	}
+	if err := os.WriteFile(s.selPath(), []byte(body.Name), 0o644); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]string{"selected": body.Name})
+}
+
+// soundfontFile serves one soundfont by name (immutable, name-keyed cache). The
+// name must be one of the listed files (no path traversal).
+func (s *Server) soundfontFile(c echo.Context) error {
+	name := c.Param("name")
+	ok := false
+	for _, f := range s.listSoundfonts() {
+		if f == name {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return echo.NewHTTPError(http.StatusNotFound, "no soundfont")
+	}
+	c.Response().Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	return c.File(filepath.Join(s.soundfontDir, name))
+}
+
+// uploadSoundfont stores an uploaded .sf2/.sf3 into the soundfont dir (admin).
+func (s *Server) uploadSoundfont(c echo.Context) error {
+	if s.soundfontDir == "" {
+		return echo.NewHTTPError(http.StatusServiceUnavailable, "storage not configured")
+	}
+	fh, err := c.FormFile("file")
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "missing file")
+	}
+	name := filepath.Base(fh.Filename) // strip any path
+	ext := strings.ToLower(filepath.Ext(name))
+	if ext != ".sf2" && ext != ".sf3" {
+		return echo.NewHTTPError(http.StatusBadRequest, "only .sf2/.sf3 accepted")
+	}
+	if err := saveUpload(c, filepath.Join(s.soundfontDir, name)); err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, map[string]any{"files": s.listSoundfonts(), "selected": s.selectedSoundfont()})
+}
+
+// deleteSoundfont removes a soundfont by name (admin).
+func (s *Server) deleteSoundfont(c echo.Context) error {
+	name := filepath.Base(c.Param("name"))
+	if s.soundfontDir == "" {
+		return echo.NewHTTPError(http.StatusServiceUnavailable, "storage not configured")
+	}
+	_ = os.Remove(filepath.Join(s.soundfontDir, name))
+	return c.JSON(http.StatusOK, map[string]any{"files": s.listSoundfonts(), "selected": s.selectedSoundfont()})
+}
+
+// saveUpload streams the "file" multipart field to path (atomically via a temp
+// file + rename so a failed/partial upload never replaces a good file).
+func saveUpload(c echo.Context, path string) error {
+	fh, err := c.FormFile("file")
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "missing file")
+	}
+	src, err := fh.Open()
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	}
+	defer src.Close()
+	tmp := path + ".tmp"
+	dst, err := os.Create(tmp)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	if _, err := io.Copy(dst, src); err != nil {
+		dst.Close()
+		_ = os.Remove(tmp)
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	dst.Close()
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return nil
 }
 
 // postBackingSync stores the sync data (offset, bpm, section markers) as JSON.
