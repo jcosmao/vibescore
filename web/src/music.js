@@ -40,6 +40,56 @@ export function transposeChord(name, n) {
   return transposeNote(root, n) + name.slice(root.length)
 }
 
+// Semitone offsets above the root for the *actual* tones of a chord symbol, so
+// a voice can sound the chord (third, seventh, tensions) instead of a bare open
+// drone. Root (0) is always included. Unknown quality falls back to a major
+// triad. Handles m / dim / aug / sus2 / sus4 / 6 / 7 / maj7 / m7 / m7b5 / dim7 /
+// add9 / 9 / 11 / 13 / power(5), and ignores a slash bass ("D/F#" -> D chord).
+export function chordIntervals(name) {
+  const root = chordRoot(name)
+  if (!root) return [0, 4, 7]
+  let rem = name.slice(root.length)
+  // drop a real slash bass ("D/F#"), but keep digits like "6/9"
+  const sl = rem.indexOf('/')
+  if (sl >= 0 && /^[A-G]/.test(rem.slice(sl + 1))) rem = rem.slice(0, sl)
+  const q = rem.toLowerCase().replace(/\s+/g, '')
+
+  if (q === '5') return [0, 7] // power chord (no third)
+
+  const halfDim = /m7b5|ø/.test(q)
+  const isDim = halfDim || /^(dim|°|o)/.test(q)
+  const isAug = /^(aug|\+)/.test(q) || /#5/.test(q)
+  const isMin = !isDim && /^(m(?!aj)|min|-)/.test(q)
+  const sus2 = /sus2/.test(q)
+  const sus4 = /sus4|sus(?!2)/.test(q)
+  const isAdd = /add/.test(q)
+
+  const t = new Set([0])
+  // third (or suspended replacement)
+  if (sus2) t.add(2)
+  else if (sus4) t.add(5)
+  else if (isDim || isMin) t.add(3)
+  else t.add(4)
+  // fifth
+  if (isDim) t.add(6)
+  else if (isAug) t.add(8)
+  else t.add(7)
+  // sixth (not a stray digit from 13 etc.)
+  if (/(^|[^#b\d])6/.test(q)) t.add(9)
+  // seventh
+  const maj7 = /maj7|maj9|maj11|maj13|ma7/.test(q) || /M7|Δ/.test(rem)
+  if (maj7) t.add(11)
+  else if (/dim7|°7/.test(q)) t.add(9) // diminished 7 = bb7
+  else if (halfDim) t.add(10)
+  else if (!isAdd && /(7|9|11|13)/.test(q)) t.add(10)
+  // upper tensions
+  if (/9/.test(q)) t.add(14)
+  if (/11/.test(q)) t.add(17)
+  if (/13/.test(q)) t.add(21)
+
+  return [...t].sort((a, b) => a - b)
+}
+
 // Transpose a key string ("D Major") by n semitones.
 export function transposeKey(key, n) {
   if (!n || !key) return key

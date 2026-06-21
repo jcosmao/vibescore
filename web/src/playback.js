@@ -3,26 +3,28 @@
 // autoscroll / highlight. Tone handles the AudioContext start reliably.
 
 import * as Tone from 'tone'
-import { noteSemitone, chordRoot } from './music.js'
+import { noteSemitone, chordRoot, chordIntervals } from './music.js'
 
 function midiFreq(midi) {
   return 440 * Math.pow(2, (midi - 69) / 12)
 }
-function rootFreq(chordName, octave) {
+
+// The bass voice is a "Bourdon": a sustained, polyphonic voice on a detuned
+// "fat" oscillator, gently animated by vibrato + chorus so it never sounds too
+// smooth. It sounds the *actual* chord — third, seventh and tensions — so the
+// major/minor/7th colour of each bar is audible (was an open root-fifth-octave
+// drone with no third).
+//
+// chordFreqs voices a chord symbol's real tones from `octave` upward; returns
+// null when the root is unparseable so the caller can skip it.
+function chordFreqs(chordName, octave) {
   const root = chordRoot(chordName)
   if (!root) return null
   const pc = noteSemitone(root)
   if (pc === null) return null
-  return midiFreq((octave + 1) * 12 + pc) // octave 2 -> C2..B2
+  const base = (octave + 1) * 12 + pc // e.g. octave 2 -> C2
+  return chordIntervals(chordName).map((iv) => midiFreq(base + iv))
 }
-
-// The bass voice is a "Bourdon": a sustained, polyphonic drone (root + fifth +
-// octave, no third) on a detuned "fat" oscillator so it stays rich in harmonics,
-// gently animated by vibrato + chorus so it never sounds too smooth.
-//
-// droneFreqs stacks the root with its fifth and octave — an open, ambiguous
-// drone (no third) in the spirit of a hurdy-gurdy / bagpipe bourdon.
-function droneFreqs(root) { return [root, root * Math.pow(2, 7 / 12), root * 2] }
 // makeVoice builds the polyphonic drone voice (so the stacked notes ring together).
 function makeVoice() {
   const p = new Tone.PolySynth(Tone.Synth)
@@ -53,7 +55,7 @@ export async function previewSynth(o) {
   const vibrato = new Tone.Vibrato({ frequency: 4.5, depth: 0 }).connect(chorus)
   const s = makeVoice().connect(vibrato)
   applyVoiceParams(s, o, { vibrato, chorus, filt, verb })
-  s.triggerAttackRelease(droneFreqs(midiFreq((o.octave + 1) * 12)), 2.4, Tone.now())
+  s.triggerAttackRelease(chordFreqs('C', o.octave), 2.4, Tone.now())
   setTimeout(() => { s.dispose(); vibrato.dispose(); chorus.dispose(); filt.dispose(); verb.dispose(); out.dispose() }, 3500)
 }
 
@@ -135,11 +137,11 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
           for (let i = 0; i < n; i++) {
             const startBeat = Math.floor((i * beatsPerBar) / n)
             const endBeat = Math.floor(((i + 1) * beatsPerBar) / n)
-            const f = rootFreq(chs[i], o.octave)
-            if (!f) continue
+            const freqs = chordFreqs(chs[i], o.octave)
+            if (!freqs) continue
             const dur = (endBeat - startBeat) * spb * 0.99
-            // hold the chord's open drone (root+fifth+octave) the whole span
-            bassSynth.triggerAttackRelease(droneFreqs(f), dur, time + startBeat * spb)
+            // hold the chord's actual tones (root/third/fifth/7th…) the whole span
+            bassSynth.triggerAttackRelease(freqs, dur, time + startBeat * spb)
           }
         }
         const absBar = bars[barIdx].absBar
