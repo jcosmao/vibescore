@@ -231,7 +231,7 @@ const {
   detectTempo, onLoadTrack, removeTrack, markSection, clearMarker, setMarker,
   theoTime, fmtTime,
   hasMidi, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
-  midiChannels, toggleMidiMute, midiSolo, midiUnmuteAll, setMidiVolume, refreshMidiChannels,
+  midiChannels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll, setMidiVolume, refreshMidiChannels,
   togglePlay, onBarClick, navBar, navSection,
 } = usePlayback({ props, view, meta, emit })
 
@@ -534,7 +534,7 @@ function tokenizeRow(row) {
     <div class="midi-mixer" v-if="midiChannels.length">
       <div class="mrow" v-for="ch in midiChannels" :key="ch.g" :class="{ off: ch.muted }">
         <button class="chbtn" :class="{ on: ch.muted }" @click="toggleMidiMute(ch.g)" title="Mute">M</button>
-        <button class="chbtn" @click="midiSolo(ch.g)" title="Solo">S</button>
+        <button class="chbtn" :class="{ on: ch.solo }" @click="toggleMidiSolo(ch.g)" title="Solo">S</button>
         <span class="mname">{{ ch.name }}</span>
         <input class="mvol" type="range" min="0" max="1.5" step="0.01" :value="ch.gain"
           @input="setMidiVolume(ch.g, Number($event.target.value))" :title="Math.round(ch.gain * 100) + '%'" />

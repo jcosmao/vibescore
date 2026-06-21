@@ -35,10 +35,16 @@ const GM_NAMES = [
   'Guitar Fret Noise', 'Breath Noise', 'Seashore', 'Bird Tweet', 'Telephone Ring', 'Helicopter', 'Applause', 'Gunshot',
 ]
 
-// The worklet processor module is added once per AudioContext.
+// The worklet processor module must be added to EACH AudioContext used. Key the
+// cache on the context: if it changes (e.g. after navigating away + back), re-add
+// (addModule is idempotent for an already-registered processor).
+let workletCtx = null
 let workletAdded = null
 function ensureWorklet(ctx) {
-  if (!workletAdded) workletAdded = ctx.audioWorklet.addModule(workletURL)
+  if (workletCtx !== ctx || !workletAdded) {
+    workletCtx = ctx
+    workletAdded = ctx.audioWorklet.addModule(workletURL)
+  }
   return workletAdded
 }
 
