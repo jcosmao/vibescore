@@ -162,6 +162,10 @@ input[type='range'], progress { accent-color: var(--accent); }
     grid-template-columns: 28px 1fr 1fr 70px;
   }
   .col-type, .col-key, .col-tempo, .col-time, .col-bars { display: none; }
+  /* tighter header so it doesn't wrap into a tall block */
+  .app-header { gap: 12px; padding: 10px 14px; }
+  /* leave room for the fixed transport bar pinned to the bottom */
+  main { padding-bottom: 96px; }
 }
 .star { cursor: pointer; color: var(--muted); font-size: 16px; line-height: 1; }
 .star:hover { color: var(--accent); }

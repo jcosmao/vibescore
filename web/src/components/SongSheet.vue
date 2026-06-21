@@ -121,6 +121,13 @@ const overriddenSet = computed(() => new Set(view.value.chord_overrides || []))
 // Diatonic chords (I..VII) of the song key, for the scale strip at the top.
 const scaleChords = computed(() => diatonicChords(meta.value.key))
 
+// Chord-diagram strips fold to save vertical space; collapsed by default on
+// phones where they otherwise push the song sheet far down the page.
+const isMobile = typeof window !== 'undefined'
+  && window.matchMedia('(max-width: 640px)').matches
+const scaleFolded = ref(isMobile)
+const chordsFolded = ref(isMobile)
+
 // Fingering for a scale chord: the song's own diagram if it uses that chord,
 // otherwise a standard fingering from the library.
 function scaleFrets(name) {
@@ -390,8 +397,10 @@ function tokenizeRow(row) {
   />
 
   <div class="scale" v-if="scaleChords.length">
-    <h3>Scale — {{ meta.key }}</h3>
-    <div class="scale-row">
+    <h3 class="fold" :class="{ open: !scaleFolded }" @click="scaleFolded = !scaleFolded">
+      <span class="caret">▸</span> Scale — {{ meta.key }}
+    </h3>
+    <div class="scale-row" v-show="!scaleFolded">
       <div class="scale-chord" v-for="sc in scaleChords" :key="sc.roman">
         <span class="roman">{{ sc.roman }}</span>
         <ChordDiagram
@@ -405,8 +414,10 @@ function tokenizeRow(row) {
   </div>
 
   <div class="chords" v-if="chordEntries.length">
-    <h3>Song chords</h3>
-    <div class="chords-row">
+    <h3 class="fold" :class="{ open: !chordsFolded }" @click="chordsFolded = !chordsFolded">
+      <span class="caret">▸</span> Song chords
+    </h3>
+    <div class="chords-row" v-show="!chordsFolded">
       <div class="song-chord" v-for="[nm, c] in chordEntries" :key="nm">
         <span class="roman" v-if="degree(nm)">{{ degree(nm) }}</span>
         <ChordDiagram :name="nm" :frets="c.frets" :base-fret="c.base_fret" :color="chordColor(nm)" />
@@ -845,6 +856,13 @@ h3 {
   letter-spacing: 0.5px;
   margin: 0 0 8px;
 }
+/* foldable strip header */
+h3.fold {
+  cursor: pointer; user-select: none;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+h3.fold .caret { display: inline-block; transition: transform .15s; font-size: 10px; }
+h3.fold.open .caret { transform: rotate(90deg); }
 .scale {
   margin: 18px 0 24px;
 }
@@ -1145,4 +1163,29 @@ h3 {
 }
 .cfgpanel .mtime-edit:focus { outline: none; border-color: var(--accent); }
 .cfgpanel .mtime-edit:disabled { opacity: .5; cursor: not-allowed; }
+
+/* phone: real floating transport pinned to the bottom of the viewport.
+   Sticky-below-header broke on phones (the wrapped header made --header-h
+   wrong, so the bar parked over content). Fixed-to-bottom is always reachable. */
+@media (max-width: 640px) {
+  .playbar {
+    position: fixed; top: auto; bottom: 0; left: 0; right: 0;
+    margin: 0; border-radius: 0; border-left: none; border-right: none;
+    gap: 8px 10px; padding: 8px 12px;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+    z-index: 30; box-shadow: 0 -6px 22px rgba(0, 0, 0, 0.34);
+  }
+  /* drop the wordy bits + spacer so the controls fit a short row */
+  .playbar .muted { display: none; }
+  .playbar .spacer { display: none; }
+  .playbar .ptime { font-size: 12px; padding: 3px 7px; }
+  /* config panel slides up from the bottom, above the floating bar */
+  .cfgpanel, .cfgpanel.synthcfg {
+    position: fixed; top: auto; bottom: 0; left: 0; right: 0;
+    margin: 0; border-radius: 0; border: 1px solid var(--border);
+    max-height: 72vh; overflow-y: auto;
+    padding-bottom: 76px; /* clear the floating bar sitting on top */
+    z-index: 20;
+  }
+}
 </style>
