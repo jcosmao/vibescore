@@ -231,7 +231,8 @@ const {
   detectTempo, onLoadTrack, removeTrack, markSection, clearMarker, setMarker,
   theoTime, fmtTime,
   hasMidi, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
-  midiChannels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll, setMidiVolume, refreshMidiChannels,
+  midiChannels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll, setMidiVolume, setMidiReverb, refreshMidiChannels,
+  midiFx,
   togglePlay, onBarClick, navBar, navSection,
 } = usePlayback({ props, view, meta, emit })
 
@@ -530,7 +531,19 @@ function tokenizeRow(row) {
       <span v-if="midiLoading" class="muted">Loading soundfont…</span>
       <span v-if="midiErr" class="midi-err">{{ midiErr }}</span>
     </div>
-    <!-- per-instrument mixer: mute / solo / volume per channel used by the file -->
+    <!-- master mastering: output volume + reverb/chorus depth (built-in synth fx) -->
+    <div class="midi-master">
+      <label title="Master output volume (before the limiter)">Vol
+        <input type="range" min="0" max="1.2" step="0.01" :value="midiFx.gain"
+          @input="midiFx.gain = Number($event.target.value)" /></label>
+      <label title="Master reverb amount">Reverb
+        <input type="range" min="0" max="2" step="0.01" :value="midiFx.reverb"
+          @input="midiFx.reverb = Number($event.target.value)" /></label>
+      <label title="Master chorus amount">Chorus
+        <input type="range" min="0" max="2" step="0.01" :value="midiFx.chorus"
+          @input="midiFx.chorus = Number($event.target.value)" /></label>
+    </div>
+    <!-- per-instrument mixer: mute / solo / volume / reverb send per channel -->
     <div class="midi-mixer" v-if="midiChannels.length">
       <div class="mrow" v-for="ch in midiChannels" :key="ch.g" :class="{ off: ch.muted }">
         <button class="chbtn" :class="{ on: ch.muted }" @click="toggleMidiMute(ch.g)" title="Mute">M</button>
@@ -538,6 +551,8 @@ function tokenizeRow(row) {
         <span class="mname">{{ ch.name }}</span>
         <input class="mvol" type="range" min="0" max="1.5" step="0.01" :value="ch.gain"
           @input="setMidiVolume(ch.g, Number($event.target.value))" :title="Math.round(ch.gain * 100) + '%'" />
+        <input class="mrev" type="range" min="0" max="127" step="1" :value="ch.reverb"
+          @input="setMidiReverb(ch.g, Number($event.target.value))" :title="'Reverb send ' + Math.round((ch.reverb||0)/127*100) + '%'" />
       </div>
       <div class="trow"><button @click="midiUnmuteAll">Unmute all</button></div>
     </div>
@@ -1186,11 +1201,15 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .loadtrack.disabled { opacity: .4; cursor: not-allowed; }
 .midi-badge { font-size: 10px; font-weight: 700; letter-spacing: .5px; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; }
 .midi-err { color: #e2555a; font-size: 12px; }
-.midi-mixer { display: flex; flex-direction: column; gap: 2px; max-width: 460px; }
-.midi-mixer .mrow { display: grid; grid-template-columns: auto auto 1fr 120px; gap: 8px; align-items: center; padding: 2px 0; }
+.midi-mixer { display: flex; flex-direction: column; gap: 2px; max-width: 520px; }
+.midi-mixer .mrow { display: grid; grid-template-columns: auto auto 1fr 120px 80px; gap: 8px; align-items: center; padding: 2px 0; }
 .midi-mixer .mname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .midi-mixer .mrow.off .mname { opacity: .4; }
 .midi-mixer .mvol { width: 100%; }
+.midi-mixer .mrev { width: 100%; accent-color: var(--muted); }
+.midi-master { display: flex; gap: 14px; flex-wrap: wrap; margin: 4px 0 8px; max-width: 520px; }
+.midi-master label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.midi-master input[type=range] { width: 110px; }
 .midi-mixer .chbtn {
   width: 24px; height: 22px; padding: 0; border-radius: 6px; cursor: pointer;
   border: 1px solid var(--border); background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 600;

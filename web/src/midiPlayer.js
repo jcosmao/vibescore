@@ -61,7 +61,22 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
   // addSoundBank transfers the buffer to the worklet (detaching it). Pass a COPY
   // so the cached soundfont ArrayBuffer stays usable for the next song/player.
   await synth.soundBankManager.addSoundBank(sf2Buf.slice(0), 'main')
-  synth.connect(ctx.destination)
+
+  // Master mastering bus: synth -> busGain -> limiter -> destination. A band MIDI
+  // (guitar+bass+drums+keys, all at high velocity) sums past 1.0 and HARD-CLIPS at
+  // the destination — that's the "saturé" distortion. The DynamicsCompressor as a
+  // glue/limiter catches those tutti peaks; busGain leaves headroom before it.
+  const busGain = ctx.createGain()
+  busGain.gain.value = 0.8 // master volume (also headroom before the limiter)
+  const limiter = ctx.createDynamicsCompressor()
+  limiter.threshold.value = -8
+  limiter.knee.value = 6
+  limiter.ratio.value = 12
+  limiter.attack.value = 0.003
+  limiter.release.value = 0.25
+  synth.connect(busGain)
+  busGain.connect(limiter)
+  limiter.connect(ctx.destination)
 
   const seq = new Sequencer(synth, { skipToFirstNoteOn: false })
   seq.loadNewSongList([{ binary: midiBuf }])
@@ -108,6 +123,15 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
     get currentTime() { return seq.currentTime },
     setLoop(on) { seq.loopCount = on ? -1 : 0 }, // -1 = infinite
     setTempo(rate) { seq.playbackRate = Math.max(0.25, Math.min(3, rate || 1)) },
+    // Master mastering controls. Gain rides the bus before the limiter; reverb/
+    // chorus scale the synth's built-in effect buses (1 = 100%).
+    setMasterGain(v) { busGain.gain.value = Math.max(0, v == null ? 0.8 : v) },
+    setMasterReverb(v) { synth.setSystemParameter('reverbGain', Math.max(0, v || 0)) },
+    setMasterChorus(v) { synth.setSystemParameter('chorusGain', Math.max(0, v || 0)) },
+    // Per-channel effect SENDS via MIDI CC (91 = reverb depth, 93 = chorus depth),
+    // 0..127. Lets each mixer row dial its own reverb into the master reverb bus.
+    setChannelReverb(g, v) { synth.controllerChange(g, 91, Math.max(0, Math.min(127, v | 0))) },
+    setChannelChorus(g, v) { synth.controllerChange(g, 93, Math.max(0, Math.min(127, v | 0))) },
     // Mixer rows. Names come from the file's program changes (instant); mute/gain
     // are read live from the synth's channel state.
     channelInfo() {
@@ -127,6 +151,11 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
     play() { seq.play() },
     pause() { seq.pause() },
     stop() { seq.pause(); seq.currentTime = 0 },
-    destroy() { try { seq.pause() } catch { /* ignore */ } try { synth.destroy() } catch { /* ignore */ } },
+    destroy() {
+      try { seq.pause() } catch { /* ignore */ }
+      try { synth.destroy() } catch { /* ignore */ }
+      try { busGain.disconnect() } catch { /* ignore */ }
+      try { limiter.disconnect() } catch { /* ignore */ }
+    },
   }
 }

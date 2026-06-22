@@ -56,6 +56,27 @@ export function usePlayback({ props, view, meta, emit }) {
   let midiRaf = null
   let usingMidi = false
 
+  // MIDI master mastering controls (persisted globally, like the synth params).
+  // gain rides the bus before the limiter; reverb/chorus scale the synth's
+  // built-in effect buses (1 = 100%). MIDI_REV_BASE is a baseline per-channel
+  // reverb SEND (CC91) posted on every channel at load, because GuitarPro/
+  // MuseScore exports often carry little/no send — without it the master reverb
+  // gain has nothing to act on.
+  const MIDI_FX_DEFAULTS = { gain: 0.8, reverb: 1, chorus: 1 }
+  const MIDI_REV_BASE = 40 // 0..127
+  const midiFx = reactive({ ...MIDI_FX_DEFAULTS, ...readMidiFx() })
+  function readMidiFx() {
+    try { return JSON.parse(localStorage.getItem('midiFx') || '{}') } catch { return {} }
+  }
+  watch(midiFx, () => {
+    localStorage.setItem('midiFx', JSON.stringify(midiFx))
+    if (midiPlayer) {
+      midiPlayer.setMasterGain(midiFx.gain)
+      midiPlayer.setMasterReverb(midiFx.reverb)
+      midiPlayer.setMasterChorus(midiFx.chorus)
+    }
+  }, { deep: true })
+
   // live-tunable synth params (persisted as one JSON blob)
   const SYNTH_DEFAULTS = {
     wave: 'sawtooth', octave: 2, volume: -15, wet: 0.45,
@@ -754,13 +775,19 @@ export function usePlayback({ props, view, meta, emit }) {
   // mute is per channel; solo too. With ≥1 solo, only soloed channels sound.
   const midiMute = new Set()
   const midiSoloSet = new Set()
+  const midiRev = {} // g -> reverb send 0..127 (our own state; CC91 isn't read back)
   function applyMidiMix() {
     if (!midiPlayer) return
     const anySolo = midiSoloSet.size > 0
     midiChannels.value = midiPlayer.channelInfo().map((r) => {
       const eff = midiMute.has(r.g) || (anySolo && !midiSoloSet.has(r.g))
       midiPlayer.setMute(r.g, eff)
-      return { ...r, muted: midiMute.has(r.g), solo: midiSoloSet.has(r.g) }
+      // (re)post the reverb send: the file's own CC91 (written by the sequencer at
+      // t=0) can stomp ours, so we re-apply it here (called again ~300ms after play).
+      const rev = midiRev[r.g] != null ? midiRev[r.g] : MIDI_REV_BASE
+      midiRev[r.g] = rev
+      midiPlayer.setChannelReverb(r.g, rev)
+      return { ...r, muted: midiMute.has(r.g), solo: midiSoloSet.has(r.g), reverb: rev }
     })
   }
   function refreshMidiChannels() { applyMidiMix() } // re-read names/gain + re-apply mix
@@ -782,6 +809,14 @@ export function usePlayback({ props, view, meta, emit }) {
     midiPlayer.setVolume(g, v)
     const row = midiChannels.value.find((r) => r.g === g)
     if (row) row.gain = v // update the slider without a full refresh
+  }
+  function setMidiReverb(g, v) {
+    if (!midiPlayer) return
+    const val = Math.max(0, Math.min(127, Math.round(v)))
+    midiRev[g] = val
+    midiPlayer.setChannelReverb(g, val)
+    const row = midiChannels.value.find((r) => r.g === g)
+    if (row) row.reverb = val // update the slider without a full refresh
   }
   watch(midiTempo, (v) => { if (midiPlayer && v > 0) midiPlayer.setTempo(v / midiBpm.value) })
   watch([cfgOpen, source], async () => {
@@ -832,6 +867,10 @@ export function usePlayback({ props, view, meta, emit }) {
         }),
       ])
       midiPlayer = await createMidiPlayer(midiBuf, sf2Buf, actx)
+      // apply the persisted master mastering settings to the fresh player
+      midiPlayer.setMasterGain(midiFx.gain)
+      midiPlayer.setMasterReverb(midiFx.reverb)
+      midiPlayer.setMasterChorus(midiFx.chorus)
       midiDur.value = midiPlayer.duration
       midiBpm.value = midiPlayer.midiBpm || 120
       // Default the playback tempo to the SONG's tempo (the .mid is generated from
@@ -1084,7 +1123,8 @@ export function usePlayback({ props, view, meta, emit }) {
     theoTime, fmtTime, stopBacking, resyncClicks,
     // MIDI backing
     hasMidi, midiCur, midiDur, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
-    midiChannels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll, setMidiVolume, refreshMidiChannels,
+    midiChannels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll, setMidiVolume, setMidiReverb, refreshMidiChannels,
+    midiFx, // master mastering: gain / reverb / chorus
     // transport actions
     togglePlay, onBarClick, navBar, navSection,
   }

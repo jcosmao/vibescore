@@ -23,6 +23,7 @@ import (
 
 	"vibescore/internal/gpx"
 	"vibescore/internal/index"
+	"vibescore/internal/midi"
 	"vibescore/internal/store"
 )
 
@@ -440,6 +441,15 @@ func (s *Server) generateMidi(c echo.Context) error {
 		_ = os.Remove(out)
 		log.Printf("midi: generate FAILED id=%d after %s: %v", id, time.Since(start), err)
 		return echo.NewHTTPError(http.StatusInternalServerError, "generation failed: "+err.Error())
+	}
+	// Humanize the flat MuseScore export (velocity accents + jitter) so playback
+	// sounds less robotic. Best-effort: on any read/write hiccup keep the raw file.
+	if raw, err := os.ReadFile(out); err == nil {
+		if h := midi.Humanize(raw); len(h) == len(raw) {
+			if err := os.WriteFile(out, h, 0o644); err != nil {
+				log.Printf("midi: humanize write failed id=%d: %v (kept raw export)", id, err)
+			}
+		}
 	}
 	log.Printf("midi: generated id=%d in %s", id, time.Since(start))
 	return c.JSON(http.StatusOK, map[string]bool{"has_midi": true})
