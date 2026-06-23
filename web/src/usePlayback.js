@@ -2,7 +2,7 @@ import { computed, reactive, ref, watch, onMounted, onUnmounted } from 'vue'
 import { guess } from 'web-audio-beat-detector'
 import { PitchShifter } from 'soundtouchjs'
 import { addBackingTrack, deleteBackingTrack, updateBackingTrack, reorderBackingTracks, setBackingSync, backingTrackAudioUrl } from './api.js'
-import { uploadMidi, deleteMidi, generateMidi, songMidiUrl, fetchSoundfont } from './api.js'
+import { uploadMidi, deleteMidi, generateMidi, songMidiUrl, fetchSoundfont, setMidiMix } from './api.js'
 import { createMidiPlayer } from './midiPlayer.js'
 
 // usePlayback owns the whole playback subsystem of the song sheet: the synth
@@ -68,6 +68,7 @@ export function usePlayback({ props, view, meta, emit }) {
   const midiLoading = ref(false)
   const midiErr = ref('')
   const midiChannels = ref([]) // [{ g, name, drum, muted }] — the mixer rows
+  const midiLevels = ref({})   // g -> RMS output level 0..1, for the VU meters
   const midiTempo = ref(0)     // playback bpm (0 until the file is loaded)
   const midiBpm = ref(120)     // the file's own base tempo (reactive for reset)
   let midiBarTimes = []        // start time (s) of each play-order bar, from MIDI ticks
@@ -89,12 +90,13 @@ export function usePlayback({ props, view, meta, emit }) {
     try { return JSON.parse(localStorage.getItem('midiFx') || '{}') } catch { return {} }
   }
   watch(midiFx, () => {
-    localStorage.setItem('midiFx', JSON.stringify(midiFx))
+    localStorage.setItem('midiFx', JSON.stringify(midiFx)) // last-used = default for new songs
     if (midiPlayer) {
       midiPlayer.setMasterGain(midiFx.gain)
       midiPlayer.setMasterReverb(midiFx.reverb)
       midiPlayer.setMasterChorus(midiFx.chorus)
     }
+    persistMidiMix()
   }, { deep: true })
 
 
@@ -767,6 +769,12 @@ export function usePlayback({ props, view, meta, emit }) {
       currentBar.value = ab
       if (autoscroll.value) scrollToBar(ab)
     }
+    // sample per-channel VU levels for the mixer meters
+    if (midiPlayer.channelLevel) {
+      const lv = {}
+      for (const g of midiPlayer.channels) lv[g] = midiPlayer.channelLevel(g)
+      midiLevels.value = lv
+    }
     // metronome handled by the shared clickScheduler (same as synth/track).
     midiRaf = requestAnimationFrame(midiClock)
   }
@@ -776,6 +784,7 @@ export function usePlayback({ props, view, meta, emit }) {
   const midiMute = new Set()
   const midiSoloSet = new Set()
   const midiRev = {} // g -> reverb send 0..127 (our own state; CC91 isn't read back)
+  const midiVol = {} // g -> channel gain (our own state, to persist/restore)
   function applyMidiMix() {
     if (!midiPlayer) return
     const anySolo = midiSoloSet.size > 0
@@ -787,28 +796,64 @@ export function usePlayback({ props, view, meta, emit }) {
       const rev = midiRev[r.g] != null ? midiRev[r.g] : MIDI_REV_BASE
       midiRev[r.g] = rev
       midiPlayer.setChannelReverb(r.g, rev)
-      return { ...r, muted: midiMute.has(r.g), solo: midiSoloSet.has(r.g), reverb: rev }
+      if (midiVol[r.g] == null) midiVol[r.g] = r.gain
+      return { ...r, gain: midiVol[r.g], muted: midiMute.has(r.g), solo: midiSoloSet.has(r.g), reverb: rev }
     })
   }
   function refreshMidiChannels() { applyMidiMix() } // re-read names/gain + re-apply mix
+
+  // --- per-song persistence of the MIDI mixer (master + per-channel) ---------
+  function midiMixData() {
+    const ch = {}
+    for (const g of (midiPlayer ? midiPlayer.channels : [])) {
+      ch[g] = {
+        m: midiMute.has(g) ? 1 : 0,
+        s: midiSoloSet.has(g) ? 1 : 0,
+        v: midiVol[g] != null ? midiVol[g] : 1,
+        r: midiRev[g] != null ? midiRev[g] : MIDI_REV_BASE,
+      }
+    }
+    return { master: { ...midiFx }, ch }
+  }
+  function applyMidiMixData(d) {
+    midiMute.clear(); midiSoloSet.clear()
+    if (!d) return
+    if (d.master && typeof d.master === 'object') Object.assign(midiFx, d.master)
+    for (const k of Object.keys(d.ch || {})) {
+      const g = Number(k); const c = d.ch[k] || {}
+      if (c.m) midiMute.add(g)
+      if (c.s) midiSoloSet.add(g)
+      if (c.v != null) { midiVol[g] = c.v; midiPlayer.setVolume(g, c.v) }
+      if (c.r != null) midiRev[g] = c.r
+    }
+  }
+  let midiMixTimer = null
+  function persistMidiMix() {
+    if (!midiPlayer || props.songId == null) return
+    clearTimeout(midiMixTimer)
+    midiMixTimer = setTimeout(() => { setMidiMix(props.songId, midiMixData()).catch(() => {}) }, 500)
+  }
+
   function toggleMidiMute(g) {
     midiMute.has(g) ? midiMute.delete(g) : midiMute.add(g)
-    applyMidiMix()
+    applyMidiMix(); persistMidiMix()
   }
   function toggleMidiSolo(g) {
     midiSoloSet.has(g) ? midiSoloSet.delete(g) : midiSoloSet.add(g)
-    applyMidiMix()
+    applyMidiMix(); persistMidiMix()
   }
   function midiUnmuteAll() {
     midiMute.clear()
     midiSoloSet.clear()
-    applyMidiMix()
+    applyMidiMix(); persistMidiMix()
   }
   function setMidiVolume(g, v) {
     if (!midiPlayer) return
+    midiVol[g] = v
     midiPlayer.setVolume(g, v)
     const row = midiChannels.value.find((r) => r.g === g)
     if (row) row.gain = v // update the slider without a full refresh
+    persistMidiMix()
   }
   function setMidiReverb(g, v) {
     if (!midiPlayer) return
@@ -817,6 +862,7 @@ export function usePlayback({ props, view, meta, emit }) {
     midiPlayer.setChannelReverb(g, val)
     const row = midiChannels.value.find((r) => r.g === g)
     if (row) row.reverb = val // update the slider without a full refresh
+    persistMidiMix()
   }
   watch(midiTempo, (v) => { if (midiPlayer && v > 0) midiPlayer.setTempo(v / midiBpm.value) })
   watch([cfgOpen, source], async () => {
@@ -867,7 +913,9 @@ export function usePlayback({ props, view, meta, emit }) {
         }),
       ])
       midiPlayer = await createMidiPlayer(midiBuf, sf2Buf, actx)
-      // apply the persisted master mastering settings to the fresh player
+      // restore the per-song saved mixer (master + per-channel), then push master
+      // settings to the fresh player.
+      applyMidiMixData(props.song && props.song.midi_mix)
       midiPlayer.setMasterGain(midiFx.gain)
       midiPlayer.setMasterReverb(midiFx.reverb)
       midiPlayer.setMasterChorus(midiFx.chorus)
@@ -878,8 +926,6 @@ export function usePlayback({ props, view, meta, emit }) {
       // own embedded tempo. Falls back to the file tempo if the song has none.
       if (!midiTempo.value) midiTempo.value = Math.round(midiBpm.value) // keep the .mid's own tempo
       buildMidiBarTimes()
-      midiMute.clear()
-      midiSoloSet.clear()
       refreshMidiChannels()
     } finally {
       midiLoading.value = false
@@ -929,6 +975,7 @@ export function usePlayback({ props, view, meta, emit }) {
     playing.value = false
     stopMidiClock()
     stopClicks()
+    midiLevels.value = {}
   }
   function stopMidi() {
     midiPlayer?.stop()
@@ -938,6 +985,7 @@ export function usePlayback({ props, view, meta, emit }) {
     stopClicks()
     currentBar.value = 0
     midiCur.value = 0
+    midiLevels.value = {}
   }
 
   async function onLoadMidi(e) {
@@ -1089,7 +1137,7 @@ export function usePlayback({ props, view, meta, emit }) {
     theoTime, fmtTime, stopBacking, resyncClicks,
     // MIDI backing
     hasMidi, midiCur, midiDur, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
-    midiChannels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll, setMidiVolume, setMidiReverb, refreshMidiChannels,
+    midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll, setMidiVolume, setMidiReverb, refreshMidiChannels,
     midiFx, // master mastering: gain / reverb / chorus
     // transport actions
     togglePlay, onBarClick, navBar, navSection,

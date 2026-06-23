@@ -94,6 +94,7 @@ func (s *Server) Register(e *echo.Echo) {
 	g.DELETE("/songs/:id/backing/tracks/:tid", s.deleteBackingTrack)
 	g.GET("/songs/:id/backing/tracks/:tid/audio", s.getBackingTrackAudio)
 	g.POST("/songs/:id/backing/sync", s.postBackingSync)
+	g.POST("/songs/:id/midi/mix", s.postMidiMix)
 	// Per-song MIDI backing (played in the browser via the global soundfont).
 	g.POST("/songs/:id/midi", s.uploadMidi)
 	g.POST("/songs/:id/midi/generate", s.generateMidi)
@@ -202,6 +203,10 @@ func (s *Server) getSong(c echo.Context) error {
 	if row.BackingSync != "" {
 		backingSync = json.RawMessage(row.BackingSync)
 	}
+	var midiMix json.RawMessage
+	if row.MidiMix != "" {
+		midiMix = json.RawMessage(row.MidiMix)
+	}
 	tracks, _ := s.st.BackingTracks(id)
 	return c.JSON(http.StatusOK, struct {
 		gpx.Song
@@ -216,8 +221,9 @@ func (s *Server) getSong(c echo.Context) error {
 		Filename       string               `json:"filename"`
 		Category       string               `json:"category"`
 		PatternType    string               `json:"pattern_type"`
+		MidiMix        json.RawMessage      `json:"midi_mix,omitempty"`
 		HasMidi        bool                 `json:"has_midi"`
-	}{song, row.Starred, row.Transpose, row.Note, row.Backing, tracks, backingSync, overridden, row.Format, row.Filename, row.Category, row.PatternType, fileExists(s.midiPath(id))})
+	}{song, row.Starred, row.Transpose, row.Note, row.Backing, tracks, backingSync, overridden, row.Format, row.Filename, row.Category, row.PatternType, midiMix, fileExists(s.midiPath(id))})
 }
 
 // downloadSong serves the original source file (the .gpx/.mscz/... on disk) as a
@@ -756,6 +762,25 @@ func (s *Server) postBackingSync(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid json")
 	}
 	if err := s.st.SetBackingSync(id, string(body)); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.NoContent(http.StatusNoContent)
+}
+
+// postMidiMix stores the per-song MIDI mixer state (master + per-channel) as JSON.
+func (s *Server) postMidiMix(c echo.Context) error {
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	body, err := io.ReadAll(c.Request().Body)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
+	}
+	if !json.Valid(body) {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid json")
+	}
+	if err := s.st.SetMidiMix(id, string(body)); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	return c.NoContent(http.StatusNoContent)

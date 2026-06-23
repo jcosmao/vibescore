@@ -230,7 +230,7 @@ const {
   detectTempo, onLoadTrack, removeTrack, markSection, clearMarker, setMarker,
   theoTime, fmtTime,
   hasMidi, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
-  midiChannels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll, setMidiVolume, setMidiReverb, refreshMidiChannels,
+  midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll, setMidiVolume, setMidiReverb, refreshMidiChannels,
   midiFx,
   loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
   togglePlay, onBarClick, navBar, navSection,
@@ -586,6 +586,7 @@ function tokenizeRow(row) {
       <div class="mrow" v-for="ch in midiChannels" :key="ch.g" :class="{ off: ch.muted }">
         <button class="chbtn" :class="{ on: ch.muted }" @click="toggleMidiMute(ch.g)" title="Mute">M</button>
         <button class="chbtn" :class="{ on: ch.solo }" @click="toggleMidiSolo(ch.g)" title="Solo">S</button>
+        <span class="vu" :title="'Output level'"><span class="vu-fill" :style="{ width: Math.round((midiLevels[ch.g] || 0) * 100) + '%' }"></span></span>
         <span class="mname">{{ ch.name }}</span>
         <input class="mvol" type="range" min="0" max="1.5" step="0.01" :value="ch.gain"
           @input="setMidiVolume(ch.g, Number($event.target.value))" :title="Math.round(ch.gain * 100) + '%'" />
@@ -1207,7 +1208,9 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .midi-badge { font-size: 10px; font-weight: 700; letter-spacing: .5px; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; }
 .midi-err { color: #e2555a; font-size: 12px; }
 .midi-mixer { display: flex; flex-direction: column; gap: 2px; max-width: 520px; }
-.midi-mixer .mrow { display: grid; grid-template-columns: auto auto 1fr 120px 80px; gap: 8px; align-items: center; padding: 2px 0; }
+.midi-mixer .mrow { display: grid; grid-template-columns: auto auto 34px 1fr 120px 80px; gap: 8px; align-items: center; padding: 2px 0; }
+.midi-mixer .vu { display: inline-block; width: 34px; height: 8px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.midi-mixer .vu .vu-fill { display: block; height: 100%; background: linear-gradient(90deg, var(--deg-1), var(--accent)); transition: width .05s linear; }
 .midi-mixer .mname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .midi-mixer .mrow.off .mname { opacity: .4; }
 .midi-mixer .mvol { width: 100%; }

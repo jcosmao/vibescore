@@ -147,6 +147,16 @@ export async function setBackingSync(id, data) {
   if (!r.ok && r.status !== 204) throw new Error('sync save failed: ' + r.status)
 }
 
+// Persist the per-song MIDI mixer state (master + per-channel).
+export async function setMidiMix(id, data) {
+  const r = await fetch('/api/songs/' + encodeURIComponent(id) + '/midi/mix', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  })
+  if (!r.ok && r.status !== 204) throw new Error('midi mix save failed: ' + r.status)
+}
+
 // --- per-song MIDI backing + global soundfont ---------------------------- //
 export function songMidiUrl(id) {
   return '/api/songs/' + encodeURIComponent(id) + '/midi'

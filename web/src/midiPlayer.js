@@ -78,6 +78,20 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
   busGain.connect(limiter)
   limiter.connect(ctx.destination)
 
+  // Per-channel VU metering: tap each of the synth's 16 channel outputs with an
+  // AnalyserNode (these are visualization-only outputs, separate from the mix
+  // above, so they don't double the audio). channelLevel(g) returns an RMS 0..1.
+  const analysers = []
+  const levelBufs = []
+  for (let i = 0; i < 16; i++) {
+    const a = ctx.createAnalyser()
+    a.fftSize = 256
+    a.smoothingTimeConstant = 0.2
+    analysers.push(a)
+    levelBufs.push(new Float32Array(a.fftSize))
+  }
+  try { synth.connectIndividualOutputs(analysers) } catch { /* metering optional */ }
+
   const seq = new Sequencer(synth, { skipToFirstNoteOn: false })
   seq.loadNewSongList([{ binary: midiBuf }])
   seq.pause() // don't auto-start; wait for an explicit play()
@@ -132,6 +146,17 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
     // 0..127. Lets each mixer row dial its own reverb into the master reverb bus.
     setChannelReverb(g, v) { synth.controllerChange(g, 91, Math.max(0, Math.min(127, v | 0))) },
     setChannelChorus(g, v) { synth.controllerChange(g, 93, Math.max(0, Math.min(127, v | 0))) },
+    // RMS output level (0..1) of a channel, for a VU meter.
+    channelLevel(g) {
+      const i = ((g % 16) + 16) % 16
+      const a = analysers[i]
+      if (!a) return 0
+      const buf = levelBufs[i]
+      a.getFloatTimeDomainData(buf)
+      let sum = 0
+      for (let k = 0; k < buf.length; k++) sum += buf[k] * buf[k]
+      return Math.min(1, Math.sqrt(sum / buf.length) * 3.5)
+    },
     // Mixer rows. Names come from the file's program changes (instant); mute/gain
     // are read live from the synth's channel state.
     channelInfo() {
@@ -153,6 +178,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
     stop() { seq.pause(); seq.currentTime = 0 },
     destroy() {
       try { seq.pause() } catch { /* ignore */ }
+      try { synth.disconnectIndividualOutputs(analysers) } catch { /* ignore */ }
       try { synth.destroy() } catch { /* ignore */ }
       try { busGain.disconnect() } catch { /* ignore */ }
       try { limiter.disconnect() } catch { /* ignore */ }

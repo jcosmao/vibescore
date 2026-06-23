@@ -36,6 +36,7 @@ type Song struct {
 	Format         string `json:"format"`
 	Category       string `json:"category"`     // "" = normal song, "pattern" = bass/drum pattern
 	PatternType    string `json:"pattern_type"` // for patterns: "bass" | "drum" | "" (the _patterns/<type>/ folder)
+	MidiMix        string `json:"midi_mix"`     // JSON: per-song MIDI mixer state (master + per-channel)
 	Mtime          int64  `json:"-"`
 	Size           int64  `json:"-"`
 }
@@ -68,6 +69,7 @@ CREATE TABLE IF NOT EXISTS songs (
   format           TEXT NOT NULL DEFAULT '',
   category         TEXT NOT NULL DEFAULT '',
   pattern_type     TEXT NOT NULL DEFAULT '',
+  midi_mix         TEXT NOT NULL DEFAULT '',
   mtime            INTEGER NOT NULL DEFAULT 0,
   size             INTEGER NOT NULL DEFAULT 0,
   json_cache       TEXT,
@@ -149,6 +151,7 @@ func Open(path string) (*Store, error) {
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN lyrics_sync TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN category TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN pattern_type TEXT NOT NULL DEFAULT ''`)
+	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN midi_mix TEXT NOT NULL DEFAULT ''`)
 	// Seed the multi-track table from the legacy single backing column, so songs
 	// indexed before multi-track support keep their existing backing as track 1.
 	_, _ = db.Exec(`INSERT INTO backing_tracks (song_id, name, filename, volume, muted, sort)
@@ -308,14 +311,14 @@ type SearchParams struct {
 }
 
 const selectCols = `id, rel_path, filename, title, artist, album, tempo_bpm,
-                    time_signatures, "key", bars, starred, transpose, note, backing, backing_sync, format, category, pattern_type, mtime, size,
+                    time_signatures, "key", bars, starred, transpose, note, backing, backing_sync, format, category, pattern_type, midi_mix, mtime, size,
                     (SELECT COUNT(*) FROM backing_tracks bt WHERE bt.song_id = songs.id) AS backing_count`
 
 func scanSong(rows *sql.Rows) (Song, error) {
 	var s Song
 	err := rows.Scan(&s.ID, &s.RelPath, &s.Filename, &s.Title, &s.Artist,
 		&s.Album, &s.TempoBPM, &s.TimeSignatures, &s.Key, &s.Bars, &s.Starred,
-		&s.Transpose, &s.Note, &s.Backing, &s.BackingSync, &s.Format, &s.Category, &s.PatternType, &s.Mtime, &s.Size, &s.BackingCount)
+		&s.Transpose, &s.Note, &s.Backing, &s.BackingSync, &s.Format, &s.Category, &s.PatternType, &s.MidiMix, &s.Mtime, &s.Size, &s.BackingCount)
 	return s, err
 }
 
@@ -685,6 +688,14 @@ func (s *Store) SetBackingSync(id int64, sync string) error {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	_, err := s.db.Exec(`UPDATE songs SET backing_sync = ? WHERE id = ?`, sync, id)
+	return err
+}
+
+// SetMidiMix stores the per-song MIDI mixer state (JSON blob).
+func (s *Store) SetMidiMix(id int64, mix string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`UPDATE songs SET midi_mix = ? WHERE id = ?`, mix, id)
 	return err
 }
 
