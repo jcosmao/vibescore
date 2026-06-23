@@ -888,6 +888,12 @@ export function usePlayback({ props, view, meta, emit }) {
 
   async function startMidi() {
     if (usingBacking) stopBacking()
+    // MIDI is the default playback for a song; generate it on first play if the
+    // .mid doesn't exist yet (needs write access + a configured MuseScore).
+    if (!hasMidi.value) {
+      await genMidi({ silent: true })
+      if (!hasMidi.value) return // generation unavailable/failed — midiErr is set
+    }
     try {
       await ensureMidi()
     } catch (e) {
@@ -946,7 +952,7 @@ export function usePlayback({ props, view, meta, emit }) {
       source.value = 'midi'
     } catch (err) { alert(String(err)) }
   }
-  async function genMidi() {
+  async function genMidi(opts = {}) {
     midiErr.value = ''
     midiLoading.value = true
     try {
@@ -956,7 +962,7 @@ export function usePlayback({ props, view, meta, emit }) {
       source.value = 'midi'
     } catch (err) {
       midiErr.value = String(err)
-      alert(String(err))
+      if (!opts.silent) alert(String(err))
     } finally {
       midiLoading.value = false
     }

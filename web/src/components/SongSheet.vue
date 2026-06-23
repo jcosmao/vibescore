@@ -499,10 +499,9 @@ function tokenizeRow(row) {
       </svg>
       <span v-else>{{ playing ? '⏸ Pause' : '▶ Play' }}</span>
     </button>
-    <span class="src" v-if="hasBacking && hasMidi">
-      <button :class="{ on: source === 'track' }" @click="source = 'track'">Track</button>
-      <button :class="{ on: source === 'midi' }" @click="source = 'midi'">MIDI</button>
-    </span>
+    <button class="pmode toggle" v-if="hasBacking" :class="{ on: source === 'track' }"
+      @click="source = source === 'track' ? 'midi' : 'track'"
+      title="Backing track (off = generated MIDI)">Backing track</button>
     <button class="pmode ico tgl" :class="{ on: metronome }" @click="metronome = !metronome" title="Metronome">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M8 21h8l-2.2-15.5A1.5 1.5 0 0 0 12.3 4h-.6a1.5 1.5 0 0 0-1.5 1.5L8 21Z" /><path d="M6.5 16h11" /><path d="m12 14 4-7" />
