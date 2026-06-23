@@ -216,7 +216,7 @@ const sectionCells = computed(() => (view.value.sections || []).map((s) => barCe
 
 // --- playback (synth / backing track / metronome / transport) ------------- //
 const {
-  playing, source, trackBpm, tempo, tempoBase, resetTempo, stepTempo, metronome, autoscroll, startBar, currentBar,
+  playing, source, trackBpm, tempo, tempoBase, resetTempo, stepTempo, metronome, autoscroll, countIn, startBar, currentBar,
   cfgOpen, songCur, songDur,
   metroVol, clicks, cycleClick,
   hasBacking, tracks, offset, posText, markers, buffersReady, loading,
@@ -514,6 +514,11 @@ function tokenizeRow(row) {
       :disabled="loopEnd <= loopStart" title="Loop selected bars (drag across bars to select)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14" /><path d="m7 22-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" />
+      </svg>
+    </button>
+    <button class="pmode ico tgl" :class="{ on: countIn }" @click="countIn = !countIn" title="Count-in (one bar of drum clicks before play)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="13" r="8" /><path d="M12 13V9" /><path d="M9 2h6" />
       </svg>
     </button>
     <span class="tempo" title="Tempo (bpm)">

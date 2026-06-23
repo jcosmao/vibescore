@@ -432,6 +432,7 @@ export function usePlayback({ props, view, meta, emit }) {
   // resume on the wrong source). Metronome is a global setting now — not forced
   // per source.
   function fullStop() {
+    cancelCountIn()
     if (usingBacking) stopBacking()
     if (usingMidi) stopMidi()
     playing.value = false
@@ -568,6 +569,48 @@ export function usePlayback({ props, view, meta, emit }) {
   function stopClicks() { clearTimeout(schedTimer); schedTimer = null }
   function resyncClicks() { lastScheduled = -Infinity } // after a seek
 
+  // --- count-in: one bar of drum-stick clicks at tempo before playback ------ //
+  const countIn = ref(localStorage.getItem('countIn') !== '0') // default on
+  watch(countIn, (v) => localStorage.setItem('countIn', v ? '1' : '0'))
+  let countTimer = null
+  function cancelCountIn() { if (countTimer) { clearTimeout(countTimer); countTimer = null } }
+  // a short drum-stick hit (filtered noise burst), with a low kick thump on the
+  // downbeat, scheduled at AudioContext time `when`.
+  function countStick(when, accent) {
+    const ctx = actx
+    const dur = 0.05
+    const buf = ctx.createBuffer(1, Math.max(1, Math.floor(ctx.sampleRate * dur)), ctx.sampleRate)
+    const d = buf.getChannelData(0)
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2)
+    const src = ctx.createBufferSource(); src.buffer = buf
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = accent ? 2400 : 1800; bp.Q.value = 1.1
+    const g = ctx.createGain(); g.gain.value = accent ? 0.95 : 0.55
+    src.connect(bp).connect(g).connect(ctx.destination)
+    src.start(when); src.stop(when + dur)
+    if (accent) { // kick-ish thump on beat 1
+      const o = ctx.createOscillator(); const og = ctx.createGain()
+      o.frequency.setValueAtTime(160, when); o.frequency.exponentialRampToValueAtTime(55, when + 0.12)
+      og.gain.setValueAtTime(0.7, when); og.gain.exponentialRampToValueAtTime(0.001, when + 0.16)
+      o.connect(og).connect(ctx.destination); o.start(when); o.stop(when + 0.17)
+    }
+  }
+  // Schedules a full bar of count clicks, then calls done() on the next downbeat.
+  // Skips straight to done() when count-in is disabled.
+  function runCountIn(done) {
+    cancelCountIn()
+    if (!countIn.value) { done(); return }
+    ensureCtx()
+    const go = () => {
+      const bpb = beatsPerBar.value || 4
+      const spb = 60 / Math.max(20, Math.round(tempo.value) || 90)
+      const t0 = actx.currentTime + 0.12
+      for (let i = 0; i < bpb; i++) countStick(t0 + i * spb, i === 0)
+      const ms = Math.max(0, (t0 + bpb * spb - actx.currentTime) * 1000)
+      countTimer = setTimeout(() => { countTimer = null; done() }, ms)
+    }
+    actx.resume().then(go, go)
+  }
+
   // start (or restart) all stems playing from a position, sample-accurately synced
   async function playFrom(offset) {
     ensureCtx()
@@ -583,7 +626,8 @@ export function usePlayback({ props, view, meta, emit }) {
   function startBacking() {
     const bar = hasLoop.value ? loopStart.value : startBar.value
     const t0 = bar ? Math.max(0, indexToTime(Math.max(0, idxOfBar(bar)))) : 0
-    playFrom(t0)
+    playing.value = true // show "playing" during the count-in
+    runCountIn(() => { if (playing.value) playFrom(t0) })
   }
   function loopBacking() {
     if (!playing.value) return
@@ -620,6 +664,7 @@ export function usePlayback({ props, view, meta, emit }) {
     raf = requestAnimationFrame(loopBacking)
   }
   function stopBacking() {
+    cancelCountIn()
     stopSources()
     pausedAt = 0
     playing.value = false
@@ -946,6 +991,10 @@ export function usePlayback({ props, view, meta, emit }) {
       midiErr.value = String(e?.message || e)
       return
     }
+    playing.value = true // show "playing" during the count-in
+    runCountIn(() => { if (playing.value) beginMidiPlayback() })
+  }
+  function beginMidiPlayback() {
     // patterns loop forever, handled explicitly in midiClock (native loop proved
     // unreliable); keep the sequencer's own loop off here.
     midiPlayer.setLoop(false)
@@ -978,6 +1027,7 @@ export function usePlayback({ props, view, meta, emit }) {
     midiLevels.value = {}
   }
   function stopMidi() {
+    cancelCountIn()
     midiPlayer?.stop()
     playing.value = false
     usingMidi = false
@@ -1034,6 +1084,7 @@ export function usePlayback({ props, view, meta, emit }) {
     }
   }
   function pausePlayback() {
+    cancelCountIn()
     if (source.value === 'midi') { pauseMidi(); return }
     if (usingBacking) {
       pausedAt = currentPos() // capture before clearing playing
@@ -1116,6 +1167,7 @@ export function usePlayback({ props, view, meta, emit }) {
   return {
     // transport state
     playing, source, bpm, trackBpm, metronome, autoscroll, startBar, currentBar,
+    countIn, // drum-stick count-in before playback
     tempo, tempoBase, resetTempo, stepTempo, // unified tempo across sources
     // loop region (shared across all sources)
     loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
