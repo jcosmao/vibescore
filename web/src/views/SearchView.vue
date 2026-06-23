@@ -9,6 +9,7 @@ const route = useRoute()
 
 const starredOnly = computed(() => route.query.starred === '1')
 const patternsOnly = computed(() => route.query.category === 'pattern')
+const patternType = ref('') // '' | 'bass' | 'drum' — sub-filter on the patterns view
 
 const filters = reactive({
   q: '',
@@ -41,7 +42,10 @@ async function runSearch() {
   try {
     const params = { ...filters, limit, offset: offset.value }
     if (starredOnly.value) params.starred = 1
-    if (patternsOnly.value) params.category = 'pattern'
+    if (patternsOnly.value) {
+      params.category = 'pattern'
+      if (patternType.value) params.pattern_type = patternType.value
+    }
     result.value = await searchSongs(params)
   } catch (e) {
     error.value = String(e)
@@ -81,7 +85,8 @@ function open(song) {
 
 watch(() => ({ ...filters }), debouncedSearch, { deep: true })
 watch(starredOnly, () => { offset.value = 0; runSearch() })
-watch(patternsOnly, () => { offset.value = 0; runSearch() })
+watch(patternsOnly, () => { if (!patternsOnly.value) patternType.value = ''; offset.value = 0; runSearch() })
+watch(patternType, () => { offset.value = 0; runSearch() })
 
 onMounted(async () => {
   try { facets.value = await getFacets() } catch { /* ignore */ }
@@ -164,6 +169,12 @@ const pageInfo = () => {
     <span class="pill" v-if="facets.count">{{ facets.count.toLocaleString() }} songs indexed</span>
   </div>
 
+  <div class="ptype-bar" v-if="patternsOnly">
+    <button :class="{ on: patternType === '' }" @click="patternType = ''">All</button>
+    <button :class="{ on: patternType === 'bass' }" @click="patternType = 'bass'">Bass</button>
+    <button :class="{ on: patternType === 'drum' }" @click="patternType = 'drum'">Drum</button>
+  </div>
+
   <div class="filters">
     <label>Artist <input type="text" v-model="filters.artist" placeholder="e.g. Bowie" /></label>
     <label>Album <input type="text" v-model="filters.album" /></label>
@@ -218,7 +229,7 @@ const pageInfo = () => {
         @click.stop="auth.canWrite && toggleStar(song)"
         :title="!auth.canWrite ? 'Read-only access' : song.starred ? 'Remove from worked-on songs' : 'Mark as worked on'"
       >{{ song.starred ? '★' : '☆' }}</span>
-      <span class="title ellipsis col-title">{{ song.title }}</span>
+      <span class="title ellipsis col-title"><span v-if="patternsOnly && song.pattern_type" class="ptag">{{ song.pattern_type }}</span>{{ song.title }}</span>
       <span class="ellipsis muted col-artist">{{ song.artist || '—' }}</span>
       <span
         class="col-backing"

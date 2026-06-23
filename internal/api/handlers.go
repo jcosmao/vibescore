@@ -29,12 +29,12 @@ import (
 
 // Server holds the dependencies shared by the HTTP handlers.
 type Server struct {
-	st         *store.Store
-	root       string // collection root, used by reindex
-	backingDir string // where uploaded backing tracks are stored
+	st           *store.Store
+	root         string // collection root, used by reindex
+	backingDir   string // where uploaded backing tracks are stored
 	soundfontDir string // dir of uploadable .sf2/.sf3 soundfonts (on the data PVC)
 	mscore       string // MuseScore binary for .gp/.mscz -> .mid generation ("" = off)
-	auth       AuthConfig
+	auth         AuthConfig
 
 	reindex reindexState
 }
@@ -117,18 +117,19 @@ func (s *Server) Register(e *echo.Echo) {
 // searchSongs handles GET /api/songs with metadata filters and pagination.
 func (s *Server) searchSongs(c echo.Context) error {
 	p := store.SearchParams{
-		Q:        c.QueryParam("q"),
-		Artist:   c.QueryParam("artist"),
-		Album:    c.QueryParam("album"),
-		TempoMin: atoiDefault(c.QueryParam("tempo_min"), 0),
-		TempoMax: atoiDefault(c.QueryParam("tempo_max"), 0),
-		Sig:      c.QueryParam("sig"),
-		Key:      c.QueryParam("key"),
-		Starred:  c.QueryParam("starred") == "1" || c.QueryParam("starred") == "true",
-		Category: c.QueryParam("category"),
-		Sort:     c.QueryParam("sort"),
-		Limit:    atoiDefault(c.QueryParam("limit"), 50),
-		Offset:   atoiDefault(c.QueryParam("offset"), 0),
+		Q:           c.QueryParam("q"),
+		Artist:      c.QueryParam("artist"),
+		Album:       c.QueryParam("album"),
+		TempoMin:    atoiDefault(c.QueryParam("tempo_min"), 0),
+		TempoMax:    atoiDefault(c.QueryParam("tempo_max"), 0),
+		Sig:         c.QueryParam("sig"),
+		Key:         c.QueryParam("key"),
+		Starred:     c.QueryParam("starred") == "1" || c.QueryParam("starred") == "true",
+		Category:    c.QueryParam("category"),
+		PatternType: c.QueryParam("pattern_type"),
+		Sort:        c.QueryParam("sort"),
+		Limit:       atoiDefault(c.QueryParam("limit"), 50),
+		Offset:      atoiDefault(c.QueryParam("offset"), 0),
 	}
 	if page := atoiDefault(c.QueryParam("page"), 0); page > 1 && p.Offset == 0 {
 		p.Offset = (page - 1) * p.Limit
@@ -213,8 +214,10 @@ func (s *Server) getSong(c echo.Context) error {
 		ChordOverrides []string             `json:"chord_overrides"`
 		Format         string               `json:"format"`
 		Filename       string               `json:"filename"`
+		Category       string               `json:"category"`
+		PatternType    string               `json:"pattern_type"`
 		HasMidi        bool                 `json:"has_midi"`
-	}{song, row.Starred, row.Transpose, row.Note, row.Backing, tracks, backingSync, overridden, row.Format, row.Filename, fileExists(s.midiPath(id))})
+	}{song, row.Starred, row.Transpose, row.Note, row.Backing, tracks, backingSync, overridden, row.Format, row.Filename, row.Category, row.PatternType, fileExists(s.midiPath(id))})
 }
 
 // downloadSong serves the original source file (the .gpx/.mscz/... on disk) as a
@@ -485,7 +488,7 @@ func runMscore(bin, in, out string) error {
 		return s
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // own group, so we can
-	if err := cmd.Start(); err != nil { //                  kill xvfb + mscore too
+	if err := cmd.Start(); err != nil {                   //                  kill xvfb + mscore too
 		return err
 	}
 	// buffered so the Wait goroutine never blocks; it always reaps the process.

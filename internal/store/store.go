@@ -29,12 +29,13 @@ type Song struct {
 	Bars           int    `json:"bars"`
 	Starred        bool   `json:"starred"`
 	Transpose      int    `json:"transpose"`
-	Note           string `json:"note"`         // free-form markdown note for the song
+	Note           string `json:"note"`          // free-form markdown note for the song
 	Backing        string `json:"backing"`       // legacy single backing filename, "" if none
 	BackingCount   int    `json:"backing_count"` // number of backing-track stems
 	BackingSync    string `json:"backing_sync"`  // JSON sync data {offset, bpm, markers}
 	Format         string `json:"format"`
-	Category       string `json:"category"` // "" = normal song, "pattern" = bass/drum pattern
+	Category       string `json:"category"`     // "" = normal song, "pattern" = bass/drum pattern
+	PatternType    string `json:"pattern_type"` // for patterns: "bass" | "drum" | "" (the _patterns/<type>/ folder)
 	Mtime          int64  `json:"-"`
 	Size           int64  `json:"-"`
 }
@@ -66,6 +67,7 @@ CREATE TABLE IF NOT EXISTS songs (
   lyrics_sync      TEXT NOT NULL DEFAULT '',
   format           TEXT NOT NULL DEFAULT '',
   category         TEXT NOT NULL DEFAULT '',
+  pattern_type     TEXT NOT NULL DEFAULT '',
   mtime            INTEGER NOT NULL DEFAULT 0,
   size             INTEGER NOT NULL DEFAULT 0,
   json_cache       TEXT,
@@ -146,6 +148,7 @@ func Open(path string) (*Store, error) {
 	// migrateDropPath recreates the table) still gain it.
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN lyrics_sync TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN category TEXT NOT NULL DEFAULT ''`)
+	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN pattern_type TEXT NOT NULL DEFAULT ''`)
 	// Seed the multi-track table from the legacy single backing column, so songs
 	// indexed before multi-track support keep their existing backing as track 1.
 	_, _ = db.Exec(`INSERT INTO backing_tracks (song_id, name, filename, volume, muted, sort)
@@ -237,46 +240,48 @@ func (s *Store) Upsert(song Song) error {
 	defer s.wmu.Unlock()
 	_, err := s.db.Exec(`
 INSERT INTO songs (rel_path, filename, title, artist, album, tempo_bpm,
-                   time_signatures, "key", bars, format, category, mtime, size, indexed_at)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   time_signatures, "key", bars, format, category, pattern_type, mtime, size, indexed_at)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(rel_path) DO UPDATE SET
   filename=excluded.filename, title=excluded.title,
   artist=excluded.artist, album=excluded.album, tempo_bpm=excluded.tempo_bpm,
   time_signatures=excluded.time_signatures, "key"=excluded."key", bars=excluded.bars,
-  format=excluded.format, category=excluded.category, size=excluded.size, indexed_at=excluded.indexed_at,
+  format=excluded.format, category=excluded.category, pattern_type=excluded.pattern_type,
+  size=excluded.size, indexed_at=excluded.indexed_at,
   json_cache = CASE WHEN songs.mtime = excluded.mtime THEN songs.json_cache ELSE NULL END,
   mtime=excluded.mtime`,
 		song.RelPath, song.Filename, song.Title, song.Artist, song.Album,
 		song.TempoBPM, song.TimeSignatures, song.Key, song.Bars, song.Format, song.Category,
-		song.Mtime, song.Size, time.Now().Unix())
+		song.PatternType, song.Mtime, song.Size, time.Now().Unix())
 	return err
 }
 
 // SearchParams describes a metadata query.
 type SearchParams struct {
-	Q        string // matches title or artist
-	Artist   string
-	Album    string
-	TempoMin int
-	TempoMax int
-	Sig      string
-	Key      string
-	Starred  bool
-	Category string // "pattern" = only patterns; anything else = exclude patterns
-	Sort     string // title|artist|album|tempo|bars (optionally with " desc")
-	Limit    int
-	Offset   int
+	Q           string // matches title or artist
+	Artist      string
+	Album       string
+	TempoMin    int
+	TempoMax    int
+	Sig         string
+	Key         string
+	Starred     bool
+	Category    string // "pattern" = only patterns; anything else = exclude patterns
+	PatternType string // when listing patterns: filter by "bass" | "drum"
+	Sort        string // title|artist|album|tempo|bars (optionally with " desc")
+	Limit       int
+	Offset      int
 }
 
 const selectCols = `id, rel_path, filename, title, artist, album, tempo_bpm,
-                    time_signatures, "key", bars, starred, transpose, note, backing, backing_sync, format, category, mtime, size,
+                    time_signatures, "key", bars, starred, transpose, note, backing, backing_sync, format, category, pattern_type, mtime, size,
                     (SELECT COUNT(*) FROM backing_tracks bt WHERE bt.song_id = songs.id) AS backing_count`
 
 func scanSong(rows *sql.Rows) (Song, error) {
 	var s Song
 	err := rows.Scan(&s.ID, &s.RelPath, &s.Filename, &s.Title, &s.Artist,
 		&s.Album, &s.TempoBPM, &s.TimeSignatures, &s.Key, &s.Bars, &s.Starred,
-		&s.Transpose, &s.Note, &s.Backing, &s.BackingSync, &s.Format, &s.Category, &s.Mtime, &s.Size, &s.BackingCount)
+		&s.Transpose, &s.Note, &s.Backing, &s.BackingSync, &s.Format, &s.Category, &s.PatternType, &s.Mtime, &s.Size, &s.BackingCount)
 	return s, err
 }
 
@@ -326,6 +331,10 @@ func (p SearchParams) where() (string, []any) {
 	// them everywhere else.
 	if p.Category == "pattern" {
 		conds = append(conds, "category = 'pattern'")
+		if p.PatternType != "" {
+			conds = append(conds, "pattern_type = ?")
+			args = append(args, p.PatternType)
+		}
 	} else {
 		conds = append(conds, "category = ''")
 	}

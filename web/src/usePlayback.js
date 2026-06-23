@@ -42,6 +42,8 @@ export function usePlayback({ props, view, meta, emit }) {
   const loopStart = ref(0)
   const loopEnd = ref(0)
   const hasLoop = computed(() => loopEnabled.value && loopEnd.value >= loopStart.value)
+  // Patterns (bass/drum exercises) always loop and never stop on their own.
+  const isPattern = computed(() => props.song && props.song.category === 'pattern')
   function setLoopRegion(a, b) {
     loopStart.value = Math.min(a, b)
     loopEnd.value = Math.max(a, b)
@@ -594,7 +596,10 @@ export function usePlayback({ props, view, meta, emit }) {
         return
       }
     }
-    if (masterDur.value && pos >= masterDur.value) { stopBacking(); return } // reached the end
+    if (masterDur.value && pos >= masterDur.value) {
+      if (isPattern.value) { seekTo(0); raf = requestAnimationFrame(loopBacking); return } // patterns never stop
+      stopBacking(); return // reached the end
+    }
     const idxF = timeToIndex(pos)
     posIdxF.value = idxF
     posAudio.value = pos
@@ -883,7 +888,7 @@ export function usePlayback({ props, view, meta, emit }) {
       midiErr.value = String(e?.message || e)
       return
     }
-    midiPlayer.setLoop(false)
+    midiPlayer.setLoop(isPattern.value) // patterns loop the whole file forever
     if (midiTempo.value > 0) midiPlayer.setTempo(midiTempo.value / midiBpm.value)
     midiPlayer.play()
     // seek AFTER play (live seek is robust; seeking while paused then playing can
