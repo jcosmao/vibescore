@@ -1,20 +1,22 @@
 # syntax=docker/dockerfile:1
 #
-# Heavy, rarely-changing runtime base: Debian + MuseScore 3.6.2 (AppImage) for
+# Heavy, rarely-changing runtime base: Debian + MuseScore 4 (AppImage) for
 # headless .gp/.mscz -> .mid conversion.
-#   - NOT MuseScore 4: its AppImage drags in QtWebEngine/crashpad which hang in
-#     containers.
-#   - NOT Debian's musescore3 package: it's 3.2.3, whose Guitar Pro importer
-#     segfaults on modern .gpx files.
-# MuseScore 3.6.2 has a solid GP importer, no crashpad, runs fine under xvfb.
+#   - MuseScore 3.6.2 was used before, but its Guitar Pro importer is buggy on
+#     modern .gpx (wrong durations — a 44-bar song exporting as 35 min — and
+#     outright SIGBUS crashes on some files). MuseScore 4 imports them correctly.
+#   - MS4 is Qt6 + QtWebEngine: it needs more runtime libs (below) and a real X
+#     server. It runs fine under xvfb; the `offscreen` Qt platform aborts, so we
+#     keep xvfb. Any crashpad hang at shutdown is handled by the caller, which
+#     polls for the output file and kills the process once it's written.
 # The AppImage is extracted (no FUSE in containers) and run via its AppRun.
 # Build/push rarely; the app image FROMs it so app rebuilds stay fast.
 #
 #   make docker-base ; make docker-base-push
 
-# --- fetch + extract the MuseScore 3.6.2 AppImage ---
+# --- fetch + extract the MuseScore 4 AppImage ---
 FROM debian:bookworm-slim AS musescore
-ARG MUSESCORE_URL=https://github.com/musescore/MuseScore/releases/download/v3.6.2/MuseScore-3.6.2.548021370-x86_64.AppImage
+ARG MUSESCORE_URL=https://github.com/musescore/MuseScore/releases/download/v4.7.3/MuseScore-Studio-4.7.3.260608135-x86_64.AppImage
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates wget && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt
 RUN wget -q -O ms.AppImage "$MUSESCORE_URL" \
@@ -27,11 +29,15 @@ RUN wget -q -O ms.AppImage "$MUSESCORE_URL" \
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates xvfb xauth fonts-dejavu-core \
-      libegl1 libgl1 libglib2.0-0 libdbus-1-3 libfontconfig1 libfreetype6 \
-      libxkbcommon0 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
-      libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-util1 \
-      libasound2 libpulse0 \
-      libnss3 libjack-jackd2-0 \
+      libegl1 libgl1 libopengl0 libglib2.0-0 libdbus-1-3 libfontconfig1 libfreetype6 \
+      libasound2 libpulse0 libsndfile1 libjack-jackd2-0 \
+      # Qt6 xcb platform (under xvfb): libxcb-cursor0 is required or MS4 won't start
+      libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-xkb1 \
+      libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+      libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-util1 libxcb-glx0 \
+      libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxi6 libxcursor1 \
+      # QtWebEngine / Chromium pulled in by MS4's start centre
+      libnss3 libnspr4 libdrm2 libgbm1 libxshmfence1 libcups2 libsecret-1-0 \
     && rm -rf /var/lib/apt/lists/*
 # MuseScore/Qt read /etc/machine-id at startup; without it D-Bus errors out and
 # the process can crash (SIGBUS). Seed a stable id at build time.
@@ -39,13 +45,16 @@ RUN cat /proc/sys/kernel/random/uuid | tr -d '-' > /etc/machine-id
 
 COPY --from=musescore /opt/musescore /opt/musescore
 # Extracted files are 0744/0700 root; the pod runs as a non-owner uid (1000) and
-# couldn't traverse bin/ or exec mscore-portable. Make it world-read/traversable.
+# couldn't traverse bin/ or exec the binary. Make it world-read/traversable.
 RUN chmod -R a+rX /opt/musescore
 
 # Run MuseScore under a throwaway X server (xvfb) with a private XDG_RUNTIME_DIR.
+# QTWEBENGINE_DISABLE_SANDBOX: MS4's bundled Chromium can't create a sandbox in a
+# locked-down container and would abort/hang otherwise.
 RUN printf '%s\n' \
       '#!/bin/sh' \
       'export XDG_RUNTIME_DIR="/tmp/xdg-$(id -u)"' \
+      'export QTWEBENGINE_DISABLE_SANDBOX=1' \
       'mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"' \
       'exec xvfb-run -a -s "-screen 0 1280x1024x24" /opt/musescore/AppRun "$@"' \
       > /usr/local/bin/mscore-convert && chmod +x /usr/local/bin/mscore-convert
