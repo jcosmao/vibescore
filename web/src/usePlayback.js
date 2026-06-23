@@ -755,6 +755,12 @@ export function usePlayback({ props, view, meta, emit }) {
         midiCur.value = midiPlayer.currentTime
         resyncClicks()
       }
+    } else if (isPattern.value && midiDur.value > 0 && midiCur.value >= midiDur.value - 0.08) {
+      // patterns loop the whole file forever — seek back just before the end so
+      // the sequencer doesn't pause on reaching it.
+      midiPlayer.seq.currentTime = 0
+      midiCur.value = midiPlayer.currentTime
+      resyncClicks()
     }
     const ab = midiBarFromTime(midiCur.value)
     if (ab !== currentBar.value) {
@@ -888,7 +894,9 @@ export function usePlayback({ props, view, meta, emit }) {
       midiErr.value = String(e?.message || e)
       return
     }
-    midiPlayer.setLoop(isPattern.value) // patterns loop the whole file forever
+    // patterns loop forever, handled explicitly in midiClock (native loop proved
+    // unreliable); keep the sequencer's own loop off here.
+    midiPlayer.setLoop(false)
     if (midiTempo.value > 0) midiPlayer.setTempo(midiTempo.value / midiBpm.value)
     midiPlayer.play()
     // seek AFTER play (live seek is robust; seeking while paused then playing can

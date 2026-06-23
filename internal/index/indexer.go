@@ -29,6 +29,7 @@ type Stats struct {
 	Indexed int64 // files parsed and upserted
 	Skipped int64 // unchanged since last index
 	Errors  int64 // files that failed to parse
+	Removed int64 // DB rows pruned because their source file no longer exists
 }
 
 // Options configures a run.
@@ -64,6 +65,8 @@ func Run(st *store.Store, opt Options) (Stats, error) {
 		}()
 	}
 
+	// rel_paths seen this run, so we can prune DB rows whose source file is gone.
+	seen := make(map[string]bool)
 	walkErr := filepath.WalkDir(opt.Root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil // tolerate unreadable dirs (e.g. NAS hiccups)
@@ -74,11 +77,22 @@ func Run(st *store.Store, opt Options) (Stats, error) {
 		if !supportedExt[strings.ToLower(filepath.Ext(path))] {
 			return nil
 		}
+		if rel, e := filepath.Rel(opt.Root, path); e == nil {
+			seen[rel] = true
+		}
 		paths <- path
 		return nil
 	})
 	close(paths)
 	wg.Wait()
+
+	// Prune rows for files that no longer exist — but only after a clean, non-empty
+	// walk, so a transient NAS/mount failure can't wipe the whole index.
+	if walkErr == nil && len(seen) > 0 {
+		if n, err := st.Prune(seen); err == nil {
+			atomic.AddInt64(&stats.Removed, int64(n))
+		}
+	}
 	return stats, walkErr
 }
 
@@ -218,22 +232,14 @@ func categoryOf(rel string) string {
 }
 
 // patternTypeOf reads the pattern type from the folder right after "_patterns"
-// in the layout "_patterns/<type>/...". Maps to "bass"/"drum" when recognizable,
-// else the raw lowercased folder name; "" when not a pattern (or no type folder).
+// in the layout "_patterns/<type>/...". The type is that folder's name verbatim;
+// "" when not a pattern (or no type folder, e.g. a file directly in _patterns).
 func patternTypeOf(rel string) string {
 	segs := strings.Split(rel, string(filepath.Separator))
 	for i, seg := range segs {
 		// the type must be a folder (something follows it before the file)
 		if strings.EqualFold(seg, "_patterns") && i+1 < len(segs)-1 {
-			t := strings.ToLower(segs[i+1])
-			switch {
-			case strings.Contains(t, "bass"):
-				return "bass"
-			case strings.Contains(t, "drum"):
-				return "drum"
-			default:
-				return t
-			}
+			return segs[i+1]
 		}
 	}
 	return ""

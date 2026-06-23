@@ -27,7 +27,7 @@ const offset = ref(0)
 const result = ref({ songs: [], total: 0 })
 const loading = ref(false)
 const error = ref('')
-const facets = ref({ signatures: [], keys: [], tempo_min: 0, tempo_max: 0, count: 0 })
+const facets = ref({ signatures: [], keys: [], pattern_types: [], tempo_min: 0, tempo_max: 0, count: 0 })
 
 let timer = null
 function debouncedSearch() {
@@ -171,8 +171,7 @@ const pageInfo = () => {
 
   <div class="ptype-bar" v-if="patternsOnly">
     <button :class="{ on: patternType === '' }" @click="patternType = ''">All</button>
-    <button :class="{ on: patternType === 'bass' }" @click="patternType = 'bass'">Bass</button>
-    <button :class="{ on: patternType === 'drum' }" @click="patternType = 'drum'">Drum</button>
+    <button v-for="t in facets.pattern_types" :key="t" :class="{ on: patternType === t }" @click="patternType = t">{{ t }}</button>
   </div>
 
   <div class="filters">

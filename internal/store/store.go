@@ -256,6 +256,40 @@ ON CONFLICT(rel_path) DO UPDATE SET
 	return err
 }
 
+// Prune deletes songs whose rel_path is not in seen (their source file no longer
+// exists), along with their annotations, chord overrides and backing-track rows.
+// Returns the number of songs removed.
+func (s *Store) Prune(seen map[string]bool) (int, error) {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	rows, err := s.db.Query(`SELECT id, rel_path FROM songs`)
+	if err != nil {
+		return 0, err
+	}
+	var del []int64
+	for rows.Next() {
+		var id int64
+		var rp string
+		if err := rows.Scan(&id, &rp); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		if !seen[rp] {
+			del = append(del, id)
+		}
+	}
+	rows.Close()
+	for _, id := range del {
+		_, _ = s.db.Exec(`DELETE FROM annotations WHERE song_id = ?`, id)
+		_, _ = s.db.Exec(`DELETE FROM chord_overrides WHERE song_id = ?`, id)
+		_, _ = s.db.Exec(`DELETE FROM backing_tracks WHERE song_id = ?`, id)
+		if _, err := s.db.Exec(`DELETE FROM songs WHERE id = ?`, id); err != nil {
+			return 0, err
+		}
+	}
+	return len(del), nil
+}
+
 // SearchParams describes a metadata query.
 type SearchParams struct {
 	Q           string // matches title or artist
@@ -402,12 +436,13 @@ func (s *Store) Get(id int64) (Song, error) {
 
 // Facets are distinct filter values for the search UI.
 type Facets struct {
-	Artists    []string `json:"artists"`
-	Signatures []string `json:"signatures"`
-	Keys       []string `json:"keys"`
-	TempoMin   int      `json:"tempo_min"`
-	TempoMax   int      `json:"tempo_max"`
-	Count      int      `json:"count"`
+	Artists      []string `json:"artists"`
+	Signatures   []string `json:"signatures"`
+	Keys         []string `json:"keys"`
+	PatternTypes []string `json:"pattern_types"`
+	TempoMin     int      `json:"tempo_min"`
+	TempoMax     int      `json:"tempo_max"`
+	Count        int      `json:"count"`
 }
 
 // Facets returns distinct artists (capped), signature tokens, and the tempo range.
@@ -472,6 +507,21 @@ func (s *Store) Facets() (Facets, error) {
 		return f, err
 	}
 	f.TempoMin, f.TempoMax = int(lo.Int64), int(hi.Int64)
+
+	// Distinct pattern types (the _patterns/<type>/ folders), for the patterns view filter.
+	ptRows, err := s.db.Query(`SELECT DISTINCT pattern_type FROM songs WHERE category = 'pattern' AND pattern_type <> '' ORDER BY pattern_type COLLATE NOCASE`)
+	if err != nil {
+		return f, err
+	}
+	for ptRows.Next() {
+		var t string
+		if err := ptRows.Scan(&t); err != nil {
+			ptRows.Close()
+			return f, err
+		}
+		f.PatternTypes = append(f.PatternTypes, t)
+	}
+	ptRows.Close()
 	return f, nil
 }
 
