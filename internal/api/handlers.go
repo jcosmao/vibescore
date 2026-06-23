@@ -125,6 +125,7 @@ func (s *Server) searchSongs(c echo.Context) error {
 		Sig:      c.QueryParam("sig"),
 		Key:      c.QueryParam("key"),
 		Starred:  c.QueryParam("starred") == "1" || c.QueryParam("starred") == "true",
+		Category: c.QueryParam("category"),
 		Sort:     c.QueryParam("sort"),
 		Limit:    atoiDefault(c.QueryParam("limit"), 50),
 		Offset:   atoiDefault(c.QueryParam("offset"), 0),

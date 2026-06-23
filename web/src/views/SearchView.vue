@@ -8,6 +8,7 @@ const router = useRouter()
 const route = useRoute()
 
 const starredOnly = computed(() => route.query.starred === '1')
+const patternsOnly = computed(() => route.query.category === 'pattern')
 
 const filters = reactive({
   q: '',
@@ -40,6 +41,7 @@ async function runSearch() {
   try {
     const params = { ...filters, limit, offset: offset.value }
     if (starredOnly.value) params.starred = 1
+    if (patternsOnly.value) params.category = 'pattern'
     result.value = await searchSongs(params)
   } catch (e) {
     error.value = String(e)
@@ -79,6 +81,7 @@ function open(song) {
 
 watch(() => ({ ...filters }), debouncedSearch, { deep: true })
 watch(starredOnly, () => { offset.value = 0; runSearch() })
+watch(patternsOnly, () => { offset.value = 0; runSearch() })
 
 onMounted(async () => {
   try { facets.value = await getFacets() } catch { /* ignore */ }
@@ -206,7 +209,7 @@ const pageInfo = () => {
     </div>
     <div v-if="loading && !result.songs.length" class="state">Loading…</div>
     <div v-else-if="!result.songs.length" class="state">
-      {{ starredOnly ? 'No starred songs yet.' : 'No results.' }}
+      {{ patternsOnly ? 'No patterns indexed yet.' : starredOnly ? 'No starred songs yet.' : 'No results.' }}
     </div>
     <div v-for="song in result.songs" :key="song.id" class="row" @click="open(song)">
       <span

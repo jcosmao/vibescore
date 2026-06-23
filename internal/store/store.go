@@ -34,6 +34,7 @@ type Song struct {
 	BackingCount   int    `json:"backing_count"` // number of backing-track stems
 	BackingSync    string `json:"backing_sync"`  // JSON sync data {offset, bpm, markers}
 	Format         string `json:"format"`
+	Category       string `json:"category"` // "" = normal song, "pattern" = bass/drum pattern
 	Mtime          int64  `json:"-"`
 	Size           int64  `json:"-"`
 }
@@ -64,6 +65,7 @@ CREATE TABLE IF NOT EXISTS songs (
   backing_sync     TEXT NOT NULL DEFAULT '',
   lyrics_sync      TEXT NOT NULL DEFAULT '',
   format           TEXT NOT NULL DEFAULT '',
+  category         TEXT NOT NULL DEFAULT '',
   mtime            INTEGER NOT NULL DEFAULT 0,
   size             INTEGER NOT NULL DEFAULT 0,
   json_cache       TEXT,
@@ -143,6 +145,7 @@ func Open(path string) (*Store, error) {
 	// Added after the rebuild so legacy databases (which drop unknown columns when
 	// migrateDropPath recreates the table) still gain it.
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN lyrics_sync TEXT NOT NULL DEFAULT ''`)
+	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN category TEXT NOT NULL DEFAULT ''`)
 	// Seed the multi-track table from the legacy single backing column, so songs
 	// indexed before multi-track support keep their existing backing as track 1.
 	_, _ = db.Exec(`INSERT INTO backing_tracks (song_id, name, filename, volume, muted, sort)
@@ -234,18 +237,18 @@ func (s *Store) Upsert(song Song) error {
 	defer s.wmu.Unlock()
 	_, err := s.db.Exec(`
 INSERT INTO songs (rel_path, filename, title, artist, album, tempo_bpm,
-                   time_signatures, "key", bars, format, mtime, size, indexed_at)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   time_signatures, "key", bars, format, category, mtime, size, indexed_at)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(rel_path) DO UPDATE SET
   filename=excluded.filename, title=excluded.title,
   artist=excluded.artist, album=excluded.album, tempo_bpm=excluded.tempo_bpm,
   time_signatures=excluded.time_signatures, "key"=excluded."key", bars=excluded.bars,
-  format=excluded.format, size=excluded.size, indexed_at=excluded.indexed_at,
+  format=excluded.format, category=excluded.category, size=excluded.size, indexed_at=excluded.indexed_at,
   json_cache = CASE WHEN songs.mtime = excluded.mtime THEN songs.json_cache ELSE NULL END,
   mtime=excluded.mtime`,
 		song.RelPath, song.Filename, song.Title, song.Artist, song.Album,
-		song.TempoBPM, song.TimeSignatures, song.Key, song.Bars, song.Format, song.Mtime,
-		song.Size, time.Now().Unix())
+		song.TempoBPM, song.TimeSignatures, song.Key, song.Bars, song.Format, song.Category,
+		song.Mtime, song.Size, time.Now().Unix())
 	return err
 }
 
@@ -259,20 +262,21 @@ type SearchParams struct {
 	Sig      string
 	Key      string
 	Starred  bool
+	Category string // "pattern" = only patterns; anything else = exclude patterns
 	Sort     string // title|artist|album|tempo|bars (optionally with " desc")
 	Limit    int
 	Offset   int
 }
 
 const selectCols = `id, rel_path, filename, title, artist, album, tempo_bpm,
-                    time_signatures, "key", bars, starred, transpose, note, backing, backing_sync, format, mtime, size,
+                    time_signatures, "key", bars, starred, transpose, note, backing, backing_sync, format, category, mtime, size,
                     (SELECT COUNT(*) FROM backing_tracks bt WHERE bt.song_id = songs.id) AS backing_count`
 
 func scanSong(rows *sql.Rows) (Song, error) {
 	var s Song
 	err := rows.Scan(&s.ID, &s.RelPath, &s.Filename, &s.Title, &s.Artist,
 		&s.Album, &s.TempoBPM, &s.TimeSignatures, &s.Key, &s.Bars, &s.Starred,
-		&s.Transpose, &s.Note, &s.Backing, &s.BackingSync, &s.Format, &s.Mtime, &s.Size, &s.BackingCount)
+		&s.Transpose, &s.Note, &s.Backing, &s.BackingSync, &s.Format, &s.Category, &s.Mtime, &s.Size, &s.BackingCount)
 	return s, err
 }
 
@@ -316,6 +320,14 @@ func (p SearchParams) where() (string, []any) {
 	}
 	if p.Starred {
 		conds = append(conds, "starred = 1")
+	}
+	// Patterns (bass/drum exercises) live in their own category so they don't get
+	// lost among songs: show them only on the dedicated Patterns view, and exclude
+	// them everywhere else.
+	if p.Category == "pattern" {
+		conds = append(conds, "category = 'pattern'")
+	} else {
+		conds = append(conds, "category = ''")
 	}
 	if len(conds) == 0 {
 		return "", args
@@ -392,10 +404,12 @@ type Facets struct {
 // Facets returns distinct artists (capped), signature tokens, and the tempo range.
 func (s *Store) Facets() (Facets, error) {
 	var f Facets
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM songs`).Scan(&f.Count); err != nil {
+	// Facets describe the song library; patterns are excluded so they don't skew
+	// the artist/signature/key/tempo filters.
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM songs WHERE category = ''`).Scan(&f.Count); err != nil {
 		return f, err
 	}
-	rows, err := s.db.Query(`SELECT DISTINCT artist FROM songs WHERE artist <> '' ORDER BY artist COLLATE NOCASE LIMIT 2000`)
+	rows, err := s.db.Query(`SELECT DISTINCT artist FROM songs WHERE artist <> '' AND category = '' ORDER BY artist COLLATE NOCASE LIMIT 2000`)
 	if err != nil {
 		return f, err
 	}
@@ -410,7 +424,7 @@ func (s *Store) Facets() (Facets, error) {
 	rows.Close()
 
 	// Signatures: split the space-joined lists into a distinct set.
-	sigRows, err := s.db.Query(`SELECT DISTINCT time_signatures FROM songs WHERE time_signatures <> ''`)
+	sigRows, err := s.db.Query(`SELECT DISTINCT time_signatures FROM songs WHERE time_signatures <> '' AND category = ''`)
 	if err != nil {
 		return f, err
 	}
@@ -430,7 +444,7 @@ func (s *Store) Facets() (Facets, error) {
 		f.Signatures = append(f.Signatures, k)
 	}
 
-	keyRows, err := s.db.Query(`SELECT DISTINCT "key" FROM songs WHERE "key" <> '' ORDER BY "key"`)
+	keyRows, err := s.db.Query(`SELECT DISTINCT "key" FROM songs WHERE "key" <> '' AND category = '' ORDER BY "key"`)
 	if err != nil {
 		return f, err
 	}
@@ -445,7 +459,7 @@ func (s *Store) Facets() (Facets, error) {
 	keyRows.Close()
 
 	var lo, hi sql.NullInt64
-	if err := s.db.QueryRow(`SELECT MIN(tempo_bpm), MAX(tempo_bpm) FROM songs WHERE tempo_bpm IS NOT NULL`).Scan(&lo, &hi); err != nil {
+	if err := s.db.QueryRow(`SELECT MIN(tempo_bpm), MAX(tempo_bpm) FROM songs WHERE tempo_bpm IS NOT NULL AND category = ''`).Scan(&lo, &hi); err != nil {
 		return f, err
 	}
 	f.TempoMin, f.TempoMax = int(lo.Int64), int(hi.Int64)

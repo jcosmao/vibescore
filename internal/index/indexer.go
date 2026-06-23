@@ -172,6 +172,7 @@ func processFile(st *store.Store, opt Options, path string, stats *Stats) {
 		Key:            meta.Key,
 		Bars:           meta.Bars,
 		Format:         format,
+		Category:       categoryOf(rel),
 		Mtime:          mtime,
 		Size:           size,
 	}
@@ -202,6 +203,17 @@ func parseSlug(base string) (artist, title string, ok bool) {
 		return deslug(base[:i]), deslug(base[i+1:]), true
 	}
 	return "", "", false
+}
+
+// categoryOf classifies a song by its path: files anywhere under a "_patterns"
+// directory are bass/drum practice patterns, kept out of the main song library.
+func categoryOf(rel string) string {
+	for _, seg := range strings.Split(rel, string(filepath.Separator)) {
+		if strings.EqualFold(seg, "_patterns") {
+			return "pattern"
+		}
+	}
+	return ""
 }
 
 // artistFromDir derives an artist from the parent folder name, dropping a

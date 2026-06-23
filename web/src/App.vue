@@ -50,8 +50,9 @@ const logoSrc = computed(() => theme.value === 'dark' ? '/logo-dark.png' : '/log
 
 const route = useRoute()
 // Active tab is driven by the query, which vue-router ignores for active-class.
-const starredTab = computed(() => route.path === '/' && route.query.starred === '1')
-const allTab = computed(() => route.path === '/' && route.query.starred !== '1')
+const patternsTab = computed(() => route.path === '/' && route.query.category === 'pattern')
+const starredTab = computed(() => route.path === '/' && route.query.starred === '1' && !patternsTab.value)
+const allTab = computed(() => route.path === '/' && route.query.starred !== '1' && !patternsTab.value)
 
 const indexing = ref(false)
 const idxStats = ref(null)
@@ -104,6 +105,7 @@ onUnmounted(() => poll && clearInterval(poll))
     <nav class="nav">
       <RouterLink to="/" :class="{ active: allTab }">All</RouterLink>
       <RouterLink :to="{ path: '/', query: { starred: 1 } }" :class="{ active: starredTab }">★ My songs</RouterLink>
+      <RouterLink :to="{ path: '/', query: { category: 'pattern' } }" :class="{ active: patternsTab }">Patterns</RouterLink>
       <RouterLink to="/create">✎ Create</RouterLink>
     </nav>
     <span class="spacer" />
