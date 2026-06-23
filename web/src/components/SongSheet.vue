@@ -231,7 +231,7 @@ const {
   midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll, setMidiVolume, setMidiReverb, refreshMidiChannels,
   midiFx,
   loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
-  togglePlay, onBarClick, navBar, navSection,
+  togglePlay, restart, onBarClick, navBar, navSection,
 } = usePlayback({ props, view, meta, emit })
 
 // --- loop region drag-selection over bars -------------------------------- //
@@ -490,6 +490,11 @@ function tokenizeRow(row) {
   <div class="transport" v-if="songId != null">
   <!-- playback bar (just below the song chords) -->
   <div class="playbar">
+    <button class="pmode ico" @click="restart" title="Restart from the beginning (with count-in)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="19 20 9 12 19 4 19 20" /><line x1="5" y1="19" x2="5" y2="5" />
+      </svg>
+    </button>
     <button class="play" :class="{ loading: busy }" @click="togglePlay"
       title="Play / Pause — Space&#10;← → bar · ↑ ↓ section · Home start · M metronome">
       <svg v-if="busy" class="spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">

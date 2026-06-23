@@ -575,25 +575,19 @@ export function usePlayback({ props, view, meta, emit }) {
   watch(countIn, (v) => localStorage.setItem('countIn', v ? '1' : '0'))
   let countTimer = null
   function cancelCountIn() { if (countTimer) { clearTimeout(countTimer); countTimer = null } }
-  // a short drum-stick hit (filtered noise burst), with a low kick thump on the
-  // downbeat, scheduled at AudioContext time `when`.
-  function countStick(when, accent) {
+  // A short hand-clap (filtered noise burst with a fast decay), identical on every
+  // counted beat — like a real count-in — scheduled at AudioContext time `when`.
+  function countStick(when) {
     const ctx = actx
-    const dur = 0.05
+    const dur = 0.06
     const buf = ctx.createBuffer(1, Math.max(1, Math.floor(ctx.sampleRate * dur)), ctx.sampleRate)
     const d = buf.getChannelData(0)
     for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2)
     const src = ctx.createBufferSource(); src.buffer = buf
-    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = accent ? 2400 : 1800; bp.Q.value = 1.1
-    const g = ctx.createGain(); g.gain.value = accent ? 0.95 : 0.55
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1500; bp.Q.value = 1.0
+    const g = ctx.createGain(); g.gain.value = 0.3 // softer than before
     src.connect(bp).connect(g).connect(ctx.destination)
     src.start(when); src.stop(when + dur)
-    if (accent) { // kick-ish thump on beat 1
-      const o = ctx.createOscillator(); const og = ctx.createGain()
-      o.frequency.setValueAtTime(160, when); o.frequency.exponentialRampToValueAtTime(55, when + 0.12)
-      og.gain.setValueAtTime(0.7, when); og.gain.exponentialRampToValueAtTime(0.001, when + 0.16)
-      o.connect(og).connect(ctx.destination); o.start(when); o.stop(when + 0.17)
-    }
   }
   // Schedules a two-bar count-in then calls done() on the next downbeat: the first
   // bar clicks every other beat ("1 x 1 x"), the second clicks every beat
@@ -610,7 +604,7 @@ export function usePlayback({ props, view, meta, emit }) {
       for (let k = 0; k < total; k++) {
         const bib = k % bpb
         const play = k >= bpb || bib % 2 === 0 // 2nd bar: all; 1st bar: every other
-        if (play) countStick(t0 + k * spb, bib === 0)
+        if (play) countStick(t0 + k * spb)
       }
       const ms = Math.max(0, (t0 + total * spb - actx.currentTime) * 1000)
       countTimer = setTimeout(() => { countTimer = null; done() }, ms)
@@ -1092,6 +1086,14 @@ export function usePlayback({ props, view, meta, emit }) {
       startBacking()
     }
   }
+  // Rewind to the very start of the song and play from the top (count-in included).
+  function restart() {
+    const first = flatBars.value[0] ? flatBars.value[0].absBar : 0
+    startBar.value = first
+    currentBar.value = first
+    if (source.value === 'midi') { stopMidi(); startMidi() }
+    else if (source.value === 'track' && hasBacking.value) { stopBacking(); startBacking() }
+  }
   function pausePlayback() {
     cancelCountIn()
     if (source.value === 'midi') { pauseMidi(); return }
@@ -1201,6 +1203,6 @@ export function usePlayback({ props, view, meta, emit }) {
     midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll, setMidiVolume, setMidiReverb, refreshMidiChannels,
     midiFx, // master mastering: gain / reverb / chorus
     // transport actions
-    togglePlay, onBarClick, navBar, navSection,
+    togglePlay, restart, onBarClick, navBar, navSection,
   }
 }
