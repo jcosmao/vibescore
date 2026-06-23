@@ -31,7 +31,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libxkbcommon0 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
       libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-util1 \
       libasound2 libpulse0 \
+      libnss3 libjack-jackd2-0 \
     && rm -rf /var/lib/apt/lists/*
+# MuseScore/Qt read /etc/machine-id at startup; without it D-Bus errors out and
+# the process can crash (SIGBUS). Seed a stable id at build time.
+RUN cat /proc/sys/kernel/random/uuid | tr -d '-' > /etc/machine-id
 
 COPY --from=musescore /opt/musescore /opt/musescore
 # Extracted files are 0744/0700 root; the pod runs as a non-owner uid (1000) and

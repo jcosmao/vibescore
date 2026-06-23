@@ -76,6 +76,7 @@ export function usePlayback({ props, view, meta, emit }) {
   let midiPlayer = null
   let midiRaf = null
   let usingMidi = false
+  let midiGenFailed = false // auto-generation crashed this session — don't retry on every Play
 
   // MIDI master mastering controls (persisted globally, like the synth params).
   // gain rides the bus before the limiter; reverb/chorus scale the synth's
@@ -988,8 +989,9 @@ export function usePlayback({ props, view, meta, emit }) {
     // MIDI is the default playback for a song; generate it on first play if the
     // .mid doesn't exist yet (needs write access + a configured MuseScore).
     if (!hasMidi.value) {
+      if (midiGenFailed) return // already failed this session — use the panel to retry
       await genMidi({ silent: true })
-      if (!hasMidi.value) return // generation unavailable/failed — midiErr is set
+      if (!hasMidi.value) { midiGenFailed = true; return } // generation failed — midiErr is set
     }
     try {
       await ensureMidi()
@@ -1058,6 +1060,7 @@ export function usePlayback({ props, view, meta, emit }) {
   }
   async function genMidi(opts = {}) {
     midiErr.value = ''
+    midiGenFailed = false // an explicit attempt clears the auto-retry guard
     midiLoading.value = true
     try {
       await generateMidi(props.songId)
