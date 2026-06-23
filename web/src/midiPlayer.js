@@ -146,16 +146,21 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
     // 0..127. Lets each mixer row dial its own reverb into the master reverb bus.
     setChannelReverb(g, v) { synth.controllerChange(g, 91, Math.max(0, Math.min(127, v | 0))) },
     setChannelChorus(g, v) { synth.controllerChange(g, 93, Math.max(0, Math.min(127, v | 0))) },
-    // RMS output level (0..1) of a channel, for a VU meter.
+    // Output level (0..1) of a channel, for a VU meter. Uses peak amplitude with a
+    // perceptual (sqrt) curve so quiet/medium notes are clearly visible and loud
+    // ones near the top — RMS was far too flat.
     channelLevel(g) {
       const i = ((g % 16) + 16) % 16
       const a = analysers[i]
       if (!a) return 0
       const buf = levelBufs[i]
       a.getFloatTimeDomainData(buf)
-      let sum = 0
-      for (let k = 0; k < buf.length; k++) sum += buf[k] * buf[k]
-      return Math.min(1, Math.sqrt(sum / buf.length) * 3.5)
+      let peak = 0
+      for (let k = 0; k < buf.length; k++) {
+        const v = Math.abs(buf[k])
+        if (v > peak) peak = v
+      }
+      return Math.min(1, Math.sqrt(peak) * 1.25)
     },
     // Mixer rows. Names come from the file's program changes (instant); mute/gain
     // are read live from the synth's channel state.

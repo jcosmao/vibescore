@@ -121,12 +121,10 @@ const overriddenSet = computed(() => new Set(view.value.chord_overrides || []))
 // Diatonic chords (I..VII) of the song key, for the scale strip at the top.
 const scaleChords = computed(() => diatonicChords(meta.value.key))
 
-// Chord-diagram strips fold to save vertical space; collapsed by default on
-// phones where they otherwise push the song sheet far down the page.
-const isMobile = typeof window !== 'undefined'
-  && window.matchMedia('(max-width: 640px)').matches
-const scaleFolded = ref(isMobile)
-const chordsFolded = ref(isMobile)
+// Chord-diagram strips fold to save vertical space; collapsed by default (click
+// the heading to expand) so the song sheet starts right at the top.
+const scaleFolded = ref(true)
+const chordsFolded = ref(true)
 
 // Fingering for a scale chord: the song's own diagram if it uses that chord,
 // otherwise a standard fingering from the library.
@@ -541,18 +539,6 @@ function tokenizeRow(row) {
         <line x1="14" y1="8" x2="14" y2="16" /><line x1="19" y1="3" x2="19" y2="21" />
       </svg>
       <input type="file" accept="audio/*" multiple @change="onLoadTrack" :disabled="!auth.canWrite" hidden />
-    </label>
-    <button v-if="!hasMidi" class="pmode ico" :class="{ on: midiLoading }" @click="genMidi" :disabled="!auth.canWrite || midiLoading" :title="auth.canWrite ? 'Generate MIDI from the score' : 'Read-only access'">
-      <span class="midi-badge">MIDI</span>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M21 12a9 9 0 1 1-9-9" /><polyline points="21 3 21 9 15 9" />
-      </svg>
-    </button>
-    <label v-if="!hasMidi" class="loadtrack ico" :class="{ disabled: !auth.canWrite }" :title="auth.canWrite ? 'Upload a .mid manually' : 'Read-only access'">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-        <path d="M12 16V4" /><polyline points="7 9 12 4 17 9" /><path d="M5 20h14" />
-      </svg>
-      <input type="file" accept=".mid,.midi,audio/midi" @change="onLoadMidi" :disabled="!auth.canWrite" hidden />
     </label>
     <button class="pmode ico help"
       title="Shortcuts&#10;Space  play / pause&#10;← →   bar&#10;↑ ↓   section&#10;Home  start&#10;M     metronome">
