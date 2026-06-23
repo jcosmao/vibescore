@@ -104,6 +104,7 @@ onUnmounted(() => poll && clearInterval(poll))
     <nav class="nav">
       <RouterLink to="/" :class="{ active: allTab }">All</RouterLink>
       <RouterLink :to="{ path: '/', query: { starred: 1 } }" :class="{ active: starredTab }">★ My songs</RouterLink>
+      <RouterLink to="/create">✎ Create</RouterLink>
     </nav>
     <span class="spacer" />
     <span class="muted small" v-if="indexing && idxStats">{{ idxStats.Indexed }}/{{ idxStats.Scanned }}</span>

@@ -1,5 +1,4 @@
 import { computed, reactive, ref, watch, onMounted, onUnmounted } from 'vue'
-import { createPlayer, previewSynth } from './playback.js'
 import { guess } from 'web-audio-beat-detector'
 import { PitchShifter } from 'soundtouchjs'
 import { addBackingTrack, deleteBackingTrack, updateBackingTrack, reorderBackingTracks, setBackingSync, backingTrackAudioUrl } from './api.js'
@@ -15,12 +14,13 @@ import { createMidiPlayer } from './midiPlayer.js'
 // returned refs/functions are destructured in SongSheet's <script setup> so the
 // template binds them exactly as before.
 export function usePlayback({ props, view, meta, emit }) {
-  // Two independent sources: the synth (generated bass, uses `bpm`) or the
-  // backing track (real audio, uses `trackBpm` for the mapping/metronome). The
-  // metronome is independent of both and can play over either.
+  // Two playback sources: a real backing track (audio, uses `trackBpm` for the
+  // mapping/metronome) or a per-song MIDI file (spessasynth). The metronome is
+  // independent and can play over either. (The old generated-drone "synth" source
+  // was removed — imported songs use MIDI/track; the drone now lives in /create.)
   const playing = ref(false)
-  const source = ref('synth')   // 'synth' | 'track' | 'midi'
-  const bpm = ref(90)           // synth-mode tempo
+  const source = ref('midi')    // 'track' | 'midi'
+  const bpm = ref(90)           // generic tempo fallback (no dedicated source)
   const trackBpm = ref(120)     // backing-track tempo (metronome + time↔bar mapping)
   // Playback tempo factor (1 = original). Pitch-preserving: the audio is stretched
   // by SoundTouch, NOT resampled, so pitch stays put. `trackBpm`/offset/markers all
@@ -52,19 +52,11 @@ export function usePlayback({ props, view, meta, emit }) {
     if (loopEnd.value < loopStart.value) return
     loopEnabled.value = !loopEnabled.value
   }
-  // The synth player captures its bars at creation, so a changed loop region /
-  // toggle only takes effect on restart. track/midi read the region live in their
-  // rAF clocks, so they need no restart.
-  watch([loopEnabled, loopStart, loopEnd], () => {
-    if (source.value === 'synth' && playing.value && !usingBacking && player) {
-      player.stop(); player = null
-      setTimeout(() => { if (playing.value) startSynth() }, 40)
-    }
-  })
-  // single config panel: metronome+synth when source==='synth', backing mixer
-  // when source==='track'. Replaces the old separate metro/synth/track toggles.
+  // track/midi read the loop region live in their rAF clocks, so no restart is
+  // needed when it changes.
+  // single config panel: metronome settings, or the backing mixer when
+  // source==='track', or the MIDI mixer when source==='midi'.
   const cfgOpen = ref(false)
-  let player = null
 
   // --- MIDI backing (a .mid played in-browser by spessasynth via the global
   // soundfont). Exclusive with synth/track: the user picks one source. ----- //
@@ -103,40 +95,6 @@ export function usePlayback({ props, view, meta, emit }) {
     }
   }, { deep: true })
 
-  // live-tunable synth params (persisted as one JSON blob)
-  const SYNTH_DEFAULTS = {
-    wave: 'sawtooth', octave: 2, volume: -15, wet: 0.45,
-    cutoff: 1200, filterQ: 1, detune: 0, spread: 30,
-    attack: 0.12, decay: 0.3, sustain: 0.85, release: 0.8,
-  }
-  const synth = reactive({ ...SYNTH_DEFAULTS, ...readSynth() })
-  function readSynth() {
-    try { return JSON.parse(localStorage.getItem('synth') || '{}') } catch { return {} }
-  }
-  watch(synth, () => localStorage.setItem('synth', JSON.stringify(synth)), { deep: true })
-
-  // The single built-in preset (also the "reset to default" for the Bourdon).
-  const BUILTIN_PRESETS = {
-    Bourdon: { ...SYNTH_DEFAULTS },
-  }
-  // user-saved presets (persisted)
-  const userPresets = reactive(readUserPresets())
-  function readUserPresets() {
-    try { return JSON.parse(localStorage.getItem('synthPresets') || '{}') } catch { return {} }
-  }
-  watch(userPresets, () => localStorage.setItem('synthPresets', JSON.stringify(userPresets)), { deep: true })
-
-  function applyPreset(name) {
-    const p = BUILTIN_PRESETS[name] || userPresets[name]
-    if (p) Object.assign(synth, p)
-  }
-  function savePreset() {
-    const name = prompt('Preset name?')
-    if (!name) return
-    userPresets[name] = { ...synth }
-  }
-  function deletePreset(name) { delete userPresets[name] }
-  function testSynth() { previewSynth({ ...synth }) }
 
   const beatsPerBar = computed(() => {
     const ts = (meta.value.time_signatures || [])[0] || '4/4'
@@ -387,28 +345,16 @@ export function usePlayback({ props, view, meta, emit }) {
   // master transport: a single custom seek bar that scrubs every stem at once.
   const masterDur = ref(0)
   const masterCur = ref(0)
-  // synth-mode elapsed time, derived from the Tone.Transport clock via a rAF.
-  const synthCur = ref(0)
-  let synthRaf = null
-  function loopSynth() {
-    if (!player || usingBacking) { synthRaf = null; return }
-    synthCur.value = player.seconds()
-    synthRaf = requestAnimationFrame(loopSynth)
-  }
-  function startSynthClock() { if (!synthRaf) synthRaf = requestAnimationFrame(loopSynth) }
-  function stopSynthClock() { if (synthRaf) { cancelAnimationFrame(synthRaf); synthRaf = null } }
-  // whole-song duration at the synth tempo: every bar = beatsPerBar beats.
-  const synthDur = computed(() => flatBars.value.length * beatsPerBar.value * (60 / bpm.value))
-  // unified transport readout: audio clock for the backing track, tempo-derived
-  // time for the synth (so the floating bar always shows a time).
+  // unified transport readout: audio clock for the backing track, file position
+  // for MIDI.
   const songCur = computed(() => (
     source.value === 'midi' ? midiCur.value
       : source.value === 'track' && hasBacking.value ? masterCur.value
-        : synthCur.value))
+        : 0))
   const songDur = computed(() => (
     source.value === 'midi' ? midiDur.value
       : source.value === 'track' && hasBacking.value ? masterDur.value
-        : synthDur.value))
+        : 0))
   function seekTo(t) {
     const v = Math.max(0, Math.min(masterDur.value || t, t))
     pausedAt = v
@@ -474,18 +420,15 @@ export function usePlayback({ props, view, meta, emit }) {
     variants.value = variants.value.filter((v) => v.id !== id)
     if (activeVariant.value === id) selectVariant('original')
   }
-  // default to the backing track when one exists, else the synth (which is also
-  // the fallback if a track is later removed). Sync the metronome the same way
-  // watch(source) does, since that watcher isn't registered yet on first run.
+  // default to the backing track when one exists, else MIDI.
   watch(hasBacking, (h) => {
-    source.value = h ? 'track' : 'synth'
+    source.value = h ? 'track' : 'midi'
   }, { immediate: true })
   // fully stop any playback (used when switching source so a paused engine can't
   // resume on the wrong source). Metronome is a global setting now — not forced
   // per source.
   function fullStop() {
     if (usingBacking) stopBacking()
-    if (player) { player.stop(); player = null }
     if (usingMidi) stopMidi()
     playing.value = false
   }
@@ -623,7 +566,6 @@ export function usePlayback({ props, view, meta, emit }) {
 
   // start (or restart) all stems playing from a position, sample-accurately synced
   async function playFrom(offset) {
-    if (player) { player.stop(); player = null }
     ensureCtx()
     try { await actx.resume() } catch (e) { /* ignore */ }
     if (!buffersReady.value) await loadBuffers()
@@ -934,7 +876,6 @@ export function usePlayback({ props, view, meta, emit }) {
   }
 
   async function startMidi() {
-    if (player) { player.stop(); player = null }
     if (usingBacking) stopBacking()
     try {
       await ensureMidi()
@@ -1012,38 +953,7 @@ export function usePlayback({ props, view, meta, emit }) {
     if (midiPlayer) { midiPlayer.destroy(); midiPlayer = null }
     try { await deleteMidi(props.songId) } catch (err) { alert(String(err)) }
     hasMidi.value = false
-    if (source.value === 'midi') source.value = 'synth'
-  }
-
-  function startSynth() {
-    if (usingBacking) stopBacking()
-    let bars = flatBars.value
-    if (!bars.length) return
-    if (hasLoop.value) {
-      // loop mode: the player loops exactly the selected region
-      const si = idxOfBar(loopStart.value)
-      const ei = idxOfBar(loopEnd.value)
-      if (si >= 0 && ei >= si) bars = bars.slice(si, ei + 1)
-    } else {
-      const from = bars.findIndex((b) => b.absBar === startBar.value)
-      if (from > 0) bars = bars.slice(from)
-    }
-    playing.value = true
-    usingBacking = false
-    player = createPlayer({
-      bpm: () => bpm.value,
-      beatsPerBar: beatsPerBar.value,
-      bars,
-      opts: () => ({
-        metronome: metronome.value, bass: true,
-        metroVol: metroVol.value, clicks: clicks.value,
-        loop: hasLoop.value,
-        ...synth,
-      }),
-      onBar: (absBar) => { currentBar.value = absBar; if (autoscroll.value) scrollToBar(absBar) },
-      onStop: () => { playing.value = false; player = null; currentBar.value = 0; stopSynthClock(); synthCur.value = 0 },
-    })
-    startSynthClock()
+    if (source.value === 'midi') source.value = hasBacking.value ? 'track' : 'midi'
   }
 
   function togglePlay() {
@@ -1052,12 +962,8 @@ export function usePlayback({ props, view, meta, emit }) {
     // resume if already engaged, else start fresh
     if (usingBacking) {
       playFrom(pausedAt) // resume all stems together from where we paused
-    } else if (player) {
-      player.resume(); playing.value = true; startSynthClock()
     } else if (source.value === 'track' && hasBacking.value) {
       startBacking()
-    } else {
-      startSynth()
     }
   }
   function pausePlayback() {
@@ -1070,8 +976,6 @@ export function usePlayback({ props, view, meta, emit }) {
       stopClicks()
     } else {
       playing.value = false
-      player?.pause()
-      stopSynthClock()
     }
   }
 
@@ -1086,16 +990,6 @@ export function usePlayback({ props, view, meta, emit }) {
     if (source.value === 'track' && hasBacking.value) {
       // jump to that bar (keeps playing if it was)
       seekTo(Math.max(0, indexToTime(Math.max(0, idxOfBar(absBar)))))
-    } else {
-      // synth mode: drop the current/paused engine so the next start is fresh from
-      // the clicked bar. If it was playing, restart now (deferred so the shared
-      // Tone.Transport settles); if paused, the next Play will start from here.
-      const wasPlaying = playing.value && !usingBacking
-      if (player) { player.stop(); player = null }
-      if (wasPlaying) {
-        playing.value = true
-        setTimeout(() => { if (playing.value) startSynth() }, 40)
-      }
     }
   }
 
@@ -1132,8 +1026,7 @@ export function usePlayback({ props, view, meta, emit }) {
       case 'ArrowDown': e.preventDefault(); navSection(1); break
       case 'ArrowUp': e.preventDefault(); navSection(-1); break
       case 'Home': e.preventDefault(); jumpTo(flatBars.value[0] && flatBars.value[0].absBar); break
-      // metronome is synth-only; never let it run over a backing track
-      case 'KeyM': if (source.value === 'synth') metronome.value = !metronome.value; break
+      case 'KeyM': metronome.value = !metronome.value; break
     }
   }
   onMounted(() => {
@@ -1144,7 +1037,6 @@ export function usePlayback({ props, view, meta, emit }) {
     window.addEventListener('keydown', onKey)
   })
   onUnmounted(() => {
-    player?.stop()
     if (midiPlayer) { try { midiPlayer.destroy() } catch { /* ignore */ } }
     stopMidiClock()
     if (raf) cancelAnimationFrame(raf)
@@ -1162,10 +1054,8 @@ export function usePlayback({ props, view, meta, emit }) {
     loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
     // single config panel toggle
     cfgOpen,
-    // unified transport time (synth = derived from tempo, track = audio clock)
+    // unified transport time (file position for MIDI, audio clock for track)
     songCur, songDur,
-    // synth
-    synth, userPresets, applyPreset, savePreset, deletePreset, testSynth,
     // metronome
     metroVol, clicks, cycleClick,
     // backing tracks

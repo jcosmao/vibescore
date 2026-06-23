@@ -220,7 +220,6 @@ const sectionCells = computed(() => (view.value.sections || []).map((s) => barCe
 const {
   playing, source, trackBpm, tempo, tempoBase, resetTempo, stepTempo, metronome, autoscroll, startBar, currentBar,
   cfgOpen, songCur, songDur,
-  synth, userPresets, applyPreset, savePreset, deletePreset, testSynth,
   metroVol, clicks, cycleClick,
   hasBacking, tracks, offset, posText, markers, buffersReady, loading,
   trackName, trackVol, trackMuted, setTrackVolume, toggleTrackMuted, renameTrack,
@@ -500,10 +499,9 @@ function tokenizeRow(row) {
       </svg>
       <span v-else>{{ playing ? '⏸ Pause' : '▶ Play' }}</span>
     </button>
-    <span class="src" v-if="hasBacking || hasMidi">
-      <button :class="{ on: source === 'synth' }" @click="source = 'synth'">Synth</button>
-      <button v-if="hasBacking" :class="{ on: source === 'track' }" @click="source = 'track'">Track</button>
-      <button v-if="hasMidi" :class="{ on: source === 'midi' }" @click="source = 'midi'">MIDI</button>
+    <span class="src" v-if="hasBacking && hasMidi">
+      <button :class="{ on: source === 'track' }" @click="source = 'track'">Track</button>
+      <button :class="{ on: source === 'midi' }" @click="source = 'midi'">MIDI</button>
     </span>
     <button class="pmode ico tgl" :class="{ on: metronome }" @click="metronome = !metronome" title="Metronome">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -532,7 +530,7 @@ function tokenizeRow(row) {
     <span class="muted" v-else>Start: bar {{ startBar || 1 }} <span class="hint">(click a bar · drag to loop)</span></span>
     <span class="spacer" />
     <button class="pmode ico" :class="{ on: cfgOpen }" @click="cfgOpen = !cfgOpen"
-      :title="source === 'track' ? 'Backing track settings' : 'Metronome + synth settings'">
+      :title="source === 'track' ? 'Backing track settings' : 'Metronome settings'">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="3" />
         <path d="M12 2.5v3M12 18.5v3M21.5 12h-3M5.5 12h-3M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1M18.4 18.4l-2.1-2.1M7.7 7.7 5.6 5.6" />
@@ -711,39 +709,6 @@ function tokenizeRow(row) {
     <p class="muted small">click a beat: off → click → accent</p>
   </div>
 
-  <!-- synth (Bourdon) panel — config for 'synth' source -->
-  <div class="cfgpanel synthcfg" v-if="songId != null && cfgOpen && source === 'synth'">
-   <div class="cfgcol synthcol">
-    <div class="col-title">Bourdon (generated bass)</div>
-    <div class="presets">
-      <span class="muted">Presets:</span>
-      <button @click="applyPreset('Bourdon')">Bourdon (reset)</button>
-      <button v-for="(_, name) in userPresets" :key="name" class="upreset" @click="applyPreset(name)">
-        {{ name }} <span class="del" @click.stop="deletePreset(name)">×</span>
-      </button>
-      <button class="save" @click="savePreset">＋ Save</button>
-      <button class="test" @click="testSynth">▶ Test</button>
-    </div>
-    <div class="synth-col">
-      <label>Wave
-        <select v-model="synth.wave">
-          <option>sine</option><option>triangle</option><option>sawtooth</option><option>square</option>
-        </select>
-      </label>
-      <label>Octave <input type="range" min="1" max="5" step="1" v-model.number="synth.octave" /> {{ synth.octave }}</label>
-      <label>Volume <input type="range" min="-40" max="0" step="1" v-model.number="synth.volume" /> {{ synth.volume }} dB</label>
-      <label>Attack <input type="range" min="0" max="1" step="0.005" v-model.number="synth.attack" /> {{ synth.attack }} s</label>
-      <label>Decay <input type="range" min="0" max="2" step="0.05" v-model.number="synth.decay" /> {{ synth.decay }} s</label>
-      <label>Sustain <input type="range" min="0" max="1" step="0.05" v-model.number="synth.sustain" /> {{ Math.round(synth.sustain * 100) }} %</label>
-      <label>Release <input type="range" min="0" max="3" step="0.05" v-model.number="synth.release" /> {{ synth.release }} s</label>
-      <label>Cutoff <input type="range" min="100" max="4000" step="50" v-model.number="synth.cutoff" /> {{ synth.cutoff }} Hz</label>
-      <label>Filter Q <input type="range" min="0" max="12" step="0.5" v-model.number="synth.filterQ" /> {{ synth.filterQ }}</label>
-      <label>Detune <input type="range" min="-1200" max="1200" step="10" v-model.number="synth.detune" /> {{ synth.detune }} c</label>
-      <label>Reverb <input type="range" min="0" max="1" step="0.05" v-model.number="synth.wet" /> {{ Math.round(synth.wet * 100) }} %</label>
-      <label>Spread <input type="range" min="0" max="60" step="2" v-model.number="synth.spread" /> {{ synth.spread }} c</label>
-    </div>
-   </div>
-  </div>
   </div><!-- /transport -->
 
   <div class="section" v-for="(sec, si) in view.sections" :key="si">
@@ -1159,11 +1124,6 @@ h3.fold.open .caret { transform: rotate(90deg); }
 /* shared metronome panel: volume + click pattern on one row */
 .metropanel .metro-body { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
 .metropanel .metro-body .col-title { margin-right: 4px; }
-/* synth config: metronome (left) + synth (right) side by side */
-.synthcfg .synthcfg-cols { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
-.synthcfg .cfgcol { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.synthcfg .metrocol { flex: 0 0 auto; }
-.synthcfg .synthcol { flex: 1 1 360px; min-width: 280px; }
 /* tempo snapshot tabs */
 .tempotabs { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .ttab {
@@ -1187,17 +1147,10 @@ h3.fold.open .caret { transform: rotate(90deg); }
 }
 .txtfield:focus { outline: none; border-color: var(--accent); }
 .cfgpanel .trow.fields label { display: inline-flex; align-items: center; gap: 6px; }
-.cfgpanel .synth-col { display: flex; flex-direction: column; gap: 7px; }
 /* name | slider | value, one control per row */
 .cfgpanel label { display: grid; grid-template-columns: 78px 1fr 52px; align-items: center; gap: 10px; }
 .cfgpanel label > input[type='range'] { width: 100%; }
 .cfgpanel label > select { justify-self: start; }
-.cfgpanel .presets { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.cfgpanel .presets button { font-size: 12px; padding: 3px 10px; }
-.cfgpanel .presets .save { border-style: dashed; }
-.cfgpanel .presets .test { margin-left: auto; font-weight: 600; }
-.cfgpanel .presets .del { color: var(--muted); margin-left: 4px; }
-.cfgpanel .presets .del:hover { color: var(--accent); }
 .cfgpanel .beats { display: flex; align-items: center; gap: 10px; }
 .cfgpanel .pname { color: var(--muted); width: 78px; }
 .cfgpanel .small { font-size: 11px; margin: 0; }
