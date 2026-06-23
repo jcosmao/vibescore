@@ -35,6 +35,32 @@ export function usePlayback({ props, view, meta, emit }) {
   const autoscroll = ref(true)
   const startBar = ref(0)
   const currentBar = ref(0)
+  // Loop region (shared across synth/track/midi). loopStart/loopEnd are absBars,
+  // inclusive; the loop runs from the start of loopStart to the start of the bar
+  // AFTER loopEnd. In-memory only (a practice tool, not persisted).
+  const loopEnabled = ref(false)
+  const loopStart = ref(0)
+  const loopEnd = ref(0)
+  const hasLoop = computed(() => loopEnabled.value && loopEnd.value >= loopStart.value)
+  function setLoopRegion(a, b) {
+    loopStart.value = Math.min(a, b)
+    loopEnd.value = Math.max(a, b)
+    loopEnabled.value = true
+  }
+  function clearLoop() { loopEnabled.value = false }
+  function toggleLoop() {
+    if (loopEnd.value < loopStart.value) return
+    loopEnabled.value = !loopEnabled.value
+  }
+  // The synth player captures its bars at creation, so a changed loop region /
+  // toggle only takes effect on restart. track/midi read the region live in their
+  // rAF clocks, so they need no restart.
+  watch([loopEnabled, loopStart, loopEnd], () => {
+    if (source.value === 'synth' && playing.value && !usingBacking && player) {
+      player.stop(); player = null
+      setTimeout(() => { if (playing.value) startSynth() }, 40)
+    }
+  })
   // single config panel: metronome+synth when source==='synth', backing mixer
   // when source==='track'. Replaces the old separate metro/synth/track toggles.
   const cfgOpen = ref(false)
@@ -609,12 +635,23 @@ export function usePlayback({ props, view, meta, emit }) {
     loopBacking()
   }
   function startBacking() {
-    const t0 = startBar.value ? Math.max(0, indexToTime(Math.max(0, idxOfBar(startBar.value)))) : 0
+    const bar = hasLoop.value ? loopStart.value : startBar.value
+    const t0 = bar ? Math.max(0, indexToTime(Math.max(0, idxOfBar(bar)))) : 0
     playFrom(t0)
   }
   function loopBacking() {
     if (!playing.value) return
     const pos = currentPos()
+    // loop region: jump back to the region start once we pass its end (start of
+    // the bar after loopEnd). seekTo restarts the stems from there.
+    if (hasLoop.value) {
+      const endT = indexToTime(idxOfBar(loopEnd.value) + 1)
+      if (pos >= endT - 0.01) {
+        seekTo(indexToTime(idxOfBar(loopStart.value)))
+        raf = requestAnimationFrame(loopBacking)
+        return
+      }
+    }
     if (masterDur.value && pos >= masterDur.value) { stopBacking(); return } // reached the end
     const idxF = timeToIndex(pos)
     posIdxF.value = idxF
@@ -762,6 +799,16 @@ export function usePlayback({ props, view, meta, emit }) {
   function midiClock() {
     if (!midiPlayer || !playing.value) { midiRaf = null; return }
     midiCur.value = midiPlayer.currentTime
+    // loop region: seek back to the region start once past its end.
+    if (hasLoop.value) {
+      const ei = idxOfBar(loopEnd.value)
+      const endT = (ei + 1 < midiBarTimes.length) ? midiBarTimes[ei + 1] : midiDur.value
+      if (midiCur.value >= endT - 0.01) {
+        midiPlayer.seq.currentTime = midiBarTime(loopStart.value)
+        midiCur.value = midiPlayer.currentTime
+        resyncClicks()
+      }
+    }
     const ab = midiBarFromTime(midiCur.value)
     if (ab !== currentBar.value) {
       currentBar.value = ab
@@ -900,7 +947,7 @@ export function usePlayback({ props, view, meta, emit }) {
     midiPlayer.play()
     // seek AFTER play (live seek is robust; seeking while paused then playing can
     // schedule a buffer in the past -> "start time outside valid range").
-    const t = midiBarTime(startBar.value)
+    const t = midiBarTime(hasLoop.value ? loopStart.value : startBar.value)
     if (t > 0.05) midiPlayer.seq.currentTime = t
     usingMidi = true
     playing.value = true
@@ -972,8 +1019,15 @@ export function usePlayback({ props, view, meta, emit }) {
     if (usingBacking) stopBacking()
     let bars = flatBars.value
     if (!bars.length) return
-    const from = bars.findIndex((b) => b.absBar === startBar.value)
-    if (from > 0) bars = bars.slice(from)
+    if (hasLoop.value) {
+      // loop mode: the player loops exactly the selected region
+      const si = idxOfBar(loopStart.value)
+      const ei = idxOfBar(loopEnd.value)
+      if (si >= 0 && ei >= si) bars = bars.slice(si, ei + 1)
+    } else {
+      const from = bars.findIndex((b) => b.absBar === startBar.value)
+      if (from > 0) bars = bars.slice(from)
+    }
     playing.value = true
     usingBacking = false
     player = createPlayer({
@@ -983,6 +1037,7 @@ export function usePlayback({ props, view, meta, emit }) {
       opts: () => ({
         metronome: metronome.value, bass: true,
         metroVol: metroVol.value, clicks: clicks.value,
+        loop: hasLoop.value,
         ...synth,
       }),
       onBar: (absBar) => { currentBar.value = absBar; if (autoscroll.value) scrollToBar(absBar) },
@@ -1103,6 +1158,8 @@ export function usePlayback({ props, view, meta, emit }) {
     // transport state
     playing, source, bpm, trackBpm, metronome, autoscroll, startBar, currentBar,
     tempo, tempoBase, resetTempo, stepTempo, // unified tempo across sources
+    // loop region (shared across all sources)
+    loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
     // single config panel toggle
     cfgOpen,
     // unified transport time (synth = derived from tempo, track = audio clock)

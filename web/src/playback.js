@@ -108,13 +108,14 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
     let beat = 0
     repeatId = transport.scheduleRepeat((time) => {
       transport.bpm.value = bpm() // live tempo
-      const barIdx = Math.floor(beat / beatsPerBar)
+      let barIdx = Math.floor(beat / beatsPerBar)
+      const o = opts()
       if (barIdx >= bars.length) {
-        Tone.Draw.schedule(() => stop(), time)
-        return
+        // loop the (region) bars instead of stopping when loop is on
+        if (o.loop && bars.length) { beat = 0; barIdx = 0 }
+        else { Tone.Draw.schedule(() => stop(), time); return }
       }
       const beatInBar = beat % beatsPerBar
-      const o = opts()
       applyParams(o)
       if (o.metronome) {
         // per-beat pattern: 0=off, 1=click, 2=accent (default: accent on beat 1)

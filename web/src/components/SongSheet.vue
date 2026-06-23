@@ -1,5 +1,5 @@
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, onMounted, onUnmounted } from 'vue'
 import ChordDiagram from './ChordDiagram.vue'
 import SongNote from './SongNote.vue'
 import { chordDegree, degreeRank, degreeColorIndex, diatonicChords } from '../music.js'
@@ -233,8 +233,42 @@ const {
   hasMidi, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
   midiChannels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll, setMidiVolume, setMidiReverb, refreshMidiChannels,
   midiFx,
+  loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
   togglePlay, onBarClick, navBar, navSection,
 } = usePlayback({ props, view, meta, emit })
+
+// --- loop region drag-selection over bars -------------------------------- //
+// mousedown on a bar starts a selection; dragging over bars extends it; release
+// commits the region (and enables loop). A press+release on the SAME bar with no
+// drag is treated as a plain click (set start bar / seek) via onBarClick.
+const selecting = ref(false)
+const selAnchor = ref(null)
+const selHover = ref(null)
+const selLo = computed(() => (selAnchor.value == null ? null : Math.min(selAnchor.value, selHover.value)))
+const selHi = computed(() => (selAnchor.value == null ? null : Math.max(selAnchor.value, selHover.value)))
+function inSel(absBar) { return selecting.value && selLo.value != null && absBar >= selLo.value && absBar <= selHi.value }
+function inLoop(absBar) { return hasLoop.value && absBar >= loopStart.value && absBar <= loopEnd.value }
+function barDown(absBar, e) {
+  if (e.button !== 0) return
+  selecting.value = true
+  selAnchor.value = absBar
+  selHover.value = absBar
+}
+function barEnter(absBar) { if (selecting.value) selHover.value = absBar }
+function endSelect(absBar) {
+  if (!selecting.value) return
+  selecting.value = false
+  const a = selAnchor.value
+  const h = absBar != null ? absBar : selHover.value
+  selAnchor.value = null
+  selHover.value = null
+  if (a == null) return
+  if (h != null && h !== a) setLoopRegion(a, h) // dragged across bars -> loop region
+  else onBarClick(a) // no drag -> plain click
+}
+function onWindowMouseUp() { if (selecting.value) endSelect(null) }
+onMounted(() => window.addEventListener('mouseup', onWindowMouseUp))
+onUnmounted(() => window.removeEventListener('mouseup', onWindowMouseUp))
 
 // Parse a hand-typed marker time: "m:ss(.d)", or plain seconds. null = clear.
 function parseTime(str) {
@@ -481,6 +515,12 @@ function tokenizeRow(row) {
         <line x1="12" y1="4" x2="12" y2="20" /><polyline points="8 8 12 4 16 8" /><polyline points="8 16 12 20 16 16" />
       </svg>
     </button>
+    <button class="pmode ico tgl" :class="{ on: hasLoop }" @click="toggleLoop"
+      :disabled="loopEnd <= loopStart" title="Loop selected bars (drag across bars to select)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M17 2l4 4-4 4" /><path d="M3 11V9a4 4 0 0 1 4-4h14" /><path d="M7 22l-4-4 4-4" /><path d="M21 13v-2a4 4 0 0 0-4-4H3" />
+      </svg>
+    </button>
     <span class="tempo" title="Tempo (bpm)">
       <button class="tstep" @click="stepTempo(-1)">−</button>
       <input type="number" min="20" max="300" v-model.number="tempo" />
@@ -488,7 +528,8 @@ function tokenizeRow(row) {
       <button class="treset" v-if="tempo !== tempoBase" @click="resetTempo" :title="`Reset to ${tempoBase} bpm`">↺</button>
     </span>
     <span class="ptime">bar {{ currentBar || startBar || 1 }} · {{ fmtTime(songCur) }} / {{ fmtTime(songDur) }}</span>
-    <span class="muted">Start: bar {{ startBar || 1 }} <span class="hint">(click a bar)</span></span>
+    <span class="muted" v-if="hasLoop">Loop: bar {{ loopStart }}–{{ loopEnd }} <button class="linkbtn" @click="clearLoop" title="Clear loop">clear</button></span>
+    <span class="muted" v-else>Start: bar {{ startBar || 1 }} <span class="hint">(click a bar · drag to loop)</span></span>
     <span class="spacer" />
     <button class="pmode ico" :class="{ on: cfgOpen }" @click="cfgOpen = !cfgOpen"
       :title="source === 'track' ? 'Backing track settings' : 'Metronome + synth settings'">
@@ -731,9 +772,13 @@ function tokenizeRow(row) {
             annotated: annMap[sec.start_bar + bi],
             playing: currentBar === sec.start_bar + bi,
             startbar: startBar === sec.start_bar + bi,
+            loop: inLoop(sec.start_bar + bi),
+            loopsel: inSel(sec.start_bar + bi),
             pick: true,
           }"
-          @click="onBarClick(sec.start_bar + bi)"
+          @mousedown="barDown(sec.start_bar + bi, $event)"
+          @mouseenter="barEnter(sec.start_bar + bi)"
+          @mouseup="endSelect(sec.start_bar + bi)"
         >
           <span class="barnum">{{ sec.start_bar + bi }}</span>
           <button
@@ -741,6 +786,7 @@ function tokenizeRow(row) {
             class="annot-btn"
             :class="{ has: annMap[sec.start_bar + bi] }"
             :disabled="!auth.canWrite"
+            @mousedown.stop
             @click.stop="startEdit(sec.start_bar + bi)"
             :title="!auth.canWrite ? 'Read-only access' : annMap[sec.start_bar + bi] ? 'Annotation (click to edit)' : 'Add annotation'"
           >{{ annMap[sec.start_bar + bi] ? '📝' : '＋' }}</button>
@@ -793,7 +839,7 @@ function tokenizeRow(row) {
           </span>
 
           <!-- annotation editor (opens on click of the marker) -->
-          <div v-if="openBar === sec.start_bar + bi && editing" class="annot-pop">
+          <div v-if="openBar === sec.start_bar + bi && editing" class="annot-pop" @mousedown.stop>
             <div class="annot-row">
               <label>Note</label>
               <textarea v-model="form.text" rows="2" placeholder="comment…"></textarea>
@@ -1000,8 +1046,15 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .bar.startbar {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
-.bar.pick { cursor: pointer; }
+.bar.pick { cursor: pointer; user-select: none; }
 .bar.pick:hover { background: var(--border); }
+/* loop region (committed) + live drag selection */
+.bar.loop { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.bar.loopsel { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.linkbtn {
+  background: none; border: none; padding: 0; margin-left: 4px;
+  color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline;
+}
 
 /* per-section "mark audio time" button, lives in the section header */
 .section h2 .sec-mark {
