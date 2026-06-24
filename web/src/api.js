@@ -147,6 +147,12 @@ export async function setBackingSync(id, data) {
   if (!r.ok && r.status !== 204) throw new Error('sync save failed: ' + r.status)
 }
 
+// Drop one song's cached JSON so it's re-parsed on the next load.
+export async function recacheSong(id) {
+  const r = await fetch('/api/songs/' + encodeURIComponent(id) + '/recache', { method: 'POST' })
+  if (!r.ok && r.status !== 204) throw new Error('recache failed: ' + r.status)
+}
+
 // Persist the per-song MIDI mixer state (master + per-channel).
 export async function setMidiMix(id, data) {
   const r = await fetch('/api/songs/' + encodeURIComponent(id) + '/midi/mix', {

@@ -555,6 +555,14 @@ func (s *Store) ClearCaches() error {
 	return err
 }
 
+// ClearCache drops one song's cached JSON, so it is re-parsed on the next read.
+func (s *Store) ClearCache(id int64) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`UPDATE songs SET json_cache = NULL, json_cache_mtime = 0 WHERE id = ?`, id)
+	return err
+}
+
 // SetCache stores generated full-song JSON for id, tagged with the file mtime.
 func (s *Store) SetCache(id int64, json string, mtime int64) error {
 	s.wmu.Lock()

@@ -84,6 +84,7 @@ func (s *Server) Register(e *echo.Echo) {
 	g.GET("/songs", s.searchSongs)
 	g.GET("/songs/:id", s.getSong)
 	g.GET("/songs/:id/download", s.downloadSong)
+	g.POST("/songs/:id/recache", s.postRecacheSong)
 	g.POST("/songs/:id/star", s.postStar)
 	g.POST("/songs/:id/transpose", s.postTranspose)
 	g.POST("/songs/:id/note", s.postNote)
@@ -875,6 +876,19 @@ func (s *Server) postClearCache(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	return c.JSON(http.StatusOK, map[string]any{"status": "cleared"})
+}
+
+// postRecacheSong drops one song's cached JSON so it's re-parsed on the next view
+// (e.g. to pick up converter changes without a full reindex).
+func (s *Server) postRecacheSong(c echo.Context) error {
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	if err := s.st.ClearCache(id); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.NoContent(http.StatusNoContent)
 }
 
 // postStar toggles the worked-on flag for a song. Body: {"starred": bool}.

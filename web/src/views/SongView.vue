@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { getSong, getAnnotations, setStar, setTranspose, setNote } from '../api.js'
+import { getSong, getAnnotations, setStar, setTranspose, setNote, recacheSong } from '../api.js'
 import { auth } from '../auth.js'
 import SongSheet from '../components/SongSheet.vue'
 
@@ -72,6 +72,17 @@ function shift(delta) {
 }
 function resetTranspose() { setTransposeLocal(0) }
 
+// Re-parse this one song (drop its JSON cache), e.g. to pick up converter changes
+// without a full reindex.
+const recaching = ref(false)
+async function refreshCache() {
+  if (recaching.value) return
+  recaching.value = true
+  try { await recacheSong(props.id); await load(props.id) }
+  catch (e) { error.value = String(e) }
+  finally { recaching.value = false }
+}
+
 watch(() => props.id, (id) => load(id), { immediate: true })
 </script>
 
@@ -99,6 +110,11 @@ watch(() => props.id, (id) => load(id), { immediate: true })
         <button v-if="!song.note" class="ico" @click="addNote" :disabled="!auth.canWrite" :title="auth.canWrite ? 'Add a note' : 'Read-only access'">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+          </svg>
+        </button>
+        <button v-if="auth.canWrite" class="ico" :class="{ spin: recaching }" @click="refreshCache" :disabled="recaching" title="Re-parse this song (clear its cache)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 0 1 15-6.7L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-15 6.7L3 16" /><path d="M3 21v-5h5" />
           </svg>
         </button>
         <a class="ico" :href="'/api/songs/' + encodeURIComponent(id) + '/download'" download title="Download source file">
