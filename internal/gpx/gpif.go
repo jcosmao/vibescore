@@ -500,7 +500,13 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 		if bc == nil {
 			bc = []string{}
 		}
-		sections[cur].Bars = append(sections[cur].Bars, Bar{Bar: bi + 1, Chords: bc, Durs: barDurs[bi]})
+		// per-bar time signature, so the grid + playback follow mid-song changes
+		// (e.g. a 2/4 bar in a 4/4 song). 4/4 is the default and left empty.
+		sig := findtext(mb, "Time")
+		if sig == "4/4" {
+			sig = ""
+		}
+		sections[cur].Bars = append(sections[cur].Bars, Bar{Bar: bi + 1, Chords: bc, Durs: barDurs[bi], Sig: sig})
 	}
 
 	// ---- attach lyrics to each section, by the bar each syllable sits in ----

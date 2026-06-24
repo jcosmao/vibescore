@@ -101,6 +101,16 @@ export function usePlayback({ props, view, meta, emit }) {
   }, { deep: true })
 
 
+  // parse "n/d" -> [num, den], defaulting to 4/4.
+  function parseSig(s) {
+    const p = String(s || '4/4').split('/').map(Number)
+    return [p[0] > 0 ? p[0] : 4, p[1] > 0 ? p[1] : 4]
+  }
+  // parse "n/d" -> [num, den], defaulting to 4/4.
+  function parseSig(s) {
+    const p = String(s || '4/4').split('/').map(Number)
+    return [p[0] > 0 ? p[0] : 4, p[1] > 0 ? p[1] : 4]
+  }
   const beatsPerBar = computed(() => {
     const ts = (meta.value.time_signatures || [])[0] || '4/4'
     const n = parseInt(ts, 10)
@@ -137,6 +147,7 @@ export function usePlayback({ props, view, meta, emit }) {
           absBar: sec.start_bar + bi,
           chord: ch.length ? ch[0] : last,
           chords: ch.length ? ch : (last ? [last] : []),
+          sig: bars[bi].sig || '', // per-bar time signature ("" = 4/4)
         })
       }
     }
@@ -759,17 +770,19 @@ export function usePlayback({ props, view, meta, emit }) {
     midiBarTimes = []
     midiBeatTimes = []
     if (!midiPlayer || !midiPlayer.ppq) return
-    const ts = (meta.value.time_signatures || [])[0] || '4/4'
-    const parts = String(ts).split('/').map(Number)
-    const num = parts[0] || beatsPerBar.value || 4
-    const den = parts[1] || 4
-    const beatTicks = midiPlayer.ppq * 4 / den
-    const barTicks = num * beatTicks
-    const n = flatBars.value.length
-    for (let k = 0; k < n; k++) midiBarTimes.push(midiPlayer.ticksToSeconds(k * barTicks))
-    // one entry per beat (metronome) — same tick->time map as the bars, so the
-    // clicks line up with the music exactly (handles pickup / tempo changes).
-    for (let k = 0; k < n * num; k++) midiBeatTimes.push(midiPlayer.ticksToSeconds(k * beatTicks))
+    const ppq = midiPlayer.ppq
+    const def = (meta.value.time_signatures || [])[0] || '4/4'
+    const fb = flatBars.value
+    // Accumulate ticks bar by bar so each bar's own time signature is honoured
+    // (a 2/4 bar is half a 4/4 bar); the bar grid + metronome stay in sync.
+    let tick = 0
+    for (let k = 0; k < fb.length; k++) {
+      midiBarTimes.push(midiPlayer.ticksToSeconds(tick))
+      const [num, den] = parseSig(fb[k].sig || def)
+      const beatTicks = ppq * 4 / den
+      for (let j = 0; j < num; j++) midiBeatTimes.push(midiPlayer.ticksToSeconds(tick + j * beatTicks))
+      tick += num * beatTicks
+    }
   }
   function midiBarTime(absBar) {
     const i = Math.max(0, idxOfBar(absBar))

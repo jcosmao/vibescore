@@ -33,6 +33,7 @@ type Bar struct {
 	Bar    int       `json:"bar"`
 	Chords []string  `json:"chords"`
 	Durs   []float64 `json:"durs,omitempty"`
+	Sig    string    `json:"sig,omitempty"` // time signature ("3/4", "2/4"); empty = 4/4
 }
 
 // chordDurs converts per-chord onsets (bar-relative beats) and the total bar
