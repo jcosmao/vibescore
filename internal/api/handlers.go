@@ -83,6 +83,7 @@ func (s *Server) Register(e *echo.Echo) {
 	g.GET("/me", s.getMe)
 	g.GET("/songs", s.searchSongs)
 	g.GET("/songs/:id", s.getSong)
+	g.POST("/songs/upload", s.uploadSong)
 	g.GET("/songs/:id/download", s.downloadSong)
 	g.POST("/songs/:id/recache", s.postRecacheSong)
 	g.POST("/songs/:id/star", s.postStar)
@@ -876,6 +877,36 @@ func (s *Server) postClearCache(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	return c.JSON(http.StatusOK, map[string]any{"status": "cleared"})
+}
+
+// uploadSong stores an uploaded score (.gp/.gpx/.mscz…) under <root>/_uploads,
+// indexes it, and returns the new song id so the SPA can open it.
+func (s *Server) uploadSong(c echo.Context) error {
+	if s.root == "" {
+		return echo.NewHTTPError(http.StatusServiceUnavailable, "server started without --root")
+	}
+	fh, err := c.FormFile("file")
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "missing file")
+	}
+	name := filepath.Base(fh.Filename)
+	if name == "" || name == "." || !index.Supported(name) {
+		return echo.NewHTTPError(http.StatusBadRequest, "unsupported file type")
+	}
+	dir := filepath.Join(s.root, "_uploads")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	dst := filepath.Join(dir, name)
+	if err := saveUpload(c, dst); err != nil {
+		return err
+	}
+	id, err := index.IndexFile(s.st, s.root, dst)
+	if err != nil {
+		_ = os.Remove(dst)
+		return echo.NewHTTPError(http.StatusUnprocessableEntity, "cannot parse file: "+err.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]any{"id": id})
 }
 
 // postRecacheSong drops one song's cached JSON so it's re-parsed on the next view

@@ -147,6 +147,15 @@ export async function setBackingSync(id, data) {
   if (!r.ok && r.status !== 204) throw new Error('sync save failed: ' + r.status)
 }
 
+// Upload a score file (.gp/.gpx/.mscz…); returns { id } of the indexed song.
+export async function uploadSong(file) {
+  const fd = new FormData()
+  fd.append('file', file)
+  const r = await fetch('/api/songs/upload', { method: 'POST', body: fd })
+  if (!r.ok) throw new Error('upload failed: ' + r.status)
+  return r.json()
+}
+
 // Drop one song's cached JSON so it's re-parsed on the next load.
 export async function recacheSong(id) {
   const r = await fetch('/api/songs/' + encodeURIComponent(id) + '/recache', { method: 'POST' })

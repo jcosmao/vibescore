@@ -135,7 +135,7 @@ func processFile(st *store.Store, opt Options, path string, stats *Stats) {
 		}
 	}
 
-	meta, format, err := gpx.LoadMetadata(path)
+	song, err := songFromMeta(opt.Root, path, mtime, size)
 	if err != nil {
 		atomic.AddInt64(&stats.Errors, 1)
 		if opt.OnError != nil {
@@ -146,7 +146,26 @@ func processFile(st *store.Store, opt Options, path string, stats *Stats) {
 		}
 		return
 	}
+	if err := st.Upsert(song); err != nil {
+		atomic.AddInt64(&stats.Errors, 1)
+		if opt.OnError != nil {
+			opt.OnError(path, err)
+		}
+	} else {
+		atomic.AddInt64(&stats.Indexed, 1)
+	}
+	if opt.Progress != nil {
+		opt.Progress(snapshot(stats), path)
+	}
+}
 
+// songFromMeta parses path and derives a store.Song (title/artist/category…).
+func songFromMeta(root, path string, mtime, size int64) (store.Song, error) {
+	rel, _ := filepath.Rel(root, path)
+	meta, format, err := gpx.LoadMetadata(path)
+	if err != nil {
+		return store.Song{}, err
+	}
 	base := strings.TrimSuffix(filepath.Base(path), filepath.Ext(filepath.Base(path)))
 	// The effective title is the score title, or the file name when blank.
 	title := strings.TrimSpace(meta.Title)
@@ -174,8 +193,7 @@ func processFile(st *store.Store, opt Options, path string, stats *Stats) {
 			artist = a
 		}
 	}
-
-	song := store.Song{
+	return store.Song{
 		RelPath:        rel,
 		Filename:       filepath.Base(path),
 		Title:          title,
@@ -190,18 +208,29 @@ func processFile(st *store.Store, opt Options, path string, stats *Stats) {
 		PatternType:    patternTypeOf(rel),
 		Mtime:          mtime,
 		Size:           size,
+	}, nil
+}
+
+// Supported reports whether path has a supported score extension.
+func Supported(path string) bool {
+	return supportedExt[strings.ToLower(filepath.Ext(path))]
+}
+
+// IndexFile parses and upserts a single file (relative to root) and returns its
+// song id. Used for ad-hoc uploads, outside a full Run.
+func IndexFile(st *store.Store, root, path string) (int64, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0, err
+	}
+	song, err := songFromMeta(root, path, info.ModTime().Unix(), info.Size())
+	if err != nil {
+		return 0, err
 	}
 	if err := st.Upsert(song); err != nil {
-		atomic.AddInt64(&stats.Errors, 1)
-		if opt.OnError != nil {
-			opt.OnError(path, err)
-		}
-	} else {
-		atomic.AddInt64(&stats.Indexed, 1)
+		return 0, err
 	}
-	if opt.Progress != nil {
-		opt.Progress(snapshot(stats), path)
-	}
+	return st.IDByRelPath(song.RelPath)
 }
 
 // slugID matches this collection's filename slug: "artist_title-official-<id>"

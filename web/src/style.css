@@ -93,6 +93,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 /* search */
 .search-bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.upload-btn { padding: 6px 14px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--fg); cursor: pointer; font-size: 13px; }
+.upload-btn:hover { background: var(--border); }
+.upload-btn.busy { opacity: .6; cursor: progress; }
 .search-bar .grow { flex: 1 1 280px; }
 .filters {
   display: flex;

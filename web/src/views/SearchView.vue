@@ -1,7 +1,7 @@
 <script setup>
 import { ref, reactive, watch, onMounted, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { searchSongs, getFacets, setStar } from '../api.js'
+import { searchSongs, getFacets, setStar, uploadSong } from '../api.js'
 import { auth } from '../auth.js'
 
 const router = useRouter()
@@ -26,6 +26,7 @@ const limit = 50
 const offset = ref(0)
 const result = ref({ songs: [], total: 0 })
 const loading = ref(false)
+const uploading = ref(false)
 const error = ref('')
 const facets = ref({ signatures: [], keys: [], pattern_types: [], tempo_min: 0, tempo_max: 0, count: 0 })
 
@@ -52,6 +53,19 @@ async function runSearch() {
   } finally {
     loading.value = false
   }
+}
+
+async function onUpload(e) {
+  const f = e.target.files && e.target.files[0]
+  e.target.value = ''
+  if (!f) return
+  uploading.value = true
+  error.value = ''
+  try {
+    const { id } = await uploadSong(f)
+    router.push({ name: 'song', params: { id } })
+  } catch (err) { error.value = String(err) }
+  finally { uploading.value = false }
 }
 
 async function toggleStar(song) {
@@ -167,6 +181,10 @@ const pageInfo = () => {
       autofocus
     />
     <span class="pill" v-if="facets.count">{{ facets.count.toLocaleString() }} songs indexed</span>
+    <label v-if="auth.canWrite" class="upload-btn" :class="{ busy: uploading }">
+      {{ uploading ? 'Uploading…' : '+ Upload' }}
+      <input type="file" accept=".gp,.gpx,.gp5,.mscz,.mscx" @change="onUpload" :disabled="uploading" hidden />
+    </label>
   </div>
 
   <div class="ptype-bar" v-if="patternsOnly">

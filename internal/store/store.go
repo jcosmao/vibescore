@@ -555,6 +555,13 @@ func (s *Store) ClearCaches() error {
 	return err
 }
 
+// IDByRelPath returns the song id for a rel_path (0, sql.ErrNoRows if absent).
+func (s *Store) IDByRelPath(rel string) (int64, error) {
+	var id int64
+	err := s.db.QueryRow(`SELECT id FROM songs WHERE rel_path = ?`, rel).Scan(&id)
+	return id, err
+}
+
 // ClearCache drops one song's cached JSON, so it is re-parsed on the next read.
 func (s *Store) ClearCache(id int64) error {
 	s.wmu.Lock()
