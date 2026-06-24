@@ -111,10 +111,14 @@ export function usePlayback({ props, view, meta, emit }) {
     const p = String(s || '4/4').split('/').map(Number)
     return [p[0] > 0 ? p[0] : 4, p[1] > 0 ? p[1] : 4]
   }
+  // beats/bar from the FIRST bar's signature (empty = 4/4). meta.time_signatures
+  // is a sorted set, so its [0] can be a rare meter like "2/4" — don't use it.
+  // Read `view` (not flatBars, which is declared later) to avoid a TDZ on the
+  // immediate clicks watch below.
   const beatsPerBar = computed(() => {
-    const ts = (meta.value.time_signatures || [])[0] || '4/4'
-    const n = parseInt(ts, 10)
-    return n > 0 ? n : 4
+    const sec = (view.value.sections || [])[0]
+    const first = sec && sec.bars && sec.bars[0]
+    return parseSig((first && first.sig) || '4/4')[0]
   })
 
   // metronome: volume + per-beat click pattern (0 off, 1 click, 2 accent)
@@ -771,14 +775,14 @@ export function usePlayback({ props, view, meta, emit }) {
     midiBeatTimes = []
     if (!midiPlayer || !midiPlayer.ppq) return
     const ppq = midiPlayer.ppq
-    const def = (meta.value.time_signatures || [])[0] || '4/4'
     const fb = flatBars.value
     // Accumulate ticks bar by bar so each bar's own time signature is honoured
     // (a 2/4 bar is half a 4/4 bar); the bar grid + metronome stay in sync.
+    // Empty sig means 4/4 (the parser leaves the default empty).
     let tick = 0
     for (let k = 0; k < fb.length; k++) {
       midiBarTimes.push(midiPlayer.ticksToSeconds(tick))
-      const [num, den] = parseSig(fb[k].sig || def)
+      const [num, den] = parseSig(fb[k].sig || '4/4')
       const beatTicks = ppq * 4 / den
       for (let j = 0; j < num; j++) midiBeatTimes.push(midiPlayer.ticksToSeconds(tick + j * beatTicks))
       tick += num * beatTicks
