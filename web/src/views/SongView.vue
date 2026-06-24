@@ -54,25 +54,23 @@ async function toggleStar() {
   }
 }
 
-async function shift(delta) {
+// Transpose applies locally right away (so read-only users can transpose too);
+// it's only persisted server-side for writers.
+async function setTransposeLocal(n) {
   if (!song.value) return
-  const n = Math.max(-11, Math.min(11, transpose.value + delta))
+  song.value = { ...song.value, transpose: n }
+  if (!auth.canWrite) return
   try {
     await setTranspose(props.id, n)
-    song.value = { ...song.value, transpose: n }
   } catch (e) {
     error.value = String(e)
   }
 }
-async function resetTranspose() {
+function shift(delta) {
   if (!song.value) return
-  try {
-    await setTranspose(props.id, 0)
-    song.value = { ...song.value, transpose: 0 }
-  } catch (e) {
-    error.value = String(e)
-  }
+  setTransposeLocal(Math.max(-11, Math.min(11, transpose.value + delta)))
 }
+function resetTranspose() { setTransposeLocal(0) }
 
 watch(() => props.id, (id) => load(id), { immediate: true })
 </script>
@@ -91,11 +89,11 @@ watch(() => props.id, (id) => load(id), { immediate: true })
         :title="!auth.canWrite ? 'Read-only access' : starred ? 'Remove from worked-on songs' : 'Mark as worked on'"
       >{{ starred ? '★' : '☆' }}</span>
       <span class="transpose">
-        <button @click="shift(-1)" :disabled="!auth.canWrite" :title="auth.canWrite ? 'Transpose down' : 'Read-only access'">−</button>
-        <span class="amt" :class="{ on: transpose !== 0, disabled: !auth.canWrite }" @click="auth.canWrite && resetTranspose()" title="Reset">
+        <button @click="shift(-1)" title="Transpose down">−</button>
+        <span class="amt" :class="{ on: transpose !== 0 }" @click="resetTranspose()" title="Reset">
           {{ transpose > 0 ? '+' + transpose : transpose }}
         </span>
-        <button @click="shift(1)" :disabled="!auth.canWrite" :title="auth.canWrite ? 'Transpose up' : 'Read-only access'">+</button>
+        <button @click="shift(1)" title="Transpose up">+</button>
       </span>
       <span class="top-actions">
         <button v-if="!song.note" class="ico" @click="addNote" :disabled="!auth.canWrite" :title="auth.canWrite ? 'Add a note' : 'Read-only access'">
