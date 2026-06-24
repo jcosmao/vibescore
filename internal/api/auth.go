@@ -123,7 +123,10 @@ func identityFromCtx(c echo.Context) identity {
 // authMiddleware resolves the caller, stashes the identity, and enforces the
 // role on mutating requests. Reads (GET/HEAD/OPTIONS) are always allowed.
 // adminPaths holds route patterns (c.Path()) that require admin rights.
-func (a AuthConfig) authMiddleware(adminPaths map[string]bool) echo.MiddlewareFunc {
+// roPaths holds mutating route patterns that even read-only callers may invoke
+// (server-side derived artifacts, not user content — e.g. on-demand MIDI
+// generation so a reader can play a song).
+func (a AuthConfig) authMiddleware(adminPaths, roPaths map[string]bool) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			id := identity{Role: RoleAdmin} // disabled auth -> full access
@@ -135,6 +138,9 @@ func (a AuthConfig) authMiddleware(adminPaths map[string]bool) echo.MiddlewareFu
 			switch c.Request().Method {
 			case http.MethodGet, http.MethodHead, http.MethodOptions:
 				return next(c)
+			}
+			if roPaths[c.Path()] {
+				return next(c) // derived artifact, allowed for any reader
 			}
 			if !id.Role.canWrite() {
 				return echo.NewHTTPError(http.StatusForbidden, "read-only access")

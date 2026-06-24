@@ -75,6 +75,10 @@ func (s *Server) Register(e *echo.Echo) {
 		"/api/soundfont/upload":     true, // admin: upload a soundfont
 		"/api/soundfont/select":     true, // admin: set the global default
 		"/api/soundfont/file/:name": true, // DELETE is admin (GET is open: handled first)
+	}, map[string]bool{
+		// read-only callers may trigger MIDI generation so they can play a song
+		// (it only writes the derived .mid, like a cache).
+		"/api/songs/:id/midi/generate": true,
 	}))
 	g.GET("/me", s.getMe)
 	g.GET("/songs", s.searchSongs)
