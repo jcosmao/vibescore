@@ -44,6 +44,8 @@ export function usePlayback({ props, view, meta, emit }) {
   const hasLoop = computed(() => loopEnabled.value && loopEnd.value >= loopStart.value)
   // Patterns (bass/drum exercises) always loop and never stop on their own.
   const isPattern = computed(() => props.song && props.song.category === 'pattern')
+  // keep MIDI playback pitch in step with the (semitone) chart transposition
+  watch(() => props.song && props.song.transpose, (n) => { if (midiPlayer) midiPlayer.setTranspose(n || 0) })
   function setLoopRegion(a, b) {
     loopStart.value = Math.min(a, b)
     loopEnd.value = Math.max(a, b)
@@ -982,6 +984,7 @@ export function usePlayback({ props, view, meta, emit }) {
       midiPlayer.setMasterGain(midiFx.gain)
       midiPlayer.setMasterReverb(midiFx.reverb)
       midiPlayer.setMasterChorus(midiFx.chorus)
+      midiPlayer.setTranspose((props.song && props.song.transpose) || 0) // match the chart
       midiDur.value = midiPlayer.duration
       midiBpm.value = midiPlayer.midiBpm || 120
       // Default the playback tempo to the SONG's tempo (the .mid is generated from

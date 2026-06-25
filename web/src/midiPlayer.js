@@ -178,6 +178,15 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
     },
     setMute(g, m) { const c = synth.midiChannels[g]; if (c) c.setSystemParameter('isMuted', m) },
     setVolume(g, v) { const c = synth.midiChannels[g]; if (c) c.setSystemParameter('gain', Math.max(0, v)) },
+    // Transpose playback by `semitones` (to match a transposed chart). Applied to
+    // every melodic channel; drum channels (ch 10) are left untouched.
+    setTranspose(semitones) {
+      const n = Math.round(semitones || 0)
+      for (const g of channels) {
+        const c = synth.midiChannels[g]
+        if (c) c.setSystemParameter('keyShift', (g % 16) === 9 ? 0 : n)
+      }
+    },
     play() { seq.play() },
     pause() { seq.pause() },
     stop() { seq.pause(); seq.currentTime = 0 },
