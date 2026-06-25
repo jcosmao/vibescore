@@ -848,21 +848,31 @@ export function usePlayback({ props, view, meta, emit }) {
   // mute is per channel; solo too. With ≥1 solo, only soloed channels sound.
   const midiMute = new Set()
   const midiSoloSet = new Set()
-  const midiRev = {} // g -> reverb send 0..127 (our own state; CC91 isn't read back)
-  const midiVol = {} // g -> channel gain (our own state, to persist/restore)
+  const MIDI_FILTER_MID = 64 // CC74 neutral
+  const midiRev = {}    // g -> reverb send 0..127
+  const midiChorusCh = {} // g -> chorus send 0..127
+  const midiFilter = {} // g -> CC74 brightness 0..127 (64 = neutral)
+  const midiVol = {}    // g -> channel gain (our own state, to persist/restore)
   function applyMidiMix() {
     if (!midiPlayer) return
     const anySolo = midiSoloSet.size > 0
     midiChannels.value = midiPlayer.channelInfo().map((r) => {
       const eff = midiMute.has(r.g) || (anySolo && !midiSoloSet.has(r.g))
       midiPlayer.setMute(r.g, eff)
-      // (re)post the reverb send: the file's own CC91 (written by the sequencer at
-      // t=0) can stomp ours, so we re-apply it here (called again ~300ms after play).
+      // (re)post our per-channel sends: the file's own CCs (written by the
+      // sequencer at t=0) can stomp ours, so we re-apply here (also ~300ms after play).
       const rev = midiRev[r.g] != null ? midiRev[r.g] : MIDI_REV_BASE
-      midiRev[r.g] = rev
+      const cho = midiChorusCh[r.g] != null ? midiChorusCh[r.g] : 0
+      const filt = midiFilter[r.g] != null ? midiFilter[r.g] : MIDI_FILTER_MID
+      midiRev[r.g] = rev; midiChorusCh[r.g] = cho; midiFilter[r.g] = filt
       midiPlayer.setChannelReverb(r.g, rev)
+      midiPlayer.setChannelChorus(r.g, cho)
+      midiPlayer.setChannelFilter(r.g, filt)
       if (midiVol[r.g] == null) midiVol[r.g] = r.gain
-      return { ...r, gain: midiVol[r.g], muted: midiMute.has(r.g), solo: midiSoloSet.has(r.g), reverb: rev }
+      return {
+        ...r, gain: midiVol[r.g], muted: midiMute.has(r.g), solo: midiSoloSet.has(r.g),
+        reverb: rev, chorus: cho, filter: filt,
+      }
     })
   }
   function refreshMidiChannels() { applyMidiMix() } // re-read names/gain + re-apply mix
@@ -876,6 +886,8 @@ export function usePlayback({ props, view, meta, emit }) {
         s: midiSoloSet.has(g) ? 1 : 0,
         v: midiVol[g] != null ? midiVol[g] : 1,
         r: midiRev[g] != null ? midiRev[g] : MIDI_REV_BASE,
+        c: midiChorusCh[g] != null ? midiChorusCh[g] : 0,
+        f: midiFilter[g] != null ? midiFilter[g] : MIDI_FILTER_MID,
       }
     }
     return { master: { ...midiFx }, ch }
@@ -890,6 +902,8 @@ export function usePlayback({ props, view, meta, emit }) {
       if (c.s) midiSoloSet.add(g)
       if (c.v != null) { midiVol[g] = c.v; midiPlayer.setVolume(g, c.v) }
       if (c.r != null) midiRev[g] = c.r
+      if (c.c != null) midiChorusCh[g] = c.c
+      if (c.f != null) midiFilter[g] = c.f
     }
   }
   let midiMixTimer = null
@@ -926,7 +940,25 @@ export function usePlayback({ props, view, meta, emit }) {
     midiRev[g] = val
     midiPlayer.setChannelReverb(g, val)
     const row = midiChannels.value.find((r) => r.g === g)
-    if (row) row.reverb = val // update the slider without a full refresh
+    if (row) row.reverb = val
+    persistMidiMix()
+  }
+  function setMidiChorus(g, v) {
+    if (!midiPlayer) return
+    const val = Math.max(0, Math.min(127, Math.round(v)))
+    midiChorusCh[g] = val
+    midiPlayer.setChannelChorus(g, val)
+    const row = midiChannels.value.find((r) => r.g === g)
+    if (row) row.chorus = val
+    persistMidiMix()
+  }
+  function setMidiFilter(g, v) {
+    if (!midiPlayer) return
+    const val = Math.max(0, Math.min(127, Math.round(v)))
+    midiFilter[g] = val
+    midiPlayer.setChannelFilter(g, val)
+    const row = midiChannels.value.find((r) => r.g === g)
+    if (row) row.filter = val
     persistMidiMix()
   }
   watch(midiTempo, (v) => { if (midiPlayer && v > 0) midiPlayer.setTempo(v / midiBpm.value) })
@@ -1220,7 +1252,8 @@ export function usePlayback({ props, view, meta, emit }) {
     theoTime, fmtTime, stopBacking, resyncClicks,
     // MIDI backing
     hasMidi, midiCur, midiDur, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
-    midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll, setMidiVolume, setMidiReverb, refreshMidiChannels,
+    midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
+    setMidiVolume, setMidiReverb, setMidiChorus, setMidiFilter, refreshMidiChannels,
     midiFx, // master mastering: gain / reverb / chorus
     // transport actions
     togglePlay, restart, onBarClick, navBar, navSection,

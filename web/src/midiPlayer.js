@@ -146,6 +146,9 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
     // 0..127. Lets each mixer row dial its own reverb into the master reverb bus.
     setChannelReverb(g, v) { synth.controllerChange(g, 91, Math.max(0, Math.min(127, v | 0))) },
     setChannelChorus(g, v) { synth.controllerChange(g, 93, Math.max(0, Math.min(127, v | 0))) },
+    // CC74 = sound brightness / low-pass cutoff. 64 = neutral, <64 darker
+    // (filters highs), >64 brighter (opens the filter).
+    setChannelFilter(g, v) { synth.controllerChange(g, 74, Math.max(0, Math.min(127, v | 0))) },
     // Output level (0..1) of a channel, for a VU meter. Uses peak amplitude with a
     // perceptual (sqrt) curve so quiet/medium notes are clearly visible and loud
     // ones near the top — RMS was far too flat.

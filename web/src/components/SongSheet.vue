@@ -2,6 +2,7 @@
 import { computed, reactive, ref, onMounted, onUnmounted } from 'vue'
 import ChordDiagram from './ChordDiagram.vue'
 import SongNote from './SongNote.vue'
+import Knob from './Knob.vue'
 import { chordDegree, degreeRank, degreeColorIndex, diatonicChords } from '../music.js'
 import { chordShape, transposeSong } from '../chordlib.js'
 import { usePlayback } from '../usePlayback.js'
@@ -237,7 +238,8 @@ const {
   detectTempo, onLoadTrack, removeTrack, markSection, clearMarker, setMarker,
   theoTime, fmtTime,
   hasMidi, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
-  midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll, setMidiVolume, setMidiReverb, refreshMidiChannels,
+  midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
+  setMidiVolume, setMidiReverb, setMidiChorus, setMidiFilter, refreshMidiChannels,
   midiFx,
   loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
   togglePlay, restart, onBarClick, navBar, navSection,
@@ -574,19 +576,16 @@ function tokenizeRow(row) {
       <span v-if="midiLoading" class="muted">Loading soundfont…</span>
       <span v-if="midiErr" class="midi-err">{{ midiErr }}</span>
     </div>
-    <!-- master mastering: output volume + reverb/chorus depth (built-in synth fx) -->
+    <!-- master: output volume (slider) + reverb/chorus depth (knobs) -->
     <div class="midi-master">
       <label title="Master output volume (before the limiter)">Vol
         <input type="range" min="0" max="1.2" step="0.01" :value="midiFx.gain"
           @input="midiFx.gain = Number($event.target.value)" /></label>
-      <label title="Master reverb amount">Reverb
-        <input type="range" min="0" max="2" step="0.01" :value="midiFx.reverb"
-          @input="midiFx.reverb = Number($event.target.value)" /></label>
-      <label title="Master chorus amount">Chorus
-        <input type="range" min="0" max="2" step="0.01" :value="midiFx.chorus"
-          @input="midiFx.chorus = Number($event.target.value)" /></label>
+      <span class="mk"><Knob :model-value="midiFx.reverb" @update:model-value="midiFx.reverb = $event" :min="0" :max="2" :default="1" title="Master reverb" /><b>Rev</b></span>
+      <span class="mk"><Knob :model-value="midiFx.chorus" @update:model-value="midiFx.chorus = $event" :min="0" :max="2" :default="1" title="Master chorus" /><b>Cho</b></span>
     </div>
-    <!-- per-instrument mixer: mute / solo / volume / reverb send per channel -->
+    <div class="midi-headrow"><span></span><span></span><span></span><span></span><span>vol</span><span>filt</span><span>rev</span><span>cho</span></div>
+    <!-- per-instrument mixer: mute / solo / VU / volume / filter / reverb / chorus -->
     <div class="midi-mixer" v-if="midiChannels.length">
       <div class="mrow" v-for="ch in midiChannels" :key="ch.g" :class="{ off: ch.muted }">
         <button class="chbtn" :class="{ on: ch.muted }" @click="toggleMidiMute(ch.g)" title="Mute">M</button>
@@ -595,8 +594,9 @@ function tokenizeRow(row) {
         <span class="mname">{{ ch.name }}</span>
         <input class="mvol" type="range" min="0" max="1.5" step="0.01" :value="ch.gain"
           @input="setMidiVolume(ch.g, Number($event.target.value))" :title="Math.round(ch.gain * 100) + '%'" />
-        <input class="mrev" type="range" min="0" max="127" step="1" :value="ch.reverb"
-          @input="setMidiReverb(ch.g, Number($event.target.value))" :title="'Reverb send ' + Math.round((ch.reverb||0)/127*100) + '%'" />
+        <Knob :model-value="ch.filter ?? 64" @update:model-value="setMidiFilter(ch.g, $event)" :min="0" :max="127" :default="64" color="var(--deg-2)" title="Filter — left: low-pass (cut highs), right: brighter" />
+        <Knob :model-value="ch.reverb ?? 0" @update:model-value="setMidiReverb(ch.g, $event)" :min="0" :max="127" :default="40" color="var(--deg-1)" title="Reverb send" />
+        <Knob :model-value="ch.chorus ?? 0" @update:model-value="setMidiChorus(ch.g, $event)" :min="0" :max="127" :default="0" color="var(--deg-3)" title="Chorus send" />
       </div>
       <div class="trow"><button @click="midiUnmuteAll">Unmute all</button></div>
     </div>
@@ -1213,17 +1213,22 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .loadtrack.disabled { opacity: .4; cursor: not-allowed; }
 .midi-badge { font-size: 10px; font-weight: 700; letter-spacing: .5px; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; }
 .midi-err { color: #e2555a; font-size: 12px; }
-.midi-mixer { display: flex; flex-direction: column; gap: 2px; max-width: 520px; }
-.midi-mixer .mrow { display: grid; grid-template-columns: auto auto 34px 1fr 120px 80px; gap: 8px; align-items: center; padding: 2px 0; }
+/* M | S | VU | name | volume | filter | reverb | chorus */
+.midi-mixer, .midi-headrow { max-width: 560px; }
+.midi-mixer { display: flex; flex-direction: column; gap: 2px; }
+.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: auto auto 34px 1fr 110px 28px 28px 28px; gap: 8px; align-items: center; }
+.midi-mixer .mrow { padding: 2px 0; }
+.midi-headrow { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .3px; padding: 2px 0; }
+.midi-headrow span { text-align: center; }
 .midi-mixer .vu { display: inline-block; width: 34px; height: 8px; border-radius: 3px; background: var(--border); overflow: hidden; }
 .midi-mixer .vu .vu-fill { display: block; height: 100%; background: linear-gradient(90deg, var(--deg-1), var(--accent)); transition: width .05s linear; }
 .midi-mixer .mname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .midi-mixer .mrow.off .mname { opacity: .4; }
 .midi-mixer .mvol { width: 100%; }
-.midi-mixer .mrev { width: 100%; accent-color: var(--muted); }
-.midi-master { display: flex; gap: 14px; flex-wrap: wrap; margin: 4px 0 8px; max-width: 520px; }
+.midi-master { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; margin: 4px 0 8px; max-width: 560px; }
 .midi-master label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .midi-master input[type=range] { width: 110px; }
+.midi-master .mk { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); }
 .midi-mixer .chbtn {
   width: 24px; height: 22px; padding: 0; border-radius: 6px; cursor: pointer;
   border: 1px solid var(--border); background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 600;
