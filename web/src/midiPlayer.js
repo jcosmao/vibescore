@@ -68,6 +68,12 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
   // glue/limiter catches those tutti peaks; busGain leaves headroom before it.
   const busGain = ctx.createGain()
   busGain.gain.value = 0.8 // master volume (also headroom before the limiter)
+  // Master tone: a high-shelf — left of centre cuts highs (darker), right boosts
+  // them (brighter). 0 dB = neutral.
+  const tone = ctx.createBiquadFilter()
+  tone.type = 'highshelf'
+  tone.frequency.value = 2500
+  tone.gain.value = 0
   const limiter = ctx.createDynamicsCompressor()
   limiter.threshold.value = -8
   limiter.knee.value = 6
@@ -75,7 +81,8 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
   limiter.attack.value = 0.003
   limiter.release.value = 0.25
   synth.connect(busGain)
-  busGain.connect(limiter)
+  busGain.connect(tone)
+  tone.connect(limiter)
   limiter.connect(ctx.destination)
 
   // Per-channel VU metering: tap each of the synth's 16 channel outputs with an
@@ -142,19 +149,12 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
     setMasterGain(v) { busGain.gain.value = Math.max(0, v == null ? 0.8 : v) },
     setMasterReverb(v) { synth.setSystemParameter('reverbGain', Math.max(0, v || 0)) },
     setMasterChorus(v) { synth.setSystemParameter('chorusGain', Math.max(0, v || 0)) },
+    // Master tone: knob 0..127 (64 = neutral) -> high-shelf gain ±18 dB.
+    setMasterTone(v) { tone.gain.value = ((Math.max(0, Math.min(127, v)) - 64) / 64) * 18 },
     // Per-channel effect SENDS via MIDI CC (91 = reverb depth, 93 = chorus depth),
     // 0..127. Lets each mixer row dial its own reverb into the master reverb bus.
     setChannelReverb(g, v) { synth.controllerChange(g, 91, Math.max(0, Math.min(127, v | 0))) },
     setChannelChorus(g, v) { synth.controllerChange(g, 93, Math.max(0, Math.min(127, v | 0))) },
-    // CC74 = brightness / low-pass cutoff (bipolar ±8 octaves around 64). On the
-    // dark side we also push CC71 (resonance) so the low-pass is clearly audible
-    // (a flat 2-pole sweep is easy to miss); the bright side stays clean.
-    setChannelFilter(g, v) {
-      const fc = Math.max(0, Math.min(127, v | 0))
-      synth.controllerChange(g, 74, fc)
-      const res = fc < 64 ? Math.min(127, 64 + Math.round((64 - fc) / 64 * 63)) : 64
-      synth.controllerChange(g, 71, res)
-    },
     // Output level (0..1) of a channel, for a VU meter. Uses peak amplitude with a
     // perceptual (sqrt) curve so quiet/medium notes are clearly visible and loud
     // ones near the top — RMS was far too flat.
@@ -204,6 +204,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
       try { synth.disconnectIndividualOutputs(analysers) } catch { /* ignore */ }
       try { synth.destroy() } catch { /* ignore */ }
       try { busGain.disconnect() } catch { /* ignore */ }
+      try { tone.disconnect() } catch { /* ignore */ }
       try { limiter.disconnect() } catch { /* ignore */ }
     },
   }

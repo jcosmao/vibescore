@@ -86,7 +86,7 @@ export function usePlayback({ props, view, meta, emit }) {
   // reverb SEND (CC91) posted on every channel at load, because GuitarPro/
   // MuseScore exports often carry little/no send — without it the master reverb
   // gain has nothing to act on.
-  const MIDI_FX_DEFAULTS = { gain: 0.8, reverb: 1, chorus: 1 }
+  const MIDI_FX_DEFAULTS = { gain: 0.8, reverb: 1, chorus: 1, tone: 64 }
   const MIDI_REV_BASE = 40 // 0..127
   const midiFx = reactive({ ...MIDI_FX_DEFAULTS, ...readMidiFx() })
   function readMidiFx() {
@@ -98,6 +98,7 @@ export function usePlayback({ props, view, meta, emit }) {
       midiPlayer.setMasterGain(midiFx.gain)
       midiPlayer.setMasterReverb(midiFx.reverb)
       midiPlayer.setMasterChorus(midiFx.chorus)
+      midiPlayer.setMasterTone(midiFx.tone)
     }
     persistMidiMix()
   }, { deep: true })
@@ -848,10 +849,8 @@ export function usePlayback({ props, view, meta, emit }) {
   // mute is per channel; solo too. With ≥1 solo, only soloed channels sound.
   const midiMute = new Set()
   const midiSoloSet = new Set()
-  const MIDI_FILTER_MID = 64 // CC74 neutral
   const midiRev = {}    // g -> reverb send 0..127
   const midiChorusCh = {} // g -> chorus send 0..127
-  const midiFilter = {} // g -> CC74 brightness 0..127 (64 = neutral)
   const midiVol = {}    // g -> channel gain (our own state, to persist/restore)
   function applyMidiMix() {
     if (!midiPlayer) return
@@ -863,15 +862,13 @@ export function usePlayback({ props, view, meta, emit }) {
       // sequencer at t=0) can stomp ours, so we re-apply here (also ~300ms after play).
       const rev = midiRev[r.g] != null ? midiRev[r.g] : MIDI_REV_BASE
       const cho = midiChorusCh[r.g] != null ? midiChorusCh[r.g] : 0
-      const filt = midiFilter[r.g] != null ? midiFilter[r.g] : MIDI_FILTER_MID
-      midiRev[r.g] = rev; midiChorusCh[r.g] = cho; midiFilter[r.g] = filt
+      midiRev[r.g] = rev; midiChorusCh[r.g] = cho
       midiPlayer.setChannelReverb(r.g, rev)
       midiPlayer.setChannelChorus(r.g, cho)
-      midiPlayer.setChannelFilter(r.g, filt)
       if (midiVol[r.g] == null) midiVol[r.g] = r.gain
       return {
         ...r, gain: midiVol[r.g], muted: midiMute.has(r.g), solo: midiSoloSet.has(r.g),
-        reverb: rev, chorus: cho, filter: filt,
+        reverb: rev, chorus: cho,
       }
     })
   }
@@ -887,7 +884,6 @@ export function usePlayback({ props, view, meta, emit }) {
         v: midiVol[g] != null ? midiVol[g] : 1,
         r: midiRev[g] != null ? midiRev[g] : MIDI_REV_BASE,
         c: midiChorusCh[g] != null ? midiChorusCh[g] : 0,
-        f: midiFilter[g] != null ? midiFilter[g] : MIDI_FILTER_MID,
       }
     }
     return { master: { ...midiFx }, ch }
@@ -903,7 +899,6 @@ export function usePlayback({ props, view, meta, emit }) {
       if (c.v != null) { midiVol[g] = c.v; midiPlayer.setVolume(g, c.v) }
       if (c.r != null) midiRev[g] = c.r
       if (c.c != null) midiChorusCh[g] = c.c
-      if (c.f != null) midiFilter[g] = c.f
     }
   }
   let midiMixTimer = null
@@ -950,15 +945,6 @@ export function usePlayback({ props, view, meta, emit }) {
     midiPlayer.setChannelChorus(g, val)
     const row = midiChannels.value.find((r) => r.g === g)
     if (row) row.chorus = val
-    persistMidiMix()
-  }
-  function setMidiFilter(g, v) {
-    if (!midiPlayer) return
-    const val = Math.max(0, Math.min(127, Math.round(v)))
-    midiFilter[g] = val
-    midiPlayer.setChannelFilter(g, val)
-    const row = midiChannels.value.find((r) => r.g === g)
-    if (row) row.filter = val
     persistMidiMix()
   }
   watch(midiTempo, (v) => { if (midiPlayer && v > 0) midiPlayer.setTempo(v / midiBpm.value) })
@@ -1016,6 +1002,7 @@ export function usePlayback({ props, view, meta, emit }) {
       midiPlayer.setMasterGain(midiFx.gain)
       midiPlayer.setMasterReverb(midiFx.reverb)
       midiPlayer.setMasterChorus(midiFx.chorus)
+      midiPlayer.setMasterTone(midiFx.tone)
       midiPlayer.setTranspose((props.song && props.song.transpose) || 0) // match the chart
       midiDur.value = midiPlayer.duration
       midiBpm.value = midiPlayer.midiBpm || 120
@@ -1253,7 +1240,7 @@ export function usePlayback({ props, view, meta, emit }) {
     // MIDI backing
     hasMidi, midiCur, midiDur, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
     midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
-    setMidiVolume, setMidiReverb, setMidiChorus, setMidiFilter, refreshMidiChannels,
+    setMidiVolume, setMidiReverb, setMidiChorus, refreshMidiChannels,
     midiFx, // master mastering: gain / reverb / chorus
     // transport actions
     togglePlay, restart, onBarClick, navBar, navSection,

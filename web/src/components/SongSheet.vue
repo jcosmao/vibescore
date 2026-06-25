@@ -239,7 +239,7 @@ const {
   theoTime, fmtTime,
   hasMidi, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
   midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
-  setMidiVolume, setMidiReverb, setMidiChorus, setMidiFilter, refreshMidiChannels,
+  setMidiVolume, setMidiReverb, setMidiChorus, refreshMidiChannels,
   midiFx,
   loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
   togglePlay, restart, onBarClick, navBar, navSection,
@@ -581,10 +581,11 @@ function tokenizeRow(row) {
       <label title="Master output volume (before the limiter)">Vol
         <input type="range" min="0" max="1.2" step="0.01" :value="midiFx.gain"
           @input="midiFx.gain = Number($event.target.value)" /></label>
+      <span class="mk"><Knob :model-value="midiFx.tone" @update:model-value="midiFx.tone = $event" :min="0" :max="127" :default="64" color="var(--deg-2)" title="Master tone — left darker, right brighter" /><b>Tone</b></span>
       <span class="mk"><Knob :model-value="midiFx.reverb" @update:model-value="midiFx.reverb = $event" :min="0" :max="2" :default="1" title="Master reverb" /><b>Rev</b></span>
       <span class="mk"><Knob :model-value="midiFx.chorus" @update:model-value="midiFx.chorus = $event" :min="0" :max="2" :default="1" title="Master chorus" /><b>Cho</b></span>
     </div>
-    <div class="midi-headrow"><span></span><span></span><span></span><span></span><span>vol</span><span>filt</span><span>rev</span><span>cho</span></div>
+    <div class="midi-headrow"><span></span><span></span><span></span><span></span><span>vol</span><span>rev</span><span>cho</span></div>
     <!-- per-instrument mixer: mute / solo / VU / volume / filter / reverb / chorus -->
     <div class="midi-mixer" v-if="midiChannels.length">
       <div class="mrow" v-for="ch in midiChannels" :key="ch.g" :class="{ off: ch.muted }">
@@ -594,7 +595,6 @@ function tokenizeRow(row) {
         <span class="mname">{{ ch.name }}</span>
         <input class="mvol" type="range" min="0" max="1.5" step="0.01" :value="ch.gain"
           @input="setMidiVolume(ch.g, Number($event.target.value))" :title="Math.round(ch.gain * 100) + '%'" />
-        <Knob :model-value="ch.filter ?? 64" @update:model-value="setMidiFilter(ch.g, $event)" :min="0" :max="127" :default="64" color="var(--deg-2)" title="Filter — left: low-pass (cut highs), right: brighter" />
         <Knob :model-value="ch.reverb ?? 0" @update:model-value="setMidiReverb(ch.g, $event)" :min="0" :max="127" :default="40" color="var(--deg-1)" title="Reverb send" />
         <Knob :model-value="ch.chorus ?? 0" @update:model-value="setMidiChorus(ch.g, $event)" :min="0" :max="127" :default="0" color="var(--deg-3)" title="Chorus send" />
       </div>
@@ -1213,10 +1213,10 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .loadtrack.disabled { opacity: .4; cursor: not-allowed; }
 .midi-badge { font-size: 10px; font-weight: 700; letter-spacing: .5px; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; }
 .midi-err { color: #e2555a; font-size: 12px; }
-/* M | S | VU | name | volume | filter | reverb | chorus */
-.midi-mixer, .midi-headrow { max-width: 560px; }
+/* M | S | VU | name | volume | reverb | chorus */
+.midi-mixer, .midi-headrow { max-width: 520px; }
 .midi-mixer { display: flex; flex-direction: column; gap: 2px; }
-.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: auto auto 34px 1fr 110px 28px 28px 28px; gap: 8px; align-items: center; }
+.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: auto auto 34px 1fr 110px 28px 28px; gap: 8px; align-items: center; }
 .midi-mixer .mrow { padding: 2px 0; }
 .midi-headrow { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .3px; padding: 2px 0; }
 .midi-headrow span { text-align: center; }
