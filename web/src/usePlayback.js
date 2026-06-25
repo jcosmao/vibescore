@@ -88,12 +88,10 @@ export function usePlayback({ props, view, meta, emit }) {
   // gain has nothing to act on.
   const MIDI_FX_DEFAULTS = { gain: 0.8, reverb: 1, chorus: 1, tone: 64 }
   const MIDI_REV_BASE = 40 // 0..127
-  const midiFx = reactive({ ...MIDI_FX_DEFAULTS, ...readMidiFx() })
-  function readMidiFx() {
-    try { return JSON.parse(localStorage.getItem('midiFx') || '{}') } catch { return {} }
-  }
+  // Master fx are per-song (saved in midi_mix), not global. Start at defaults;
+  // ensureMidi loads the song's saved values.
+  const midiFx = reactive({ ...MIDI_FX_DEFAULTS })
   watch(midiFx, () => {
-    localStorage.setItem('midiFx', JSON.stringify(midiFx)) // last-used = default for new songs
     if (midiPlayer) {
       midiPlayer.setMasterGain(midiFx.gain)
       midiPlayer.setMasterReverb(midiFx.reverb)
@@ -889,7 +887,12 @@ export function usePlayback({ props, view, meta, emit }) {
     return { master: { ...midiFx }, ch }
   }
   function applyMidiMixData(d) {
+    // reset everything to defaults first, so nothing leaks between songs
     midiMute.clear(); midiSoloSet.clear()
+    for (const k of Object.keys(midiRev)) delete midiRev[k]
+    for (const k of Object.keys(midiChorusCh)) delete midiChorusCh[k]
+    for (const k of Object.keys(midiVol)) delete midiVol[k]
+    Object.assign(midiFx, MIDI_FX_DEFAULTS)
     if (!d) return
     if (d.master && typeof d.master === 'object') Object.assign(midiFx, d.master)
     for (const k of Object.keys(d.ch || {})) {
