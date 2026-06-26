@@ -511,6 +511,14 @@ func (s *Server) generateMidi(c echo.Context) error {
 	var genErr error
 	if engine == "gp2midi" {
 		genErr = runGp2midi(s.gp2midi, in, out)
+		// gp2midi can choke on some files; when the engine wasn't explicitly forced,
+		// fall back to MuseScore so generation still succeeds.
+		if genErr != nil && (engineReq == "" || engineReq == "auto") && s.mscore != "" {
+			log.Printf("midi: gp2midi failed (%v) — falling back to MuseScore", genErr)
+			_ = os.Remove(out)
+			engine = "musescore"
+			genErr = runMscore(s.mscore, in, out)
+		}
 	} else {
 		genErr = runMscore(s.mscore, in, out)
 	}

@@ -537,7 +537,10 @@ public class Format
                                 case TripletFeel.none:
                                     break;
                                 default:
-                                    throw new ArgumentOutOfRangeException(nameof(trip), trip, "Unknown enum value.");
+                                    // vibescore local patch: a triplet-feel bar can contain notes
+                                    // that don't match the feel's duration (the `when` guards above
+                                    // are false). Those notes simply get no swing — don't throw.
+                                    break;
                             }
                         }
 

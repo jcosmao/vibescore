@@ -11,3 +11,7 @@ still restored from nuget.org at build time.
 
 To update: re-copy `src/`, `LICENSE`, `README.md` from the upstream repo and
 bump the commit above.
+
+**Local patch:** Native/Format.cs default case in the triplet-feel switch was
+changed from `throw` to `break` — a triplet-feel bar can hold notes that do not
+match the feel duration; those get no swing instead of crashing.
