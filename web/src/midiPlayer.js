@@ -128,9 +128,11 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
     const p = program[g]
     return (p != null && GM_NAMES[p]) || 'Channel ' + (g + 1)
   }
-  // tempoChanges are ordered last->first, so the last entry is the initial tempo.
-  const tc = mid.tempoChanges || []
-  const midiBpm = tc.length ? tc[tc.length - 1].tempo : 120
+  // Initial tempo: derive it from the file's own tick->seconds map (the duration
+  // of the first quarter note). BasicMIDI inserts a synthetic 120 BPM default at
+  // tick 0 alongside the real event, so reading tempoChanges directly is unreliable.
+  const beatSec = mid.midiTicksToSeconds(mid.timeDivision || 480)
+  const midiBpm = beatSec > 0 ? 60 / beatSec : 120
 
   return {
     synth,
