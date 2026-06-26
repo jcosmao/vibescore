@@ -1,15 +1,36 @@
 // Package midi holds small, dependency-free helpers for Standard MIDI Files.
 package midi
 
+import "math"
+
+// humanLevel tunes how strongly Humanize varies the velocities.
+type humanLevel struct {
+	jitter     int     // peak +/- random spread
+	downAccent int     // added on a bar's downbeat
+	onAccent   int     // added on other on-beats
+	offAccent  int     // added (negative) off the beat
+	swellAmp   float64 // amplitude of a slow phrase swell (0 = none)
+}
+
+var humanLevels = map[int]humanLevel{
+	1: {jitter: 6, downAccent: 10, onAccent: 2, offAccent: -7, swellAmp: 0},
+	2: {jitter: 10, downAccent: 14, onAccent: 4, offAccent: -10, swellAmp: 7},
+}
+
 // Humanize adds musical velocity variation to a Standard MIDI File so a flat,
-// fixed-velocity export (MuseScore's headless render of a .gp/.mscz) sounds less
-// robotic. It accents downbeats, eases off-beats, and applies a small
-// DETERMINISTIC jitter (so regenerating the same file is stable). Only Note-On
-// velocity bytes are rewritten IN PLACE — delta-times, structure and chunk
-// lengths are untouched, so the file stays byte-length-compatible.
+// fixed-velocity export sounds less robotic. It accents downbeats, eases
+// off-beats, and applies a DETERMINISTIC jitter (so regenerating the same file
+// is stable). level 2 also adds a slow phrase swell and a wider dynamic range.
+// Only Note-On velocity bytes are rewritten IN PLACE — delta-times, structure
+// and chunk lengths are untouched, so the file stays byte-length-compatible.
 //
-// On any parse issue or for SMPTE-timed files it returns the input unchanged.
-func Humanize(data []byte) []byte {
+// On any parse issue, SMPTE-timed files, or an unknown level, it returns the
+// input unchanged (level 0 = off).
+func Humanize(data []byte, level int) []byte {
+	lv, ok := humanLevels[level]
+	if !ok {
+		return data
+	}
 	out := make([]byte, len(data))
 	copy(out, data)
 	if len(out) < 14 || string(out[0:4]) != "MThd" {
@@ -141,18 +162,24 @@ func Humanize(data []byte) []byte {
 		beatIndex := tickInBar / s.ticksPerBeat
 		onBeat := beatPos <= tol || s.ticksPerBeat-beatPos <= tol
 
-		accent := -7 // off-beat: lay back
+		accent := lv.offAccent
 		if onBeat {
 			if beatIndex == 0 {
-				accent = 10 // downbeat: push
+				accent = lv.downAccent
 			} else {
-				accent = 2
+				accent = lv.onAccent
 			}
 		}
 		h := hash(absTick, payload[0], status)
-		jitter := int(h%13) - 6 // deterministic -6..+6
+		jitter := int(h%uint32(2*lv.jitter+1)) - lv.jitter // deterministic +/- jitter
 
-		v := int(payload[1]) + accent + jitter
+		swell := 0
+		if lv.swellAmp > 0 {
+			bar := (absTick - s.tick) / s.ticksPerBar
+			swell = int(math.Round(lv.swellAmp * math.Sin(float64(bar)/8*2*math.Pi)))
+		}
+
+		v := int(payload[1]) + accent + jitter + swell
 		if v < 1 {
 			v = 1
 		} else if v > 127 {

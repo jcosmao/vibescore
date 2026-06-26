@@ -34,6 +34,7 @@ type Server struct {
 	backingDir   string // where uploaded backing tracks are stored
 	soundfontDir string // dir of uploadable .sf2/.sf3 soundfonts (on the data PVC)
 	mscore       string // MuseScore binary for .gp/.mscz -> .mid generation ("" = off)
+	gp2midi      string // GuitarProToMidi binary for .gp/.gpx -> .mid ("" = off)
 	auth         AuthConfig
 
 	reindex reindexState
@@ -49,7 +50,7 @@ type reindexState struct {
 
 // New creates an API server over the given store, collection root, the
 // directory where backing tracks are uploaded, and the auth configuration.
-func New(st *store.Store, root, backingDir, soundfontDir, mscore string, auth AuthConfig) *Server {
+func New(st *store.Store, root, backingDir, soundfontDir, mscore, gp2midi string, auth AuthConfig) *Server {
 	if backingDir != "" {
 		_ = os.MkdirAll(backingDir, 0o755)
 	}
@@ -57,13 +58,20 @@ func New(st *store.Store, root, backingDir, soundfontDir, mscore string, auth Au
 		_ = os.MkdirAll(soundfontDir, 0o755)
 	}
 	if mscore == "" {
-		log.Printf("midi generation: disabled (no -mscore)")
+		log.Printf("midi: MuseScore disabled (no -mscore)")
 	} else if !fileExists(mscore) {
-		log.Printf("midi generation: WARNING mscore not found at %q — generation will fail", mscore)
+		log.Printf("midi: WARNING MuseScore not found at %q", mscore)
 	} else {
-		log.Printf("midi generation: enabled (%s)", mscore)
+		log.Printf("midi: MuseScore enabled (%s)", mscore)
 	}
-	return &Server{st: st, root: root, backingDir: backingDir, soundfontDir: soundfontDir, mscore: mscore, auth: auth}
+	if gp2midi == "" {
+		log.Printf("midi: GuitarProToMidi disabled (no -gp2midi)")
+	} else if !fileExists(gp2midi) {
+		log.Printf("midi: WARNING GuitarProToMidi not found at %q", gp2midi)
+	} else {
+		log.Printf("midi: GuitarProToMidi enabled (%s)", gp2midi)
+	}
+	return &Server{st: st, root: root, backingDir: backingDir, soundfontDir: soundfontDir, mscore: mscore, gp2midi: gp2midi, auth: auth}
 }
 
 // Register mounts the API routes under /api on e.
@@ -72,6 +80,7 @@ func (s *Server) Register(e *echo.Echo) {
 	g.Use(s.auth.authMiddleware(map[string]bool{
 		"/api/reindex":              true,
 		"/api/clearcache":           true,
+		"/api/config":               true, // admin: set MIDI generation defaults
 		"/api/soundfont/upload":     true, // admin: upload a soundfont
 		"/api/soundfont/select":     true, // admin: set the global default
 		"/api/soundfont/file/:name": true, // DELETE is admin (GET is open: handled first)
@@ -113,6 +122,8 @@ func (s *Server) Register(e *echo.Echo) {
 	g.POST("/soundfont/select", s.selectSoundfont)
 	g.GET("/soundfont/file/:name", s.soundfontFile)
 	g.DELETE("/soundfont/file/:name", s.deleteSoundfont)
+	g.GET("/config", s.getConfig)
+	g.POST("/config", s.postConfig)
 	g.GET("/openapi.yaml", s.getOpenAPISpec)
 	g.GET("/docs", s.getDocs)
 	g.GET("/facets", s.getFacets)
@@ -428,15 +439,50 @@ func (s *Server) uploadMidi(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]bool{"has_midi": true})
 }
 
-// generateMidi converts the song's source .gp/.mscz to a .mid via MuseScore
-// (headless) and stores it as the song's MIDI backing.
+// isGuitarPro reports whether path is a Guitar Pro file (gp2midi reads these,
+// not MuseScore's .mscz).
+func isGuitarPro(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".gp", ".gpx", ".gp3", ".gp4", ".gp5":
+		return true
+	}
+	return false
+}
+
+// resolveEngine picks the converter for a source file given the requested engine
+// ("musescore"|"gp2midi"|"auto"|""). Returns "musescore", "gp2midi" or "".
+func (s *Server) resolveEngine(req, src string) string {
+	gpOK := s.gp2midi != "" && isGuitarPro(src)
+	msOK := s.mscore != ""
+	switch req {
+	case "gp2midi":
+		if gpOK {
+			return "gp2midi"
+		}
+		return "" // requested but unavailable for this file
+	case "musescore":
+		if msOK {
+			return "musescore"
+		}
+		return ""
+	default: // auto / empty: prefer gp2midi for Guitar Pro files, else MuseScore
+		if gpOK {
+			return "gp2midi"
+		}
+		if msOK {
+			return "musescore"
+		}
+		return ""
+	}
+}
+
+// generateMidi converts the song's source file to a .mid and stores it as the
+// song's MIDI backing. Query params (default to the server config): engine =
+// musescore|gp2midi|auto, humanizer = off|v1|v2.
 func (s *Server) generateMidi(c echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
-	}
-	if s.mscore == "" {
-		return echo.NewHTTPError(http.StatusNotImplemented, "MIDI generation not configured")
 	}
 	if s.root == "" || s.backingDir == "" {
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "server not configured for generation")
@@ -449,26 +495,174 @@ func (s *Server) generateMidi(c echo.Context) error {
 	if !fileExists(in) {
 		return echo.NewHTTPError(http.StatusNotFound, "source file missing")
 	}
+
+	def := s.midiDefaults()
+	engineReq := orStr(c.QueryParam("engine"), def.Engine)
+	humanReq := orStr(c.QueryParam("humanizer"), def.Humanizer)
+	engine := s.resolveEngine(engineReq, in)
+	if engine == "" {
+		return echo.NewHTTPError(http.StatusNotImplemented, "no MIDI converter available for this file")
+	}
+
 	out := s.midiPath(id)
 	_ = os.Remove(out)
-	log.Printf("midi: generating id=%d %q -> %q via %q", id, in, out, s.mscore)
+	log.Printf("midi: generating id=%d %q via %s (humanizer=%s)", id, in, engine, humanReq)
 	start := time.Now()
-	if err := runMscore(s.mscore, in, out); err != nil {
-		_ = os.Remove(out)
-		log.Printf("midi: generate FAILED id=%d after %s: %v", id, time.Since(start), err)
-		return echo.NewHTTPError(http.StatusInternalServerError, "generation failed: "+err.Error())
+	var genErr error
+	if engine == "gp2midi" {
+		genErr = runGp2midi(s.gp2midi, in, out)
+	} else {
+		genErr = runMscore(s.mscore, in, out)
 	}
-	// Humanize the flat MuseScore export (velocity accents + jitter) so playback
-	// sounds less robotic. Best-effort: on any read/write hiccup keep the raw file.
-	if raw, err := os.ReadFile(out); err == nil {
-		if h := midi.Humanize(raw); len(h) == len(raw) {
-			if err := os.WriteFile(out, h, 0o644); err != nil {
-				log.Printf("midi: humanize write failed id=%d: %v (kept raw export)", id, err)
+	if genErr != nil {
+		_ = os.Remove(out)
+		log.Printf("midi: generate FAILED id=%d after %s: %v", id, time.Since(start), genErr)
+		return echo.NewHTTPError(http.StatusInternalServerError, "generation failed: "+genErr.Error())
+	}
+	// Humanize the export (best-effort; on any hiccup keep the raw file).
+	if lvl := humanLevel(humanReq); lvl > 0 {
+		if raw, err := os.ReadFile(out); err == nil {
+			if h := midi.Humanize(raw, lvl); len(h) == len(raw) {
+				_ = os.WriteFile(out, h, 0o644)
 			}
 		}
 	}
 	log.Printf("midi: generated id=%d in %s", id, time.Since(start))
-	return c.JSON(http.StatusOK, map[string]bool{"has_midi": true})
+	return c.JSON(http.StatusOK, map[string]any{"has_midi": true, "engine": engine, "humanizer": humanReq})
+}
+
+// humanLevel maps a humanizer mode string to a Humanize level (0 = off).
+func humanLevel(mode string) int {
+	switch mode {
+	case "v1":
+		return 1
+	case "v2":
+		return 2
+	}
+	return 0
+}
+
+func orStr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// runGp2midi converts a Guitar Pro file to MIDI with the GuitarProToMidi binary,
+// which writes "<base>.mid" next to its input — so we run it in a temp dir on a
+// copy and move the result to out.
+func runGp2midi(bin, in, out string) error {
+	tmp, err := os.MkdirTemp("", "gp2midi")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	src := filepath.Join(tmp, filepath.Base(in))
+	if err := copyFile(in, src); err != nil {
+		return err
+	}
+	cmd := exec.Command(bin, src)
+	var buf bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &buf, &buf
+	if err := cmd.Run(); err != nil {
+		t := buf.String()
+		if len(t) > 600 {
+			t = t[len(t)-600:]
+		}
+		return fmt.Errorf("gp2midi exited (%v): %s", err, t)
+	}
+	mid := strings.TrimSuffix(src, filepath.Ext(src)) + ".mid"
+	if !isMIDIFile(mid) {
+		return fmt.Errorf("gp2midi produced no MIDI")
+	}
+	return copyFile(mid, out)
+}
+
+// copyFile copies src to dst (creating/truncating dst).
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
+}
+
+// midiConfig holds the global default MIDI-generation settings.
+type midiConfig struct {
+	Engine    string `json:"engine"`    // auto|musescore|gp2midi
+	Humanizer string `json:"humanizer"` // off|v1|v2
+}
+
+func (s *Server) midiCfgPath() string {
+	if s.soundfontDir == "" {
+		return ""
+	}
+	return filepath.Join(s.soundfontDir, "midi-config.json")
+}
+
+// midiDefaults reads the stored defaults, falling back to auto/v1.
+func (s *Server) midiDefaults() midiConfig {
+	cfg := midiConfig{Engine: "auto", Humanizer: "v1"}
+	if p := s.midiCfgPath(); p != "" {
+		if b, err := os.ReadFile(p); err == nil {
+			_ = json.Unmarshal(b, &cfg)
+		}
+	}
+	if cfg.Engine == "" {
+		cfg.Engine = "auto"
+	}
+	if cfg.Humanizer == "" {
+		cfg.Humanizer = "v1"
+	}
+	return cfg
+}
+
+// getConfig reports the MIDI defaults and which engines are available.
+func (s *Server) getConfig(c echo.Context) error {
+	cfg := s.midiDefaults()
+	return c.JSON(http.StatusOK, map[string]any{
+		"engine":    cfg.Engine,
+		"humanizer": cfg.Humanizer,
+		"musescore": s.mscore != "",
+		"gp2midi":   s.gp2midi != "",
+	})
+}
+
+// postConfig sets the MIDI defaults (admin). Body: {engine, humanizer}.
+func (s *Server) postConfig(c echo.Context) error {
+	var cfg midiConfig
+	if err := c.Bind(&cfg); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
+	}
+	switch cfg.Engine {
+	case "auto", "musescore", "gp2midi":
+	default:
+		cfg.Engine = "auto"
+	}
+	switch cfg.Humanizer {
+	case "off", "v1", "v2":
+	default:
+		cfg.Humanizer = "v1"
+	}
+	p := s.midiCfgPath()
+	if p == "" {
+		return echo.NewHTTPError(http.StatusServiceUnavailable, "no soundfont dir configured")
+	}
+	b, _ := json.Marshal(cfg)
+	if err := os.WriteFile(p, b, 0o644); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.NoContent(http.StatusNoContent)
 }
 
 // isMIDIFile reports whether path starts with the "MThd" SMF header.

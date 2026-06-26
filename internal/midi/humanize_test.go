@@ -12,7 +12,7 @@ func TestHumanizeKeepsLengthAndVaries(t *testing.T) {
 	if err != nil {
 		t.Skipf("no test MIDI: %v", err)
 	}
-	out := Humanize(raw)
+	out := Humanize(raw, 1)
 	if len(out) != len(raw) {
 		t.Fatalf("length changed: %d -> %d", len(raw), len(out))
 	}
@@ -111,7 +111,7 @@ func TestHumanizeKeepsLengthAndVaries(t *testing.T) {
 	t.Logf("note-ons=%d changed=%d distinctVel=%d", len(rawV), changed, len(vels))
 
 	// Determinism: same input -> same output.
-	if string(Humanize(raw)) != string(out) {
+	if string(Humanize(raw, 1)) != string(out) {
 		t.Fatal("humanize is not deterministic")
 	}
 }
