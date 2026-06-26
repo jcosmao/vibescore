@@ -181,17 +181,10 @@ function chordColor(name) {
   return i >= 0 ? `var(--deg-${i})` : 'var(--muted)'
 }
 
-// Always 4 (4/4-equivalent) bars per line. The grid is laid out in quarter-note
-// sub-columns so a bar spans its own length: a 2/4 bar is half a 4/4 box, etc.
+// Always 4 bars per line regardless of time signature: each bar gets an equal
+// box so the grid stays at 4 measures/line for readability (visual only — tempo
+// and playback are unaffected).
 const barsPerLine = 4
-function barSpan(b) {
-  const s = b && b.sig
-  if (!s) return 4 // default 4/4
-  const p = String(s).split('/').map(Number)
-  const num = p[0] > 0 ? p[0] : 4
-  const den = p[1] > 0 ? p[1] : 4
-  return Math.max(1, Math.round(num * 4 / den))
-}
 
 // Per-bar render cells, carrying the chord forward across bars where the chord
 // track left no symbol (the chord is still played — e.g. the rhythm guitar
@@ -731,14 +724,14 @@ function tokenizeRow(row) {
     <div class="secrow">
       <div
         class="barchords"
-        :style="{ gridTemplateColumns: `repeat(${barsPerLine * 4}, minmax(0, 1fr))` }"
+        :style="{ gridTemplateColumns: `repeat(${barsPerLine}, minmax(0, 1fr))` }"
       >
         <div
           class="bar"
           v-for="(b, bi) in sec.bars"
           :key="bi"
           :data-bar="sec.start_bar + bi"
-          :style="{ gridColumn: 'span ' + barSpan(b) }"
+          :style="{ gridColumn: 'span 1' }"
           :class="{
             annotated: annMap[sec.start_bar + bi],
             playing: currentBar === sec.start_bar + bi,
