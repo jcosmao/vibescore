@@ -29,7 +29,6 @@ func main() {
 	backing := flag.String("backing", "", "directory for uploaded backing tracks (default: <db dir>/backing)")
 	soundfontDir := flag.String("soundfont-dir", envOr("SOUNDFONT_DIR", ""), "directory of uploadable .sf2/.sf3 soundfonts (default: <db dir>/soundfonts)")
 	mscore := flag.String("mscore", envOr("MSCORE", ""), "MuseScore binary for .gp/.mscz -> .mid generation (empty disables it)")
-	gp2midi := flag.String("gp2midi", envOr("GP2MIDI", ""), "GuitarProToMidi binary for .gp/.gpx -> .mid generation (empty disables it)")
 	dev := flag.Bool("dev", false, "enable permissive CORS for the Vite dev server")
 
 	// Header-based auth (populated by an upstream SSO proxy). Each -auth-*-group
@@ -81,7 +80,7 @@ func main() {
 	// the chain, but it skips /api so API routes are reached.
 	serveSPA(e, web.Dist())
 
-	api.New(st, *root, backingDir, sfDir, expandHome(*mscore), expandHome(*gp2midi), auth).Register(e)
+	api.New(st, *root, backingDir, sfDir, expandHome(*mscore), auth).Register(e)
 
 	log.Printf("vibescore listening on %s (db=%s, auth=%v)", *addr, *dbPath, auth.Enabled())
 	if err := e.Start(*addr); err != nil && !errors.Is(err, http.ErrServerClosed) {

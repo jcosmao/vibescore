@@ -25,15 +25,6 @@ RUN wget -q -O ms.AppImage "$MUSESCORE_URL" \
     && mv squashfs-root musescore \
     && rm ms.AppImage
 
-# --- build the vendored GuitarPro-to-Midi (.NET 9 AOT -> native binary) ---
-# Source lives in third_party/GuitarProToMidi (MIT), so the build never fetches
-# this tool from GitHub. NuGet packages still come from nuget.org.
-FROM mcr.microsoft.com/dotnet/sdk:9.0 AS gp2midi
-RUN apt-get update && apt-get install -y --no-install-recommends clang zlib1g-dev && rm -rf /var/lib/apt/lists/*
-COPY third_party/GuitarProToMidi /src/gp2midi
-WORKDIR /src/gp2midi
-RUN dotnet publish src/GuitarProToMidi.Console/GuitarProToMidi.csproj -c Release -r linux-x64 -o /out
-
 # --- the base runtime ---
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -47,13 +38,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxi6 libxcursor1 \
       # QtWebEngine / Chromium pulled in by MS4's start centre
       libnss3 libnspr4 libdrm2 libgbm1 libxshmfence1 libcups2 libsecret-1-0 \
-      # GuitarPro-to-Midi AOT binary runtime deps
-      libstdc++6 zlib1g libicu72 \
     && rm -rf /var/lib/apt/lists/*
-
-# vendored, AOT-compiled GuitarPro -> MIDI converter
-COPY --from=gp2midi /out/GuitarProToMidi /usr/local/bin/gp2midi
-RUN chmod a+rx /usr/local/bin/gp2midi
 # MuseScore/Qt read /etc/machine-id at startup; without it D-Bus errors out and
 # the process can crash (SIGBUS). Seed a stable id at build time.
 RUN cat /proc/sys/kernel/random/uuid | tr -d '-' > /etc/machine-id
@@ -75,7 +60,6 @@ RUN printf '%s\n' \
       > /usr/local/bin/mscore-convert && chmod +x /usr/local/bin/mscore-convert
 
 ENV HOME=/tmp \
-    MSCORE=/usr/local/bin/mscore-convert \
-    GP2MIDI=/usr/local/bin/gp2midi
+    MSCORE=/usr/local/bin/mscore-convert
 
 RUN useradd -r -m -d /home/app app && mkdir -p /data && chown app:app /data

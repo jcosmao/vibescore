@@ -601,7 +601,6 @@ function tokenizeRow(row) {
         <select v-model="regenEngine" :disabled="!auth.canWrite">
           <option value="">default</option>
           <option value="auto">auto</option>
-          <option value="gp2midi">GuitarPro→MIDI</option>
           <option value="musescore">MuseScore</option>
         </select>
       </label>

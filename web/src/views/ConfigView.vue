@@ -6,7 +6,7 @@ import { reindex, reindexStatus, clearCache, prefetchSoundfont, soundfontInfo, s
 import { auth } from '../auth.js'
 
 // --- MIDI generation defaults ----------------------------------------------
-const midiCfg = ref({ engine: 'auto', humanizer: 'v1', musescore: false, gp2midi: false })
+const midiCfg = ref({ engine: 'auto', humanizer: 'v1', musescore: false })
 async function loadMidiCfg() { try { midiCfg.value = await getMidiConfig() } catch { /* ignore */ } }
 onMounted(loadMidiCfg)
 async function saveMidiCfg() {
@@ -96,8 +96,7 @@ onUnmounted(() => poll && clearInterval(poll))
         <div class="row">
           <label>Engine
             <select v-model="midiCfg.engine" @change="saveMidiCfg">
-              <option value="auto">Auto (GuitarPro→MIDI for .gp, MuseScore for .mscz)</option>
-              <option value="gp2midi" :disabled="!midiCfg.gp2midi">GuitarPro→MIDI{{ midiCfg.gp2midi ? '' : ' (not installed)' }}</option>
+              <option value="auto">Auto</option>
               <option value="musescore" :disabled="!midiCfg.musescore">MuseScore{{ midiCfg.musescore ? '' : ' (not installed)' }}</option>
             </select>
           </label>
@@ -105,7 +104,7 @@ onUnmounted(() => poll && clearInterval(poll))
             <select v-model="midiCfg.humanizer" @change="saveMidiCfg">
               <option value="off">Off</option>
               <option value="v1">v1 (accents + jitter)</option>
-              <option value="v2">v2 (wider dynamics + swell)</option>
+              <option value="v2">v2 (wider dynamics)</option>
             </select>
           </label>
         </div>
