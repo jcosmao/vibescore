@@ -1,26 +1,23 @@
 // Package midi holds small, dependency-free helpers for Standard MIDI Files.
 package midi
 
-import "math"
-
 // humanLevel tunes how strongly Humanize varies the velocities.
 type humanLevel struct {
-	jitter     int     // peak +/- random spread
-	downAccent int     // added on a bar's downbeat
-	onAccent   int     // added on other on-beats
-	offAccent  int     // added (negative) off the beat
-	swellAmp   float64 // amplitude of a slow phrase swell (0 = none)
+	jitter     int // peak +/- random spread
+	downAccent int // added on a bar's downbeat
+	onAccent   int // added on other on-beats
+	offAccent  int // added (negative) off the beat
 }
 
 var humanLevels = map[int]humanLevel{
-	1: {jitter: 6, downAccent: 10, onAccent: 2, offAccent: -7, swellAmp: 0},
-	2: {jitter: 10, downAccent: 14, onAccent: 4, offAccent: -10, swellAmp: 7},
+	1: {jitter: 6, downAccent: 10, onAccent: 2, offAccent: -7},
+	2: {jitter: 12, downAccent: 16, onAccent: 4, offAccent: -12}, // wider dynamics
 }
 
 // Humanize adds musical velocity variation to a Standard MIDI File so a flat,
 // fixed-velocity export sounds less robotic. It accents downbeats, eases
 // off-beats, and applies a DETERMINISTIC jitter (so regenerating the same file
-// is stable). level 2 also adds a slow phrase swell and a wider dynamic range.
+// is stable). level 2 uses a wider dynamic range than level 1.
 // Only Note-On velocity bytes are rewritten IN PLACE — delta-times, structure
 // and chunk lengths are untouched, so the file stays byte-length-compatible.
 //
@@ -173,13 +170,7 @@ func Humanize(data []byte, level int) []byte {
 		h := hash(absTick, payload[0], status)
 		jitter := int(h%uint32(2*lv.jitter+1)) - lv.jitter // deterministic +/- jitter
 
-		swell := 0
-		if lv.swellAmp > 0 {
-			bar := (absTick - s.tick) / s.ticksPerBar
-			swell = int(math.Round(lv.swellAmp * math.Sin(float64(bar)/8*2*math.Pi)))
-		}
-
-		v := int(payload[1]) + accent + jitter + swell
+		v := int(payload[1]) + accent + jitter
 		if v < 1 {
 			v = 1
 		} else if v > 127 {
