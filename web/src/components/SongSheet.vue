@@ -295,6 +295,9 @@ const trackLoading = computed(() => loading.value)
 // Play button shows a loader while either the backing audio or the MIDI engine
 // (soundfont + .mid) is still loading.
 const busy = computed(() => loading.value || midiLoading.value)
+// per-song MIDI regeneration options ('' = use the server default)
+const regenEngine = ref('')
+const regenHuman = ref('')
 
 // inline name editing + drag-reorder of stems (local UI state)
 const editingTid = ref(null)
@@ -594,7 +597,23 @@ function tokenizeRow(row) {
       <div class="trow"><button @click="midiUnmuteAll">Unmute all</button></div>
     </div>
     <div class="trow fields">
-      <button @click="genMidi" :disabled="!auth.canWrite || midiLoading" title="Regenerate from the score">Regenerate</button>
+      <label class="regopt" title="Generation engine (default = server config)">Engine
+        <select v-model="regenEngine" :disabled="!auth.canWrite">
+          <option value="">default</option>
+          <option value="auto">auto</option>
+          <option value="gp2midi">GuitarPro→MIDI</option>
+          <option value="musescore">MuseScore</option>
+        </select>
+      </label>
+      <label class="regopt" title="Humanizer mode (default = server config)">Humanizer
+        <select v-model="regenHuman" :disabled="!auth.canWrite">
+          <option value="">default</option>
+          <option value="off">off</option>
+          <option value="v1">v1</option>
+          <option value="v2">v2</option>
+        </select>
+      </label>
+      <button @click="genMidi({ engine: regenEngine, humanizer: regenHuman })" :disabled="!auth.canWrite || midiLoading" title="Regenerate from the score with these options">Regenerate</button>
       <label class="loadtrack repl" :class="{ disabled: !auth.canWrite }">Replace .mid
         <input type="file" accept=".mid,.midi,audio/midi" @change="onLoadMidi" :disabled="!auth.canWrite" hidden /></label>
       <button @click="removeMidi" :disabled="!auth.canWrite" title="Remove MIDI backing">Remove</button>
@@ -1146,6 +1165,7 @@ h3.fold.open .caret { transform: rotate(90deg); }
 }
 .txtfield:focus { outline: none; border-color: var(--accent); }
 .cfgpanel .trow.fields label { display: inline-flex; align-items: center; gap: 6px; }
+.cfgpanel .regopt select { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; }
 /* name | slider | value, one control per row */
 .cfgpanel label { display: grid; grid-template-columns: 78px 1fr 52px; align-items: center; gap: 10px; }
 .cfgpanel label > input[type='range'] { width: 100%; }

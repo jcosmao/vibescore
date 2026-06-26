@@ -2,8 +2,17 @@
 // Global configuration (admin): the default MIDI soundfont and reindexing.
 // More settings will land here later.
 import { ref, onMounted, onUnmounted } from 'vue'
-import { reindex, reindexStatus, clearCache, prefetchSoundfont, soundfontInfo, selectSoundfont, uploadSoundfont, deleteSoundfont } from '../api.js'
+import { reindex, reindexStatus, clearCache, prefetchSoundfont, soundfontInfo, selectSoundfont, uploadSoundfont, deleteSoundfont, getMidiConfig, setMidiConfig } from '../api.js'
 import { auth } from '../auth.js'
+
+// --- MIDI generation defaults ----------------------------------------------
+const midiCfg = ref({ engine: 'auto', humanizer: 'v1', musescore: false, gp2midi: false })
+async function loadMidiCfg() { try { midiCfg.value = await getMidiConfig() } catch { /* ignore */ } }
+onMounted(loadMidiCfg)
+async function saveMidiCfg() {
+  try { await setMidiConfig({ engine: midiCfg.value.engine, humanizer: midiCfg.value.humanizer }) }
+  catch (e) { alert(String(e)) }
+}
 
 // --- default soundfont -----------------------------------------------------
 const sf = ref({ present: false, selected: '', files: [] })
@@ -78,6 +87,27 @@ onUnmounted(() => poll && clearInterval(poll))
             <input type="file" accept=".sf2,.sf3" @change="onUploadSf" hidden />
           </label>
           <button v-if="sf.selected" class="btn danger" @click="onDeleteSf">Delete selected</button>
+        </div>
+      </section>
+
+      <section>
+        <h3>MIDI generation defaults</h3>
+        <p class="muted small">Engine + humanizer used when generating a song's MIDI (can be overridden per song).</p>
+        <div class="row">
+          <label>Engine
+            <select v-model="midiCfg.engine" @change="saveMidiCfg">
+              <option value="auto">Auto (GuitarPro→MIDI for .gp, MuseScore for .mscz)</option>
+              <option value="gp2midi" :disabled="!midiCfg.gp2midi">GuitarPro→MIDI{{ midiCfg.gp2midi ? '' : ' (not installed)' }}</option>
+              <option value="musescore" :disabled="!midiCfg.musescore">MuseScore{{ midiCfg.musescore ? '' : ' (not installed)' }}</option>
+            </select>
+          </label>
+          <label>Humanizer
+            <select v-model="midiCfg.humanizer" @change="saveMidiCfg">
+              <option value="off">Off</option>
+              <option value="v1">v1 (accents + jitter)</option>
+              <option value="v2">v2 (wider dynamics + swell)</option>
+            </select>
+          </label>
         </div>
       </section>
 

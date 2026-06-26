@@ -1099,7 +1099,10 @@ export function usePlayback({ props, view, meta, emit }) {
     midiGenFailed = false // an explicit attempt clears the auto-retry guard
     midiLoading.value = true
     try {
-      await generateMidi(props.songId)
+      const gen = {}
+      if (opts.engine) gen.engine = opts.engine
+      if (opts.humanizer) gen.humanizer = opts.humanizer
+      await generateMidi(props.songId, gen)
       if (midiPlayer) { midiPlayer.destroy(); midiPlayer = null }
       hasMidi.value = true
       source.value = 'midi'

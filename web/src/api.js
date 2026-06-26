@@ -187,10 +187,23 @@ export async function deleteMidi(id) {
   const r = await fetch(songMidiUrl(id), { method: 'DELETE' })
   if (!r.ok && r.status !== 204) throw new Error('midi delete failed: ' + r.status)
 }
-export async function generateMidi(id) {
-  const r = await fetch(songMidiUrl(id) + '/generate', { method: 'POST' })
+export async function generateMidi(id, opts = {}) {
+  const r = await fetch(songMidiUrl(id) + '/generate?' + qs(opts), { method: 'POST' })
   if (!r.ok) throw new Error('midi generate failed: ' + r.status + ' ' + (await r.text().catch(() => '')))
   return r.json()
+}
+
+// Global MIDI generation defaults (engine, humanizer) + which engines exist.
+export async function getMidiConfig() {
+  const r = await fetch('/api/config')
+  if (!r.ok) throw new Error('config fetch failed: ' + r.status)
+  return r.json()
+}
+export async function setMidiConfig(cfg) {
+  const r = await fetch('/api/config', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cfg),
+  })
+  if (!r.ok && r.status !== 204) throw new Error('config save failed: ' + r.status)
 }
 // Soundfonts: a server-side library (uploaded via the UI, stored on the data
 // PVC); one is the global default used for MIDI playback.
