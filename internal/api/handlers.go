@@ -549,20 +549,10 @@ func orStr(a, b string) string {
 	return b
 }
 
-// runGp2midi converts a Guitar Pro file to MIDI with the GuitarProToMidi binary,
-// which writes "<base>.mid" next to its input — so we run it in a temp dir on a
-// copy and move the result to out.
+// runGp2midi converts a Guitar Pro file to MIDI with the GuitarProToMidi binary
+// (-o writes straight to out, -f overwrites).
 func runGp2midi(bin, in, out string) error {
-	tmp, err := os.MkdirTemp("", "gp2midi")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(tmp)
-	src := filepath.Join(tmp, filepath.Base(in))
-	if err := copyFile(in, src); err != nil {
-		return err
-	}
-	cmd := exec.Command(bin, src)
+	cmd := exec.Command(bin, "-f", "-o", out, in)
 	var buf bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &buf, &buf
 	if err := cmd.Run(); err != nil {
@@ -572,29 +562,10 @@ func runGp2midi(bin, in, out string) error {
 		}
 		return fmt.Errorf("gp2midi exited (%v): %s", err, t)
 	}
-	mid := strings.TrimSuffix(src, filepath.Ext(src)) + ".mid"
-	if !isMIDIFile(mid) {
+	if !isMIDIFile(out) {
 		return fmt.Errorf("gp2midi produced no MIDI")
 	}
-	return copyFile(mid, out)
-}
-
-// copyFile copies src to dst (creating/truncating dst).
-func copyFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
+	return nil
 }
 
 // midiConfig holds the global default MIDI-generation settings.
