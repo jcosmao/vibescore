@@ -6,7 +6,6 @@ import SongView from './views/SongView.vue'
 import MidiTest from './views/MidiTest.vue'
 import CreateView from './views/CreateView.vue'
 import ConfigView from './views/ConfigView.vue'
-import TunerView from './views/TunerView.vue'
 import './style.css'
 
 const router = createRouter({
@@ -17,7 +16,6 @@ const router = createRouter({
     { path: '/midi', name: 'midi', component: MidiTest },
     { path: '/create', name: 'create', component: CreateView },
     { path: '/config', name: 'config', component: ConfigView },
-    { path: '/tuner', name: 'tuner', component: TunerView },
   ],
 })
 
