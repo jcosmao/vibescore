@@ -9,6 +9,7 @@ import (
 	"flag"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -30,6 +31,7 @@ func main() {
 	soundfontDir := flag.String("soundfont-dir", envOr("SOUNDFONT_DIR", ""), "directory of uploadable .sf2/.sf3 soundfonts (default: <db dir>/soundfonts)")
 	mscore := flag.String("mscore", envOr("MSCORE", ""), "MuseScore binary for .gp/.mscz -> .mid generation (empty disables it)")
 	dev := flag.Bool("dev", false, "enable permissive CORS for the Vite dev server")
+	maxUpload := flag.String("max-upload", envOr("MAX_UPLOAD", "512M"), "max request body size (caps uploads; raise for large soundfonts)")
 
 	// Header-based auth (populated by an upstream SSO proxy). Each -auth-*-group
 	// accepts a comma-separated list. Auth turns on once ro/rw groups are set.
@@ -71,8 +73,34 @@ func main() {
 	e.HideBanner = true
 	e.Use(middleware.Recover())
 	e.Use(middleware.Logger())
+	// Cap request bodies to stop an unauthenticated disk-fill DoS via uploads.
+	e.Use(middleware.BodyLimit(*maxUpload))
+	// Security response headers. CSP allows what the app actually needs: blob:
+	// for Web Audio worklets, wasm-unsafe-eval for the synth wasm, inline styles
+	// for the Vue SPA. Tighten if you remove any of those features.
+	e.Use(middleware.SecureWithConfig(middleware.SecureConfig{
+		ContentTypeNosniff: "nosniff",
+		XFrameOptions:      "SAMEORIGIN",
+		ContentSecurityPolicy: "default-src 'self'; " +
+			"script-src 'self' 'wasm-unsafe-eval' blob:; " +
+			"style-src 'self' 'unsafe-inline'; " +
+			"img-src 'self' data: blob:; " +
+			"media-src 'self' data: blob:; " +
+			"font-src 'self' data:; " +
+			"connect-src 'self' data: blob:; " +
+			"worker-src 'self' blob:; " +
+			"object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
+	}))
 	if *dev {
 		e.Use(middleware.CORS())
+	}
+
+	// Loud warning: auth disabled while listening on a non-loopback address means
+	// every caller is treated as admin and can reach reindex/upload/delete.
+	if !auth.Enabled() && !isLoopbackAddr(*addr) {
+		log.Printf("WARNING: auth is DISABLED and listening on %s (not loopback): "+
+			"every request is granted ADMIN. Set AUTH_RO_GROUP/AUTH_RW_GROUP or "+
+			"bind to 127.0.0.1, and ensure the SSO proxy strips client Remote-* headers.", *addr)
 	}
 
 	// Serve the embedded SPA (static assets + index.html fallback) for every
@@ -96,6 +124,26 @@ func expandHome(p string) string {
 		}
 	}
 	return p
+}
+
+// isLoopbackAddr reports whether a listen address binds only to loopback (so a
+// disabled-auth instance is not actually exposed). Conservative: an empty host
+// (":8080") binds all interfaces and counts as non-loopback.
+func isLoopbackAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = strings.TrimSuffix(addr, ":")
+	}
+	if host == "" {
+		return false // ":8080" -> all interfaces
+	}
+	if host == "localhost" {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback()
+	}
+	return false
 }
 
 // envOr returns the environment variable named key, or def when it is unset.

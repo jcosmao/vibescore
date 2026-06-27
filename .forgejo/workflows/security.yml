@@ -1,0 +1,90 @@
+# Security checks for every push / PR.
+# Forgejo Actions is GitHub-Actions-compatible; runs on a self-hosted runner.
+# Fails the build on HIGH/CRITICAL findings. Mirrors `make security` locally.
+name: security
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # --- Go: known-vuln scan (reachable CVEs) + SAST + lint --------------------
+  go:
+    runs-on: docker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: govulncheck (Go stdlib + deps, reachability-aware)
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          "$(go env GOPATH)/bin/govulncheck" ./...
+      - name: gosec (Go SAST)
+        run: |
+          go install github.com/securego/gosec/v2/cmd/gosec@latest
+          "$(go env GOPATH)/bin/gosec" -severity medium -confidence medium ./...
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v6
+        with:
+          version: latest
+
+  # --- JS: install from the lockfile + advisory audit -----------------------
+  web:
+    runs-on: docker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+      - name: npm ci (lockfile-pinned, no implicit upgrades)
+        working-directory: web
+        run: npm ci
+      - name: npm audit (fail on high)
+        working-directory: web
+        run: npm audit --audit-level=high
+
+  # --- Cross-ecosystem: one scan over go.sum AND package-lock.json ----------
+  osv:
+    runs-on: docker
+    steps:
+      - uses: actions/checkout@v4
+      - name: OSV-Scanner (Go + npm lockfiles)
+        uses: google/osv-scanner-action/osv-scanner-action@v2
+        with:
+          scan-args: |-
+            --recursive
+            --skip-git
+            ./
+
+  # --- Filesystem: dependency CVEs + leaked secrets -------------------------
+  trivy-fs:
+    runs-on: docker
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trivy filesystem + secret scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+
+  # --- Dockerfile lint (unpinned base, root user, bad practices) ------------
+  hadolint:
+    runs-on: docker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile
+      - uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile.base

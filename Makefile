@@ -13,7 +13,8 @@ NET        ?= host
 BASE_IMAGE ?= jcosmao/musescore:3.6.2
 
 .PHONY: all web build server indexer index serve dev test tidy clean clear-cache \
-        docker-base docker docker-push docker-all docker-base-push
+        docker-base docker docker-push docker-all docker-base-push \
+        security security-go security-web deps-check
 
 all: web build
 
@@ -54,6 +55,34 @@ tidy:
 
 clean:
 	rm -rf bin $(DB) $(DB)-wal $(DB)-shm
+
+# --- Security -------------------------------------------------------------- #
+# Same checks the CI runs, runnable before you push. Tools are installed on
+# demand into $(go env GOPATH)/bin; osv-scanner falls back to a skip if absent.
+GOBIN := $(shell go env GOPATH)/bin
+
+security: security-go security-web ## Run all local security checks.
+
+security-go:
+	@command -v $(GOBIN)/govulncheck >/dev/null || go install golang.org/x/vuln/cmd/govulncheck@latest
+	$(GOBIN)/govulncheck ./...
+	@command -v $(GOBIN)/gosec >/dev/null || go install github.com/securego/gosec/v2/cmd/gosec@latest
+	$(GOBIN)/gosec -severity medium -confidence medium ./...
+	@command -v $(GOBIN)/golangci-lint >/dev/null || go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
+	$(GOBIN)/golangci-lint run
+	@if command -v osv-scanner >/dev/null; then osv-scanner -r --skip-git .; else echo "osv-scanner not installed, skip (install: go install github.com/google/osv-scanner/cmd/osv-scanner@latest)"; fi
+
+security-web:
+	cd web && npm ci && npm audit --audit-level=high
+
+# Show available upgrades for both ecosystems. Renovate enforces the 7-day
+# supply-chain cooldown on the PRs it opens; this target is just visibility.
+deps-check:
+	@echo "== npm (web) =="
+	@cd web && npm outdated || true
+	@echo "== go modules =="
+	@go list -m -u all 2>/dev/null | grep '\[' || echo "go modules up to date"
+	@echo "Renovate applies the 7-day cooldown automatically when opening upgrade PRs."
 
 # --- Docker ---------------------------------------------------------------- #
 # Heavy base (Debian + MuseScore + Qt libs). Build/push rarely (MS version bump).

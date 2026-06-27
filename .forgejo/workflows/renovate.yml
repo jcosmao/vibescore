@@ -1,0 +1,40 @@
+# Self-hosted Renovate against this Forgejo instance.
+# Opens PRs to upgrade Go + npm deps, honoring the 7-day cooldown in
+# renovate.json. Runs nightly + on demand.
+#
+# Required repo/org secrets (Settings -> Actions -> Secrets):
+#   RENOVATE_TOKEN  - access token of a bot account with repo write + PR perms.
+#   GITHUB_COM_TOKEN - (optional) a github.com read token so Renovate can fetch
+#                      changelogs/release notes for deps hosted on GitHub.
+name: renovate
+
+on:
+  schedule:
+    - cron: "0 2 * * *"   # nightly 02:00
+  workflow_dispatch:
+    inputs:
+      logLevel:
+        description: "Renovate log level"
+        default: "info"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  renovate:
+    runs-on: docker
+    container:
+      image: renovate/renovate:latest
+    env:
+      # Talk to this Forgejo instance (Gitea-compatible platform).
+      RENOVATE_PLATFORM: gitea
+      RENOVATE_ENDPOINT: ${{ github.server_url }}/api/v1
+      RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+      GITHUB_COM_TOKEN: ${{ secrets.GITHUB_COM_TOKEN }}
+      RENOVATE_AUTODISCOVER: "false"
+      RENOVATE_REPOSITORIES: ${{ github.repository }}
+      LOG_LEVEL: ${{ github.event.inputs.logLevel || 'info' }}
+    steps:
+      - name: Run Renovate
+        run: renovate

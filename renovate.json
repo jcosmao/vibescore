@@ -1,0 +1,29 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "_comment": "Supply-chain cooldown: never adopt a release younger than 7 days, so a poisoned package pulled+yanked within days is never installed. Applies to npm AND Go modules.",
+  "minimumReleaseAge": "7 days",
+  "internalChecksFilter": "strict",
+  "dependencyDashboard": true,
+  "labels": ["dependencies"],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 5am on monday"]
+  },
+  "vulnerabilityAlerts": {
+    "_comment": "Escape hatch: a release fixing a known CVE (OSV) bypasses the 7-day cooldown so you are not left vulnerable. Set minimumReleaseAge to \"7 days\" here too if you want ZERO exceptions.",
+    "minimumReleaseAge": "0 days",
+    "labels": ["dependencies", "security"]
+  },
+  "packageRules": [
+    {
+      "matchManagers": ["gomod"],
+      "postUpdateOptions": ["gomodTidy"]
+    },
+    {
+      "_comment": "Pin Docker base images to a digest and keep the digest fresh (also under cooldown).",
+      "matchDatasources": ["docker"],
+      "pinDigests": true
+    }
+  ]
+}
