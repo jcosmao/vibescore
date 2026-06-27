@@ -606,25 +606,18 @@ export function usePlayback({ props, view, meta, emit }) {
     src.connect(bp).connect(g).connect(ctx.destination)
     src.start(when); src.stop(when + dur)
   }
-  // Schedules a two-bar count-in then calls done() on the next downbeat. The
-  // second bar clicks every beat; the first bar clicks every OTHER beat for even
-  // meters ("1 x 1 x" in 4/4) but every beat for odd meters (3/4, 5/4…) where the
-  // every-other pattern is lopsided. Skips straight to done() when disabled.
+  // Schedules a fixed 4-click count-in at the playback tempo, then calls done()
+  // on the beat after the 4th click (regardless of meter). Skips straight to
+  // done() when disabled.
   function runCountIn(done) {
     cancelCountIn()
     if (!countIn.value) { done(); return }
     ensureCtx()
     const go = () => {
-      const bpb = beatsPerBar.value || 4
       const spb = 60 / Math.max(20, Math.round(tempo.value) || 90)
       const t0 = actx.currentTime + 0.12
-      const total = bpb * 2
-      const everyOther = bpb % 2 === 0
-      for (let k = 0; k < total; k++) {
-        const bib = k % bpb
-        const play = k >= bpb || !everyOther || bib % 2 === 0
-        if (play) countStick(t0 + k * spb)
-      }
+      const total = 4
+      for (let k = 0; k < total; k++) countStick(t0 + k * spb)
       const ms = Math.max(0, (t0 + total * spb - actx.currentTime) * 1000)
       countTimer = setTimeout(() => { countTimer = null; done() }, ms)
     }
