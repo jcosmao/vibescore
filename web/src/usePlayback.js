@@ -643,10 +643,17 @@ export function usePlayback({ props, view, meta, emit }) {
     startClicks()
     loopBacking()
   }
-  function startBacking() {
+  async function startBacking() {
     const bar = hasLoop.value ? loopStart.value : startBar.value
     const t0 = bar ? Math.max(0, indexToTime(Math.max(0, idxOfBar(bar)))) : 0
-    playing.value = true // show "playing" during the count-in
+    playing.value = true // show "playing" while loading + during the count-in
+    // Decode the mp3 BEFORE the count-in so playback starts the instant the
+    // count-in ends — otherwise the buffer load lands between the count-in and
+    // bar 1, leaving an audible dead gap.
+    ensureCtx()
+    try { await actx.resume() } catch (e) { /* ignore */ }
+    if (!buffersReady.value) await loadBuffers()
+    if (!playing.value) return // user hit stop while loading
     runCountIn(() => { if (playing.value) playFrom(t0) })
   }
   function loopBacking() {
