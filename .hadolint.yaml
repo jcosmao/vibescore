@@ -1,0 +1,10 @@
+# hadolint config for the security workflow's Dockerfile lint.
+ignored:
+  # The runtime stage is `FROM ${BASE_IMAGE}` whose ARG default is explicitly
+  # tagged (jcosmao/musescore:3.6.2). hadolint can't resolve the ARG, so it
+  # false-flags the image as untagged.
+  - DL3006
+  # debian:bookworm-slim base: apt package versions are intentionally not pinned
+  # (brittle on a rolling stable suite). Dependency CVEs are covered by the
+  # trivy-fs and osv jobs, not by lockstep apt pinning.
+  - DL3008

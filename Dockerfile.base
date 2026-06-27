@@ -41,7 +41,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 # MuseScore/Qt read /etc/machine-id at startup; without it D-Bus errors out and
 # the process can crash (SIGBUS). Seed a stable id at build time.
-RUN cat /proc/sys/kernel/random/uuid | tr -d '-' > /etc/machine-id
+RUN tr -d '-' < /proc/sys/kernel/random/uuid > /etc/machine-id
 
 COPY --from=musescore /opt/musescore /opt/musescore
 # Extracted files are 0744/0700 root; the pod runs as a non-owner uid (1000) and
@@ -51,6 +51,9 @@ RUN chmod -R a+rX /opt/musescore
 # Run MuseScore under a throwaway X server (xvfb) with a private XDG_RUNTIME_DIR.
 # QTWEBENGINE_DISABLE_SANDBOX: MS4's bundled Chromium can't create a sandbox in a
 # locked-down container and would abort/hang otherwise.
+# Single quotes below are intentional: $(id -u) and $XDG_RUNTIME_DIR must be
+# written literally into the script and expand at runtime, not at build time.
+# hadolint ignore=SC2016
 RUN printf '%s\n' \
       '#!/bin/sh' \
       'export XDG_RUNTIME_DIR="/tmp/xdg-$(id -u)"' \
