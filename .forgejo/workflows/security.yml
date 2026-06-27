@@ -35,9 +35,13 @@ jobs:
           go install github.com/securego/gosec/v2/cmd/gosec@latest
           "$(go env GOPATH)/bin/gosec" -severity medium -confidence medium -exclude=G115 ./...
       - name: golangci-lint
-        uses: https://github.com/golangci/golangci-lint-action@v6
-        with:
-          version: latest
+        # Install via `go install` so the linter is compiled with this job's Go
+        # toolchain (from go.mod). The prebuilt golangci-lint-action binaries lag
+        # the Go release and refuse a go.mod whose target Go is newer than the Go
+        # they were built with ("language version ... lower than targeted").
+        run: |
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+          "$(go env GOPATH)/bin/golangci-lint" run ./...
 
   # --- JS: install from the lockfile + advisory audit -----------------------
   web:
@@ -62,9 +66,10 @@ jobs:
       - name: OSV-Scanner (Go + npm lockfiles)
         uses: https://github.com/google/osv-scanner-action/osv-scanner-action@v2.3.8
         with:
+          # --skip-git was removed in osv-scanner v2 (it no longer scans git
+          # commit history by default), so it's dropped here.
           scan-args: |-
             --recursive
-            --skip-git
             ./
 
   # --- Filesystem: dependency CVEs + leaked secrets -------------------------
