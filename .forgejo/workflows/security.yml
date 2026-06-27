@@ -31,7 +31,7 @@ jobs:
           go install github.com/securego/gosec/v2/cmd/gosec@latest
           "$(go env GOPATH)/bin/gosec" -severity medium -confidence medium ./...
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v6
+        uses: https://github.com/golangci/golangci-lint-action@v6
         with:
           version: latest
 
@@ -56,7 +56,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: OSV-Scanner (Go + npm lockfiles)
-        uses: google/osv-scanner-action/osv-scanner-action@v2
+        uses: https://github.com/google/osv-scanner-action/osv-scanner-action@v2
         with:
           scan-args: |-
             --recursive
@@ -69,7 +69,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Trivy filesystem + secret scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: https://github.com/aquasecurity/trivy-action@0.28.0
         with:
           scan-type: fs
           scanners: vuln,secret,misconfig
@@ -82,9 +82,9 @@ jobs:
     runs-on: docker
     steps:
       - uses: actions/checkout@v4
-      - uses: hadolint/hadolint-action@v3.1.0
+      - uses: https://github.com/hadolint/hadolint-action@v3.1.0
         with:
           dockerfile: Dockerfile
-      - uses: hadolint/hadolint-action@v3.1.0
+      - uses: https://github.com/hadolint/hadolint-action@v3.1.0
         with:
           dockerfile: Dockerfile.base
