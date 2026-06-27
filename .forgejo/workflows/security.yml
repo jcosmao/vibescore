@@ -60,7 +60,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: OSV-Scanner (Go + npm lockfiles)
-        uses: https://github.com/google/osv-scanner-action/osv-scanner-action@v2
+        uses: https://github.com/google/osv-scanner-action/osv-scanner-action@v2.3.8
         with:
           scan-args: |-
             --recursive
