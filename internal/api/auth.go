@@ -42,6 +42,16 @@ type identity struct {
 	Role Role
 }
 
+// owner returns the identity's ownership key for per-user data (backing-track
+// uploads, MIDI mixes). Falls back to "local" for the disabled-auth / anonymous
+// case so single-user instances still get a stable owner.
+func (id identity) owner() string {
+	if id.User == "" {
+		return "local"
+	}
+	return id.User
+}
+
 // Enabled reports whether role enforcement is active.
 func (a AuthConfig) Enabled() bool {
 	return len(a.ROGroups) > 0 || len(a.RWGroups) > 0

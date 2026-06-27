@@ -212,8 +212,11 @@ func (s *Server) getSong(c echo.Context) error {
 	if row.BackingSync != "" {
 		backingSync = json.RawMessage(row.BackingSync)
 	}
+	// MIDI mix is per-user: the caller's saved mix wins, else the shared default.
 	var midiMix json.RawMessage
-	if row.MidiMix != "" {
+	if um, ok, _ := s.st.UserMidiMix(identityFromCtx(c).owner(), id); ok {
+		midiMix = json.RawMessage(um)
+	} else if row.MidiMix != "" {
 		midiMix = json.RawMessage(row.MidiMix)
 	}
 	tracks, _ := s.st.BackingTracks(id)
@@ -283,7 +286,7 @@ func (s *Server) addBackingTrack(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
 	defer src.Close()
-	tid, err := s.st.AddBackingTrack(id, name, "")
+	tid, err := s.st.AddBackingTrack(id, name, "", identityFromCtx(c).owner())
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
@@ -307,6 +310,17 @@ func (s *Server) addBackingTrack(c echo.Context) error {
 	return c.JSON(http.StatusOK, t)
 }
 
+// ownsTrack reports whether the caller may modify/delete a backing track. Admins
+// (and the disabled-auth single user) may touch any track; an RW user may only
+// touch tracks they uploaded themselves.
+func (s *Server) ownsTrack(c echo.Context, t store.BackingTrack) bool {
+	id := identityFromCtx(c)
+	if !s.auth.Enabled() || s.auth.canAdmin(id.Role) {
+		return true
+	}
+	return t.AddedBy == id.owner()
+}
+
 // updateBackingTrack updates a track's name, volume and mute state.
 func (s *Server) updateBackingTrack(c echo.Context) error {
 	tid, err := tidParam(c)
@@ -316,6 +330,9 @@ func (s *Server) updateBackingTrack(c echo.Context) error {
 	cur, err := s.st.GetBackingTrack(tid)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "track not found")
+	}
+	if !s.ownsTrack(c, cur) {
+		return echo.NewHTTPError(http.StatusForbidden, "not your track")
 	}
 	var body struct {
 		Name   *string  `json:"name"`
@@ -370,7 +387,14 @@ func (s *Server) deleteBackingTrack(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	if t, err := s.st.GetBackingTrack(tid); err == nil && t.Filename != "" {
+	t, err := s.st.GetBackingTrack(tid)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusNotFound, "track not found")
+	}
+	if !s.ownsTrack(c, t) {
+		return echo.NewHTTPError(http.StatusForbidden, "not your track")
+	}
+	if t.Filename != "" {
 		_ = os.Remove(filepath.Join(s.backingDir, t.Filename))
 	}
 	if err := s.st.DeleteBackingTrack(tid); err != nil {
@@ -891,7 +915,9 @@ func (s *Server) postMidiMix(c echo.Context) error {
 	if !json.Valid(body) {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid json")
 	}
-	if err := s.st.SetMidiMix(id, string(body)); err != nil {
+	// Per-user mix: each caller persists their own override (admins included);
+	// the shared song.midi_mix stays as the fallback default.
+	if err := s.st.SetUserMidiMix(identityFromCtx(c).owner(), id, string(body)); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	return c.NoContent(http.StatusNoContent)

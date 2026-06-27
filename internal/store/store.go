@@ -103,9 +103,18 @@ CREATE TABLE IF NOT EXISTS backing_tracks (
   filename TEXT NOT NULL,
   volume   REAL NOT NULL DEFAULT 1,
   muted    INTEGER NOT NULL DEFAULT 0,
-  sort     INTEGER NOT NULL DEFAULT 0
+  sort     INTEGER NOT NULL DEFAULT 0,
+  added_by TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_backing_song ON backing_tracks(song_id);
+
+-- Per-user MIDI mixer state, overriding the shared per-song midi_mix default.
+CREATE TABLE IF NOT EXISTS user_midi_mix (
+  user    TEXT NOT NULL,
+  song_id INTEGER NOT NULL,
+  mix     TEXT NOT NULL,
+  PRIMARY KEY (user, song_id)
+);
 `
 
 // Open opens (creating if needed) the index database at path.
@@ -152,6 +161,8 @@ func Open(path string) (*Store, error) {
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN category TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN pattern_type TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN midi_mix TEXT NOT NULL DEFAULT ''`)
+	// Ownership of backing tracks (empty for tracks added before multi-user).
+	_, _ = db.Exec(`ALTER TABLE backing_tracks ADD COLUMN added_by TEXT NOT NULL DEFAULT ''`)
 	// Seed the multi-track table from the legacy single backing column, so songs
 	// indexed before multi-track support keep their existing backing as track 1.
 	_, _ = db.Exec(`INSERT INTO backing_tracks (song_id, name, filename, volume, muted, sort)
@@ -610,11 +621,12 @@ type BackingTrack struct {
 	Volume   float64 `json:"volume"`
 	Muted    bool    `json:"muted"`
 	Sort     int     `json:"sort"`
+	AddedBy  string  `json:"added_by"` // SSO user who uploaded it ("" = legacy/local)
 }
 
 // BackingTracks returns a song's backing tracks ordered by sort then id.
 func (s *Store) BackingTracks(songID int64) ([]BackingTrack, error) {
-	rows, err := s.db.Query(`SELECT id, song_id, name, filename, volume, muted, sort
+	rows, err := s.db.Query(`SELECT id, song_id, name, filename, volume, muted, sort, added_by
 FROM backing_tracks WHERE song_id = ? ORDER BY sort, id`, songID)
 	if err != nil {
 		return nil, err
@@ -623,7 +635,7 @@ FROM backing_tracks WHERE song_id = ? ORDER BY sort, id`, songID)
 	var out []BackingTrack
 	for rows.Next() {
 		var t BackingTrack
-		if err := rows.Scan(&t.ID, &t.SongID, &t.Name, &t.Filename, &t.Volume, &t.Muted, &t.Sort); err != nil {
+		if err := rows.Scan(&t.ID, &t.SongID, &t.Name, &t.Filename, &t.Volume, &t.Muted, &t.Sort, &t.AddedBy); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -634,21 +646,21 @@ FROM backing_tracks WHERE song_id = ? ORDER BY sort, id`, songID)
 // GetBackingTrack returns a single backing track by id.
 func (s *Store) GetBackingTrack(id int64) (BackingTrack, error) {
 	var t BackingTrack
-	err := s.db.QueryRow(`SELECT id, song_id, name, filename, volume, muted, sort
-FROM backing_tracks WHERE id = ?`, id).Scan(&t.ID, &t.SongID, &t.Name, &t.Filename, &t.Volume, &t.Muted, &t.Sort)
+	err := s.db.QueryRow(`SELECT id, song_id, name, filename, volume, muted, sort, added_by
+FROM backing_tracks WHERE id = ?`, id).Scan(&t.ID, &t.SongID, &t.Name, &t.Filename, &t.Volume, &t.Muted, &t.Sort, &t.AddedBy)
 	return t, err
 }
 
 // AddBackingTrack inserts a new track for a song (appended after existing ones)
 // and returns its id. The filename is set later via SetBackingTrackFilename once
-// the id (used in the on-disk name) is known.
-func (s *Store) AddBackingTrack(songID int64, name, filename string) (int64, error) {
+// the id (used in the on-disk name) is known. addedBy records the uploader.
+func (s *Store) AddBackingTrack(songID int64, name, filename, addedBy string) (int64, error) {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	var maxSort sql.NullInt64
 	_ = s.db.QueryRow(`SELECT MAX(sort) FROM backing_tracks WHERE song_id = ?`, songID).Scan(&maxSort)
-	res, err := s.db.Exec(`INSERT INTO backing_tracks (song_id, name, filename, volume, muted, sort)
-VALUES (?,?,?,1,0,?)`, songID, name, filename, maxSort.Int64+1)
+	res, err := s.db.Exec(`INSERT INTO backing_tracks (song_id, name, filename, volume, muted, sort, added_by)
+VALUES (?,?,?,1,0,?,?)`, songID, name, filename, maxSort.Int64+1, addedBy)
 	if err != nil {
 		return 0, err
 	}
@@ -706,11 +718,40 @@ func (s *Store) SetBackingSync(id int64, sync string) error {
 	return err
 }
 
-// SetMidiMix stores the per-song MIDI mixer state (JSON blob).
+// SetMidiMix stores the shared per-song MIDI mixer state (JSON blob). Used as the
+// default seed; live edits go to user_midi_mix via SetUserMidiMix.
 func (s *Store) SetMidiMix(id int64, mix string) error {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	_, err := s.db.Exec(`UPDATE songs SET midi_mix = ? WHERE id = ?`, mix, id)
+	return err
+}
+
+// UserMidiMix returns a user's saved MIDI mixer state for a song, if any.
+func (s *Store) UserMidiMix(user string, songID int64) (string, bool, error) {
+	var mix string
+	err := s.db.QueryRow(`SELECT mix FROM user_midi_mix WHERE user = ? AND song_id = ?`, user, songID).Scan(&mix)
+	if err == sql.ErrNoRows {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return mix, true, nil
+}
+
+// SetUserMidiMix upserts a user's per-song MIDI mixer state. An empty mix removes
+// the override, so the user falls back to the shared default.
+func (s *Store) SetUserMidiMix(user string, songID int64, mix string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	if mix == "" {
+		_, err := s.db.Exec(`DELETE FROM user_midi_mix WHERE user = ? AND song_id = ?`, user, songID)
+		return err
+	}
+	_, err := s.db.Exec(`
+INSERT INTO user_midi_mix (user, song_id, mix) VALUES (?,?,?)
+ON CONFLICT(user, song_id) DO UPDATE SET mix = excluded.mix`, user, songID, mix)
 	return err
 }
 

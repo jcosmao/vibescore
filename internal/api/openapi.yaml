@@ -513,6 +513,7 @@ components:
         volume: { type: number, description: 'Linear gain 0..1' }
         muted: { type: boolean }
         sort: { type: integer }
+        added_by: { type: string, description: 'SSO user who uploaded it ("" = legacy/local). Only the uploader or an admin may modify/delete it.' }
 
     BackingSync:
       type: object

@@ -314,10 +314,22 @@ const busy = computed(() => loading.value || midiLoading.value)
 const regenEngine = ref('')
 const regenHuman = ref('')
 
+// Whether the caller may modify/delete a given stem: admins (and the
+// single-user/local case) can touch any; an RW user only their own uploads.
+// Mirrors the backend's ownsTrack check so the UI matches the 403s.
+function canEditTrack(t) {
+  if (!auth.canWrite) return false
+  if (!auth.enabled || auth.admin) return true
+  return (t.added_by || '') === auth.user
+}
+
 // inline name editing + drag-reorder of stems (local UI state)
 const editingTid = ref(null)
 const dragIdx = ref(null)
-function startEditStem(tid) { if (auth.canWrite) editingTid.value = tid }
+function startEditStem(tid) {
+  const t = tracks.value.find((x) => x.id === tid)
+  if (t && canEditTrack(t)) editingTid.value = tid
+}
 function commitEditStem(tid, name) { renameTrack(tid, name); editingTid.value = null }
 function onDropStem(toIdx) { if (dragIdx.value != null) moveTrack(dragIdx.value, toIdx); dragIdx.value = null }
 // prompt for a new tempo snapshot: accept either "80" / "80%" (percent of
@@ -682,16 +694,16 @@ function tokenizeRow(row) {
         v-for="(t, i) in tracks" :key="t.id"
         @dragover.prevent @drop="onDropStem(i)">
         <span class="grip" :draggable="auth.canWrite" @dragstart="dragIdx = i" @dragend="dragIdx = null" title="Drag to reorder">⠿</span>
-        <button class="mutebtn" :class="{ muted: trackMuted[t.id] }" @click="toggleTrackMuted(t.id)" :title="trackMuted[t.id] ? 'Unmute' : 'Mute'">{{ trackMuted[t.id] ? '🔇' : '🔊' }}</button>
+        <button class="mutebtn" :class="{ muted: trackMuted[t.id] }" @click="toggleTrackMuted(t.id)" :disabled="!canEditTrack(t)" :title="trackMuted[t.id] ? 'Unmute' : 'Mute'">{{ trackMuted[t.id] ? '🔇' : '🔊' }}</button>
         <input v-if="editingTid === t.id" class="stem-name" :value="trackName[t.id]"
           @input="renameTrack(t.id, $event.target.value)"
           @keydown.enter="commitEditStem(t.id, $event.target.value)" @blur="commitEditStem(t.id, $event.target.value)"
           v-focus placeholder="Track" />
         <span v-else class="pill" :style="{ background: colorFor(trackName[t.id]) }"
-          @click="startEditStem(t.id)" :title="auth.canWrite ? 'Click to rename' : trackName[t.id]">{{ trackName[t.id] || 'Track' }}</span>
-        <input class="stem-vol" type="range" min="0" max="1" step="0.01" :value="trackVol[t.id]" @input="setTrackVolume(t.id, Number($event.target.value))" :title="Math.round((trackVol[t.id] ?? 1) * 100) + '%'" />
+          @click="startEditStem(t.id)" :title="canEditTrack(t) ? 'Click to rename' : (t.added_by ? 'Uploaded by ' + t.added_by : trackName[t.id])">{{ trackName[t.id] || 'Track' }}</span>
+        <input class="stem-vol" type="range" min="0" max="1" step="0.01" :value="trackVol[t.id]" :disabled="!canEditTrack(t)" @input="setTrackVolume(t.id, Number($event.target.value))" :title="Math.round((trackVol[t.id] ?? 1) * 100) + '%'" />
         <span class="muted small vpct">{{ Math.round((trackVol[t.id] ?? 1) * 100) }}%</span>
-        <button class="del" @click="removeTrack(t.id)" :disabled="!auth.canWrite" title="Remove this track">×</button>
+        <button class="del" @click="removeTrack(t.id)" :disabled="!canEditTrack(t)" :title="canEditTrack(t) ? 'Remove this track' : 'Only the uploader can remove this'">×</button>
       </div>
     </div>
     <div class="trow" v-if="source === 'track'"><span class="muted">{{ playing ? '▶' : '⏸' }} {{ posText }}</span></div>
