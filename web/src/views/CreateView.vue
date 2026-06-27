@@ -277,7 +277,7 @@ onUnmounted(() => stop())
 </template>
 
 <style scoped>
-.create { display: grid; grid-template-columns: 220px 1fr; gap: 18px; padding: 16px; max-width: 1080px; margin: 0 auto; }
+.create { display: grid; grid-template-columns: 220px 1fr; gap: 18px; }
 
 /* sidebar */
 .clist .chead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
