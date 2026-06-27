@@ -31,7 +31,7 @@ func main() {
 	soundfontDir := flag.String("soundfont-dir", envOr("SOUNDFONT_DIR", ""), "directory of uploadable .sf2/.sf3 soundfonts (default: <db dir>/soundfonts)")
 	mscore := flag.String("mscore", envOr("MSCORE", ""), "MuseScore binary for .gp/.mscz -> .mid generation (empty disables it)")
 	dev := flag.Bool("dev", false, "enable permissive CORS for the Vite dev server")
-	maxUpload := flag.String("max-upload", envOr("MAX_UPLOAD", "512M"), "max request body size (caps uploads; raise for large soundfonts)")
+	maxUpload := flag.String("max-upload", envOr("MAX_UPLOAD", "2G"), "max request body size (caps uploads; raise for large soundfonts)")
 
 	// Header-based auth (populated by an upstream SSO proxy). Each -auth-*-group
 	// accepts a comma-separated list. Auth turns on once ro/rw groups are set.
