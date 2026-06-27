@@ -437,18 +437,16 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 		})
 	}
 
-	// chord change events + per-bar chords
+	// chord change event (onset time + name), used by the lyric change list below
 	type chordEvent struct {
 		onset float64
 		name  string
 	}
-	var chordEvents []chordEvent
+	// per-bar chords
 	barChords := map[int][]string{}
 	barDurs := map[int][]float64{}
-	last := ""
 	if chordPos >= 0 {
 		for bi, mb := range masterBars {
-			tt := barStart[bi]
 			var seq []string
 			var onsets []float64 // bar-relative beat where each seq chord starts
 			barBeat := 0.0
@@ -463,15 +461,9 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 							seq = append(seq, nm)
 							onsets = append(onsets, barBeat)
 						}
-						if nm != last {
-							chordEvents = append(chordEvents, chordEvent{tt, nm})
-							last = nm
-						}
 					}
 				}
-				d := duration(attr(b.SelectElement("Rhythm"), "ref"))
-				tt += d
-				barBeat += d
+				barBeat += duration(attr(b.SelectElement("Rhythm"), "ref"))
 			}
 			barChords[bi] = seq
 			barDurs[bi] = chordDurs(onsets, barBeat)

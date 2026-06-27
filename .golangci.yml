@@ -1,0 +1,11 @@
+version: "2"
+linters:
+  exclusions:
+    rules:
+      # Unchecked Close/Rollback on cleanup/defer paths is idiomatic Go.
+      - linters: [errcheck]
+        text: "Error return value of `[^`]*\\.(Close|Rollback)` is not checked"
+      # staticcheck quickfix/style suggestions (tagged switch, merge var decl) —
+      # readability preferences, not correctness.
+      - linters: [staticcheck]
+        text: "(QF1002|S1021)"

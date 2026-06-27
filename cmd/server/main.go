@@ -72,7 +72,7 @@ func main() {
 	e := echo.New()
 	e.HideBanner = true
 	e.Use(middleware.Recover())
-	e.Use(middleware.Logger())
+	e.Use(middleware.Logger()) //nolint:staticcheck // simple access log is fine here; RequestLogger config not needed
 	// Cap request bodies to stop an unauthenticated disk-fill DoS via uploads.
 	e.Use(middleware.BodyLimit(*maxUpload))
 	// Security response headers. CSP allows what the app actually needs: blob:

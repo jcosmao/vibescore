@@ -106,7 +106,7 @@ func parseTracks(data []byte) ([][]smfEvent, bool) {
 				var sb byte
 				var ds int
 				if b&0x80 != 0 {
-					sb, running, ds = b, b, i+1
+					sb, ds = b, i+1
 				} else {
 					sb, ds = running, i
 				}
