@@ -416,6 +416,7 @@ func (s *Store) Search(p SearchParams) ([]Song, int, error) {
 		limit = 50
 	}
 
+	// #nosec G201 -- selectCols is a constant; where carries only "?" placeholders (values in args); order comes from the sortColumns whitelist; desc is "" or " DESC".
 	q := fmt.Sprintf("SELECT %s FROM songs%s ORDER BY %s%s, title COLLATE NOCASE LIMIT ? OFFSET ?",
 		selectCols, where, order, desc)
 	args = append(args, limit, p.Offset)

@@ -27,9 +27,13 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@latest
           "$(go env GOPATH)/bin/govulncheck" ./...
       - name: gosec (Go SAST)
+        # G115 (int overflow on conversion) is excluded: every hit is intentional
+        # byte truncation in the MIDI/GPX binary (de)serializers and a deterministic
+        # FNV hash — wire-format behaviour, not a vuln. All other rules stay strict;
+        # the remaining path/exec/SQL findings are justified inline with #nosec.
         run: |
           go install github.com/securego/gosec/v2/cmd/gosec@latest
-          "$(go env GOPATH)/bin/gosec" -severity medium -confidence medium ./...
+          "$(go env GOPATH)/bin/gosec" -severity medium -confidence medium -exclude=G115 ./...
       - name: golangci-lint
         uses: https://github.com/golangci/golangci-lint-action@v6
         with:

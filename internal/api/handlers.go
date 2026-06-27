@@ -51,10 +51,10 @@ type reindexState struct {
 // directory where backing tracks are uploaded, and the auth configuration.
 func New(st *store.Store, root, backingDir, soundfontDir, mscore string, auth AuthConfig) *Server {
 	if backingDir != "" {
-		_ = os.MkdirAll(backingDir, 0o755)
+		_ = os.MkdirAll(backingDir, 0o750)
 	}
 	if soundfontDir != "" {
-		_ = os.MkdirAll(soundfontDir, 0o755)
+		_ = os.MkdirAll(soundfontDir, 0o750)
 	}
 	if mscore == "" {
 		log.Printf("midi: MuseScore disabled (no -mscore)")
@@ -292,7 +292,7 @@ func (s *Server) addBackingTrack(c echo.Context) error {
 	}
 	// File name embeds song+track id so multiple stems never collide on disk.
 	fname := strconv.FormatInt(id, 10) + "-" + strconv.FormatInt(tid, 10) + ext
-	dst, err := os.Create(filepath.Join(s.backingDir, fname))
+	dst, err := os.Create(filepath.Join(s.backingDir, fname)) // #nosec G304 -- fname is "<songID>-<trackID><ext>" built from numeric ids, scoped under backingDir
 	if err != nil {
 		_ = s.st.DeleteBackingTrack(tid)
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
@@ -507,9 +507,9 @@ func (s *Server) generateMidi(c echo.Context) error {
 	}
 	// Humanize the export (velocity + legato; best-effort, keep raw on any hiccup).
 	if lvl := humanLevel(humanReq); lvl > 0 {
-		if raw, err := os.ReadFile(out); err == nil {
+		if raw, err := os.ReadFile(out); err == nil { // #nosec G304 -- out is midiPath(id), a numeric-id path under backingDir
 			if h := midi.Expressive(raw, lvl); len(h) >= 14 && string(h[0:4]) == "MThd" {
-				_ = os.WriteFile(out, h, 0o644)
+				_ = os.WriteFile(out, h, 0o600) // #nosec G703 -- out is server-derived midiPath(id)
 			}
 		}
 	}
@@ -550,7 +550,7 @@ func (s *Server) midiCfgPath() string {
 func (s *Server) midiDefaults() midiConfig {
 	cfg := midiConfig{Engine: "auto", Humanizer: "on"}
 	if p := s.midiCfgPath(); p != "" {
-		if b, err := os.ReadFile(p); err == nil {
+		if b, err := os.ReadFile(p); err == nil { // #nosec G304 -- p is midiCfgPath(), a fixed filename under soundfontDir
 			_ = json.Unmarshal(b, &cfg)
 		}
 	}
@@ -594,7 +594,7 @@ func (s *Server) postConfig(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "no soundfont dir configured")
 	}
 	b, _ := json.Marshal(cfg)
-	if err := os.WriteFile(p, b, 0o644); err != nil {
+	if err := os.WriteFile(p, b, 0o600); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	return c.NoContent(http.StatusNoContent)
@@ -602,7 +602,7 @@ func (s *Server) postConfig(c echo.Context) error {
 
 // isMIDIFile reports whether path starts with the "MThd" SMF header.
 func isMIDIFile(path string) bool {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- path is a server-derived .mid path (midiPath/upload temp), never raw client input
 	if err != nil {
 		return false
 	}
@@ -617,7 +617,7 @@ func isMIDIFile(path string) bool {
 // for the process to exit we poll the output: once it's a valid, size-stable
 // MIDI we kill the process and succeed. Fails only if no valid file appears.
 func runMscore(bin, in, out string) error {
-	cmd := exec.Command(bin, "-o", out, in) // bin runs MuseScore under xvfb
+	cmd := exec.Command(bin, "-o", out, in) // #nosec G204 -- no shell; bin is the trusted --mscore server config, in/out are server-derived paths
 	var logbuf bytes.Buffer                 // capture stdout+stderr for diagnosis
 	cmd.Stdout = &logbuf
 	cmd.Stderr = &logbuf
@@ -799,7 +799,7 @@ func (s *Server) selectSoundfont(c echo.Context) error {
 	if s.selPath() == "" {
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "storage not configured")
 	}
-	if err := os.WriteFile(s.selPath(), []byte(body.Name), 0o644); err != nil {
+	if err := os.WriteFile(s.selPath(), []byte(body.Name), 0o600); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	return c.JSON(http.StatusOK, map[string]string{"selected": body.Name})
@@ -866,7 +866,7 @@ func saveUpload(c echo.Context, path string) error {
 	}
 	defer src.Close()
 	tmp := path + ".tmp"
-	dst, err := os.Create(tmp)
+	dst, err := os.Create(tmp) // #nosec G304 -- callers pass filepath.Join(dir, filepath.Base(name)); base strips traversal
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
@@ -1025,7 +1025,7 @@ func (s *Server) uploadSong(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "unsupported file type")
 	}
 	dir := filepath.Join(s.root, "_uploads")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	dst := filepath.Join(dir, name)

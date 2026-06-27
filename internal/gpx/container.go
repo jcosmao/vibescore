@@ -124,7 +124,7 @@ func decodeLatin1(b []byte) string {
 // XML bytes together with a label for the physical container format. Port of the
 // Python read_gpif.
 func ReadGPIF(path string) ([]byte, string, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- path is a server-resolved collection file (root + indexed rel_path), not raw client input
 	if err != nil {
 		return nil, "", err
 	}

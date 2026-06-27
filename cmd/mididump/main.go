@@ -27,7 +27,7 @@ func main() {
 		fmt.Println("usage: mididump file.mid")
 		os.Exit(1)
 	}
-	b, err := os.ReadFile(os.Args[1])
+	b, err := os.ReadFile(os.Args[1]) // #nosec G304 G703 -- local CLI debug tool; the path is an explicit operator argument
 	if err != nil {
 		fmt.Println("read:", err)
 		os.Exit(1)
