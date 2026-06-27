@@ -520,17 +520,48 @@ export function usePlayback({ props, view, meta, emit }) {
   // clock as the stems with look-ahead (rAF would be too jittery).
   let schedTimer = null
   let lastScheduled = -Infinity // highest beat index already scheduled
+  // Woodblock-style click: a pitched "tock" (triangle partials with a fast pitch
+  // drop) plus a short noise transient for the attack edge, run through a bandpass
+  // so it stays present in a dense mix without the buzzy "digital" square-wave beep.
   function scheduleClick(when, accent) {
-    const o = actx.createOscillator()
-    const g = actx.createGain()
-    o.type = 'square'
-    o.frequency.value = accent ? 1568 : 880
+    const ctx = actx
+    const base = accent ? 1100 : 820 // body pitch; downbeat a touch higher
     const vol = Math.pow(10, (metroVol.value || -14) / 20) * (accent ? 1 : 0.6)
-    g.gain.setValueAtTime(vol, when)
-    g.gain.exponentialRampToValueAtTime(0.0001, when + 0.05)
-    o.connect(g).connect(actx.destination) // bypass masterGain so mute-all doesn't kill clicks
-    o.start(when)
-    o.stop(when + 0.06)
+    const tail = accent ? 0.09 : 0.07
+
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0.0001, when)
+    g.gain.exponentialRampToValueAtTime(vol, when + 0.002)
+    g.gain.exponentialRampToValueAtTime(0.0001, when + tail)
+
+    // bandpass keeps the click in the presence band so it cuts through the mix
+    const bp = ctx.createBiquadFilter()
+    bp.type = 'bandpass'
+    bp.frequency.value = base * 1.8
+    bp.Q.value = 1.2
+    bp.connect(g).connect(ctx.destination) // bypass masterGain so mute-all keeps clicks
+
+    // two triangle partials with a quick downward pitch sweep → wooden "tock"
+    for (const mult of [1, 2]) {
+      const o = ctx.createOscillator()
+      o.type = 'triangle'
+      o.frequency.setValueAtTime(base * mult * 1.5, when)
+      o.frequency.exponentialRampToValueAtTime(base * mult, when + 0.012)
+      o.connect(bp)
+      o.start(when)
+      o.stop(when + 0.12)
+    }
+
+    // noise burst for the attack "click" edge (fast decay)
+    const dur = 0.05
+    const nb = ctx.createBuffer(1, Math.max(1, Math.floor(ctx.sampleRate * dur)), ctx.sampleRate)
+    const nd = nb.getChannelData(0)
+    for (let i = 0; i < nd.length; i++) nd[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / nd.length, 8)
+    const noise = ctx.createBufferSource()
+    noise.buffer = nb
+    noise.connect(bp)
+    noise.start(when)
+    noise.stop(when + dur)
   }
   // Shared metronome scheduler for backing-track AND MIDI sources: schedules each
   // upcoming beat at its exact AudioContext time (same approach the synth uses via
