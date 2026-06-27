@@ -577,6 +577,7 @@ function tokenizeRow(row) {
       <label title="Master output volume (before the limiter)">Vol
         <input type="range" min="0" max="1.2" step="0.01" :value="midiFx.gain"
           @input="midiFx.gain = Number($event.target.value)" /></label>
+      <span class="mk"><Knob :model-value="midiFx.bass" @update:model-value="midiFx.bass = $event" :min="0" :max="127" :default="64" color="var(--deg-4)" title="Master bass — low-shelf cut/boost" /><b>Bass</b></span>
       <span class="mk"><Knob :model-value="midiFx.tone" @update:model-value="midiFx.tone = $event" :min="0" :max="127" :default="64" color="var(--deg-2)" title="Master tone — left darker, right brighter" /><b>Tone</b></span>
       <span class="mk"><Knob :model-value="midiFx.reverb" @update:model-value="midiFx.reverb = $event" :min="0" :max="2" :default="1" title="Master reverb" /><b>Rev</b></span>
       <span class="mk"><Knob :model-value="midiFx.chorus" @update:model-value="midiFx.chorus = $event" :min="0" :max="2" :default="1" title="Master chorus" /><b>Cho</b></span>

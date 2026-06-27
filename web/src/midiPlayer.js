@@ -48,6 +48,19 @@ function ensureWorklet(ctx) {
   return workletAdded
 }
 
+// makeImpulse builds a stereo decaying-noise impulse response for a convolution
+// reverb — a denser, lusher tail than the synth's algorithmic reverb.
+function makeImpulse(ctx, seconds, decay) {
+  const rate = ctx.sampleRate
+  const len = Math.max(1, Math.floor(rate * seconds))
+  const buf = ctx.createBuffer(2, len, rate)
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch)
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay)
+  }
+  return buf
+}
+
 // createMidiPlayer(midiBuf, sf2Buf, ctx) -> player. Both buffers are ArrayBuffers.
 export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
   // Parse the MIDI ourselves (sync, no worklet round-trip) for the mixer/tempo —
@@ -66,23 +79,45 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
   // (guitar+bass+drums+keys, all at high velocity) sums past 1.0 and HARD-CLIPS at
   // the destination — that's the "saturé" distortion. The DynamicsCompressor as a
   // glue/limiter catches those tutti peaks; busGain leaves headroom before it.
+  // Master chain: synth -> busGain -> bass(low-shelf) -> tone(high-shelf) ->
+  // glue(gentle comp) -> limiter -> destination, with a parallel convolution
+  // reverb send tapped post-EQ. The limiter catches tutti peaks; the glue comp
+  // adds cohesion; the convolver gives a lusher space than the synth's reverb.
   const busGain = ctx.createGain()
   busGain.gain.value = 0.8 // master volume (also headroom before the limiter)
-  // Master tone: a high-shelf — left of centre cuts highs (darker), right boosts
-  // them (brighter). 0 dB = neutral.
+  const bass = ctx.createBiquadFilter()
+  bass.type = 'lowshelf'
+  bass.frequency.value = 180
+  bass.gain.value = 0
   const tone = ctx.createBiquadFilter()
   tone.type = 'highshelf'
   tone.frequency.value = 2500
   tone.gain.value = 0
+  const glue = ctx.createDynamicsCompressor()
+  glue.threshold.value = -18
+  glue.knee.value = 20
+  glue.ratio.value = 2
+  glue.attack.value = 0.012
+  glue.release.value = 0.2
   const limiter = ctx.createDynamicsCompressor()
   limiter.threshold.value = -8
   limiter.knee.value = 6
   limiter.ratio.value = 12
   limiter.attack.value = 0.003
   limiter.release.value = 0.25
+  // convolution reverb (synthetic decaying-noise impulse response)
+  const reverb = ctx.createConvolver()
+  reverb.buffer = makeImpulse(ctx, 2.4, 2.6)
+  const reverbReturn = ctx.createGain()
+  reverbReturn.gain.value = 0 // set by setMasterReverb
   synth.connect(busGain)
-  busGain.connect(tone)
-  tone.connect(limiter)
+  busGain.connect(bass)
+  bass.connect(tone)
+  tone.connect(glue)
+  glue.connect(limiter)
+  tone.connect(reverb)
+  reverb.connect(reverbReturn)
+  reverbReturn.connect(limiter)
   limiter.connect(ctx.destination)
 
   // Per-channel VU metering: tap each of the synth's 16 channel outputs with an
@@ -158,10 +193,13 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
     // Master mastering controls. Gain rides the bus before the limiter; reverb/
     // chorus scale the synth's built-in effect buses (1 = 100%).
     setMasterGain(v) { busGain.gain.value = Math.max(0, v == null ? 0.8 : v) },
-    setMasterReverb(v) { synth.setSystemParameter('reverbGain', Math.max(0, v || 0)) },
+    // Master reverb knob drives the convolution reverb wet (the synth's own per-
+    // channel reverb sends still feed its internal reverb separately).
+    setMasterReverb(v) { reverbReturn.gain.value = Math.max(0, (v || 0) * 0.35) },
     setMasterChorus(v) { synth.setSystemParameter('chorusGain', Math.max(0, v || 0)) },
-    // Master tone: knob 0..127 (64 = neutral) -> high-shelf gain ±18 dB.
+    // Master tone / bass: knob 0..127 (64 = neutral) -> shelf gain ±18 dB.
     setMasterTone(v) { tone.gain.value = ((Math.max(0, Math.min(127, v)) - 64) / 64) * 18 },
+    setMasterBass(v) { bass.gain.value = ((Math.max(0, Math.min(127, v)) - 64) / 64) * 18 },
     // Per-channel effect SENDS via MIDI CC (91 = reverb depth, 93 = chorus depth),
     // 0..127. Lets each mixer row dial its own reverb into the master reverb bus.
     setChannelReverb(g, v) { synth.controllerChange(g, 91, Math.max(0, Math.min(127, v | 0))) },
@@ -216,9 +254,9 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
       try { seq.pause() } catch { /* ignore */ }
       try { synth.disconnectIndividualOutputs(analysers) } catch { /* ignore */ }
       try { synth.destroy() } catch { /* ignore */ }
-      try { busGain.disconnect() } catch { /* ignore */ }
-      try { tone.disconnect() } catch { /* ignore */ }
-      try { limiter.disconnect() } catch { /* ignore */ }
+      for (const n of [busGain, bass, tone, glue, reverb, reverbReturn, limiter]) {
+        try { n.disconnect() } catch { /* ignore */ }
+      }
     },
   }
 }

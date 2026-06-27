@@ -86,7 +86,7 @@ export function usePlayback({ props, view, meta, emit }) {
   // reverb SEND (CC91) posted on every channel at load, because GuitarPro/
   // MuseScore exports often carry little/no send — without it the master reverb
   // gain has nothing to act on.
-  const MIDI_FX_DEFAULTS = { gain: 0.8, reverb: 1, chorus: 1, tone: 64 }
+  const MIDI_FX_DEFAULTS = { gain: 0.8, reverb: 1, chorus: 1, tone: 64, bass: 64 }
   const MIDI_REV_BASE = 40 // 0..127
   // Master fx are per-song (saved in midi_mix), not global. Start at defaults;
   // ensureMidi loads the song's saved values.
@@ -97,6 +97,7 @@ export function usePlayback({ props, view, meta, emit }) {
       midiPlayer.setMasterReverb(midiFx.reverb)
       midiPlayer.setMasterChorus(midiFx.chorus)
       midiPlayer.setMasterTone(midiFx.tone)
+      midiPlayer.setMasterBass(midiFx.bass)
     }
     persistMidiMix()
   }, { deep: true })
@@ -1058,6 +1059,7 @@ export function usePlayback({ props, view, meta, emit }) {
       midiPlayer.setMasterReverb(midiFx.reverb)
       midiPlayer.setMasterChorus(midiFx.chorus)
       midiPlayer.setMasterTone(midiFx.tone)
+      midiPlayer.setMasterBass(midiFx.bass)
       midiPlayer.setTranspose((props.song && props.song.transpose) || 0) // match the chart
       midiDur.value = midiPlayer.duration
       midiBpm.value = midiPlayer.midiBpm || 120
