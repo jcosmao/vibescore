@@ -888,7 +888,7 @@ export function usePlayback({ props, view, meta, emit }) {
         ...r, name, gain: midiVol[r.g], muted: midiMute.has(r.g), solo: midiSoloSet.has(r.g),
         reverb: rev, chorus: cho, pan, octave: oct, program: prog,
       }
-    })
+    }).sort((a, b) => a.name.localeCompare(b.name) || a.g - b.g) // mixer rows ordered by instrument name
   }
   function refreshMidiChannels() { applyMidiMix() } // re-read names/gain + re-apply mix
 

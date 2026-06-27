@@ -782,7 +782,11 @@ function tokenizeRow(row) {
             @mousedown.stop
             @click.stop="startEdit(sec.start_bar + bi)"
             :title="!auth.canWrite ? 'Read-only access' : annMap[sec.start_bar + bi] ? 'Annotation (click to edit)' : 'Add annotation'"
-          >{{ annMap[sec.start_bar + bi] ? '📝' : '＋' }}</button>
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+            </svg>
+          </button>
 
           <!-- screen layout: weighted chord chips with hover popovers -->
           <span class="bar-screen">
@@ -799,7 +803,16 @@ function tokenizeRow(row) {
               class="chip repeat"
               :style="{ color: chordColor(sectionCells[si][bi].chords[0]), borderColor: chordColor(sectionCells[si][bi].chords[0]) }"
               title="same chord repeated"
-            >%</span>
+            >%
+              <span class="chip-pop" v-if="popDiagram(sec.start_bar + bi, sectionCells[si][bi].chords[0])">
+                <ChordDiagram
+                  :name="popDiagram(sec.start_bar + bi, sectionCells[si][bi].chords[0]).name"
+                  :frets="popDiagram(sec.start_bar + bi, sectionCells[si][bi].chords[0]).frets"
+                  :base-fret="popDiagram(sec.start_bar + bi, sectionCells[si][bi].chords[0]).base_fret"
+                  :color="chordColor(sectionCells[si][bi].chords[0])"
+                />
+              </span>
+            </span>
 
             <!-- chord change: the chord name(s), sized by beat-duration -->
             <template v-else>
@@ -1276,21 +1289,20 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .annot-btn:disabled:not(.has) { opacity: .4; cursor: not-allowed; }
 .annot-btn {
   position: absolute;
-  top: 0;
-  right: 1px;
-  padding: 0 2px;
-  font-size: 11px;
-  line-height: 1.2;
+  top: 2px;
+  right: 2px;
+  padding: 0;
   background: none;
   border: none;
   color: var(--muted);
   opacity: 0;
   cursor: pointer;
+  line-height: 0;
 }
-.bar:hover .annot-btn,
-.annot-btn.has {
-  opacity: 1;
-}
+.annot-btn svg { width: 11px; height: 11px; display: block; }
+.bar:hover .annot-btn { opacity: .45; }
+.bar:hover .annot-btn:hover { opacity: 1; }
+.annot-btn.has { opacity: 1; color: var(--accent); }
 .annot-pop {
   position: absolute;
   top: calc(100% + 4px);
