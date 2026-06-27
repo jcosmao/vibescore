@@ -4,6 +4,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -34,9 +35,11 @@ type Server struct {
 	backingDir   string // where uploaded backing tracks are stored
 	soundfontDir string // dir of uploadable .sf2/.sf3 soundfonts (on the data PVC)
 	mscore       string // MuseScore binary for .gp/.mscz -> .mid generation ("" = off)
+	sf3convert   string // sf3convert binary for .sf2 -> .sf3 compression ("" = off)
 	auth         AuthConfig
 
 	reindex reindexState
+	sf3jobs sf3State
 }
 
 type reindexState struct {
@@ -45,6 +48,60 @@ type reindexState struct {
 	stats   index.Stats
 	started time.Time
 	done    time.Time
+}
+
+// sf3Job tracks one background .sf2 -> .sf3 compression, surfaced to the UI.
+type sf3Job struct {
+	Name    string    `json:"name"`            // source .sf2 filename
+	State   string    `json:"state"`           // "converting" | "done" | "error"
+	Err     string    `json:"error,omitempty"` // set when State == "error"
+	Started time.Time `json:"started"`
+	Done    time.Time `json:"done,omitempty"`
+}
+
+// sf3State is the registry of background conversion jobs (in-memory; the work is
+// transient and a restart simply leaves whatever files exist on disk).
+type sf3State struct {
+	mu   sync.Mutex
+	jobs []*sf3Job
+}
+
+func (st *sf3State) add(name string) *sf3Job {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	j := &sf3Job{Name: name, State: "converting", Started: time.Now()}
+	st.jobs = append(st.jobs, j)
+	return j
+}
+
+func (st *sf3State) finish(j *sf3Job, err error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	j.Done = time.Now()
+	if err != nil {
+		j.State = "error"
+		j.Err = err.Error()
+	} else {
+		j.State = "done"
+	}
+}
+
+// list returns a snapshot, dropping finished jobs older than 60s so the UI shows
+// a result briefly then clears it.
+func (st *sf3State) list() []sf3Job {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	kept := st.jobs[:0]
+	out := []sf3Job{}
+	for _, j := range st.jobs {
+		if j.State != "converting" && time.Since(j.Done) > 60*time.Second {
+			continue
+		}
+		kept = append(kept, j)
+		out = append(out, *j)
+	}
+	st.jobs = kept
+	return out
 }
 
 // New creates an API server over the given store, collection root, the
@@ -63,7 +120,16 @@ func New(st *store.Store, root, backingDir, soundfontDir, mscore string, auth Au
 	} else {
 		log.Printf("midi: MuseScore enabled (%s)", mscore)
 	}
-	return &Server{st: st, root: root, backingDir: backingDir, soundfontDir: soundfontDir, mscore: mscore, auth: auth}
+	// sf3convert compresses uploaded .sf2 -> .sf3 (Ogg Vorbis samples); resolved
+	// from PATH (installed in the runtime image). Absent on dev hosts -> off.
+	sf3convert, err := exec.LookPath("sf3convert")
+	if err != nil {
+		log.Printf("soundfont: sf3convert not found; uploaded .sf2 kept uncompressed")
+		sf3convert = ""
+	} else {
+		log.Printf("soundfont: sf3convert enabled (%s)", sf3convert)
+	}
+	return &Server{st: st, root: root, backingDir: backingDir, soundfontDir: soundfontDir, mscore: mscore, sf3convert: sf3convert, auth: auth}
 }
 
 // Register mounts the API routes under /api on e.
@@ -110,6 +176,7 @@ func (s *Server) Register(e *echo.Echo) {
 	// One global SoundFont (.sf2) shared by every song's MIDI playback.
 	g.GET("/soundfont/info", s.soundfontInfo)
 	g.GET("/soundfont/list", s.soundfontList)
+	g.GET("/soundfont/jobs", s.soundfontJobs)
 	g.POST("/soundfont/upload", s.uploadSoundfont)
 	g.POST("/soundfont/select", s.selectSoundfont)
 	g.GET("/soundfont/file/:name", s.soundfontFile)
@@ -505,12 +572,20 @@ func (s *Server) generateMidi(c echo.Context) error {
 		log.Printf("midi: generate FAILED id=%d after %s: %v", id, time.Since(start), genErr)
 		return echo.NewHTTPError(http.StatusInternalServerError, "generation failed: "+genErr.Error())
 	}
-	// Humanize the export (velocity + legato; best-effort, keep raw on any hiccup).
-	if lvl := humanLevel(humanReq); lvl > 0 {
-		if raw, err := os.ReadFile(out); err == nil { // #nosec G304 -- out is midiPath(id), a numeric-id path under backingDir
-			if h := midi.Expressive(raw, lvl); len(h) >= 14 && string(h[0:4]) == "MThd" {
-				_ = os.WriteFile(out, h, 0o600) // #nosec G703 -- out is server-derived midiPath(id)
+	// Post-process the export (best-effort; keep the raw file on any hiccup):
+	//  1. SeparateChannels: move tracks that collide on one MIDI channel (e.g. two
+	//     percussion parts both on ch10) onto their own MIDI port so both sound and
+	//     show as independent mixer rows instead of masking each other.
+	//  2. Expressive: velocity + legato humanization (when enabled).
+	if raw, err := os.ReadFile(out); err == nil { // #nosec G304 -- out is midiPath(id), a numeric-id path under backingDir
+		proc := midi.SeparateChannels(raw)
+		if lvl := humanLevel(humanReq); lvl > 0 {
+			if h := midi.Expressive(proc, lvl); len(h) >= 14 && string(h[0:4]) == "MThd" {
+				proc = h
 			}
+		}
+		if len(proc) >= 14 && string(proc[0:4]) == "MThd" {
+			_ = os.WriteFile(out, proc, 0o600) // #nosec G703 -- out is server-derived midiPath(id)
 		}
 	}
 	log.Printf("midi: generated id=%d in %s", id, time.Since(start))
@@ -837,10 +912,59 @@ func (s *Server) uploadSoundfont(c echo.Context) error {
 	if ext != ".sf2" && ext != ".sf3" {
 		return echo.NewHTTPError(http.StatusBadRequest, "only .sf2/.sf3 accepted")
 	}
-	if err := saveUpload(c, filepath.Join(s.soundfontDir, name)); err != nil {
+	dst := filepath.Join(s.soundfontDir, name)
+	if err := saveUpload(c, dst); err != nil {
 		return err
 	}
-	return c.JSON(http.StatusOK, map[string]any{"files": s.listSoundfonts(), "selected": s.selectedSoundfont()})
+	// Optionally compress .sf2 -> .sf3 (Ogg Vorbis samples; ~4-8x smaller, so the
+	// browser fetches far less). The convert flag defaults on. Runs in the
+	// BACKGROUND: the response returns immediately and the .sf2 is usable until
+	// the .sf3 is ready; progress is surfaced via /api/soundfont/jobs.
+	convert := c.FormValue("convert") != "0" && c.FormValue("convert") != "false"
+	converting := false
+	if convert && ext == ".sf2" && s.sf3convert != "" {
+		converting = true
+		sf3 := strings.TrimSuffix(dst, ext) + ".sf3"
+		job := s.sf3jobs.add(name)
+		go func() {
+			err := runSf3convert(s.sf3convert, dst, sf3)
+			if err != nil {
+				log.Printf("soundfont: sf3 compression of %q failed, keeping .sf2: %v", name, err)
+			} else {
+				_ = os.Remove(dst) // keep only the compressed .sf3
+				log.Printf("soundfont: compressed %q -> %q", name, filepath.Base(sf3))
+			}
+			s.sf3jobs.finish(job, err)
+		}()
+	}
+	return c.JSON(http.StatusOK, map[string]any{
+		"files": s.listSoundfonts(), "selected": s.selectedSoundfont(), "converting": converting,
+	})
+}
+
+// soundfontJobs reports the background .sf2 -> .sf3 conversion jobs (admin).
+func (s *Server) soundfontJobs(c echo.Context) error {
+	return c.JSON(http.StatusOK, map[string]any{"jobs": s.sf3jobs.list()})
+}
+
+// runSf3convert compresses in (.sf2) to out (.sf3) with sf3convert -z. It writes
+// to a temp file first and renames on success, so a crash mid-encode never
+// leaves a truncated .sf3 that listSoundfonts would serve as garbage.
+func runSf3convert(bin, in, out string) error {
+	tmp := out + ".tmp"
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "-z", in, tmp) // #nosec G204 -- no shell; bin is from exec.LookPath, in/out are server-derived paths under soundfontDir
+	out2, err := cmd.CombinedOutput()
+	if err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("%v: %s", err, out2)
+	}
+	if !validSoundfont(tmp) {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("sf3convert produced no usable file")
+	}
+	return os.Rename(tmp, out)
 }
 
 // deleteSoundfont removes a soundfont by name (admin).

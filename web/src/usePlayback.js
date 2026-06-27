@@ -2,7 +2,7 @@ import { computed, reactive, ref, watch, onMounted, onUnmounted } from 'vue'
 import { guess } from 'web-audio-beat-detector'
 import { PitchShifter } from 'soundtouchjs'
 import { addBackingTrack, deleteBackingTrack, updateBackingTrack, reorderBackingTracks, setBackingSync, backingTrackAudioUrl } from './api.js'
-import { uploadMidi, deleteMidi, generateMidi, songMidiUrl, fetchSoundfont, setMidiMix } from './api.js'
+import { uploadMidi, deleteMidi, generateMidi, songMidiUrl, fetchSoundfont, setMidiMix, soundfontInfo, selectSoundfont, prefetchSoundfont } from './api.js'
 import { createMidiPlayer, GM_NAMES } from './midiPlayer.js'
 
 // usePlayback owns the whole playback subsystem of the song sheet: the synth
@@ -71,6 +71,10 @@ export function usePlayback({ props, view, meta, emit }) {
   const midiErr = ref('')
   const midiChannels = ref([]) // [{ g, name, drum, muted }] — the mixer rows
   const midiLevels = ref({})   // g -> RMS output level 0..1, for the VU meters
+  // Soundfont switcher (mirrors the global default; switching reloads the player).
+  const soundfontList = ref([])
+  const soundfontSel = ref('')
+  const soundfontBusy = ref(false)
   const midiTempo = ref(0)     // playback bpm (0 until the file is loaded)
   const midiBpm = ref(120)     // the file's own base tempo (reactive for reset)
   let midiBarTimes = []        // start time (s) of each play-order bar, from MIDI ticks
@@ -856,6 +860,10 @@ export function usePlayback({ props, view, meta, emit }) {
   const midiPan = {}    // g -> pan -1..1 (auto-spread default)
   const midiOct = {}    // g -> octave shift (-2..2)
   const midiProg = {}   // g -> instrument program override (0..127)
+  const midiBright = {} // g -> brightness / filter cutoff CC74 (0..127, 64 = neutral)
+  const midiDecay = {}  // g -> release time CC72 (0..127, 64 = neutral)
+  const MIDI_BRIGHT_DEF = 64
+  const MIDI_DECAY_DEF = 64
   // default stereo position: spread melodic instruments across the field.
   function autoPan(i, n) { return n <= 1 ? 0 : -0.6 + 1.2 * (i / (n - 1)) }
   function applyMidiMix() {
@@ -873,6 +881,12 @@ export function usePlayback({ props, view, meta, emit }) {
       midiRev[r.g] = rev; midiChorusCh[r.g] = cho
       midiPlayer.setChannelReverb(r.g, rev)
       midiPlayer.setChannelChorus(r.g, cho)
+      // brightness (filter cutoff) + decay (release): default neutral (64)
+      const bright = midiBright[r.g] != null ? midiBright[r.g] : MIDI_BRIGHT_DEF
+      const decay = midiDecay[r.g] != null ? midiDecay[r.g] : MIDI_DECAY_DEF
+      midiBright[r.g] = bright; midiDecay[r.g] = decay
+      midiPlayer.setChannelBrightness(r.g, bright)
+      midiPlayer.setChannelDecay(r.g, decay)
       // pan (auto-spread default), octave shift, instrument override
       let pan = midiPan[r.g]
       if (pan == null) pan = r.drum ? 0 : autoPan(melodic.findIndex((m) => m.g === r.g), melodic.length)
@@ -886,7 +900,7 @@ export function usePlayback({ props, view, meta, emit }) {
       const name = r.drum ? 'Drums' : (midiPlayer.gmNames[prog] || r.name)
       return {
         ...r, name, gain: midiVol[r.g], muted: midiMute.has(r.g), solo: midiSoloSet.has(r.g),
-        reverb: rev, chorus: cho, pan, octave: oct, program: prog,
+        reverb: rev, chorus: cho, pan, octave: oct, program: prog, bright, decay,
       }
     }).sort((a, b) => a.name.localeCompare(b.name) || a.g - b.g) // mixer rows ordered by instrument name
   }
@@ -905,6 +919,8 @@ export function usePlayback({ props, view, meta, emit }) {
         pn: midiPan[g],
         o: midiOct[g] || 0,
         pg: midiProg[g],
+        br: midiBright[g] != null ? midiBright[g] : MIDI_BRIGHT_DEF,
+        dc: midiDecay[g] != null ? midiDecay[g] : MIDI_DECAY_DEF,
       }
     }
     return { master: { ...midiFx }, ch }
@@ -912,7 +928,7 @@ export function usePlayback({ props, view, meta, emit }) {
   function applyMidiMixData(d) {
     // reset everything to defaults first, so nothing leaks between songs
     midiMute.clear(); midiSoloSet.clear()
-    for (const m of [midiRev, midiChorusCh, midiVol, midiPan, midiOct, midiProg]) {
+    for (const m of [midiRev, midiChorusCh, midiVol, midiPan, midiOct, midiProg, midiBright, midiDecay]) {
       for (const k of Object.keys(m)) delete m[k]
     }
     Object.assign(midiFx, MIDI_FX_DEFAULTS)
@@ -928,6 +944,8 @@ export function usePlayback({ props, view, meta, emit }) {
       if (c.pn != null) midiPan[g] = c.pn
       if (c.o != null) midiOct[g] = c.o
       if (c.pg != null) midiProg[g] = c.pg
+      if (c.br != null) midiBright[g] = c.br
+      if (c.dc != null) midiDecay[g] = c.dc
     }
   }
   let midiMixTimer = null
@@ -974,6 +992,24 @@ export function usePlayback({ props, view, meta, emit }) {
     midiPlayer.setChannelChorus(g, val)
     const row = midiChannels.value.find((r) => r.g === g)
     if (row) row.chorus = val
+    persistMidiMix()
+  }
+  function setMidiBrightness(g, v) {
+    if (!midiPlayer) return
+    const val = Math.max(0, Math.min(127, Math.round(v)))
+    midiBright[g] = val
+    midiPlayer.setChannelBrightness(g, val)
+    const row = midiChannels.value.find((r) => r.g === g)
+    if (row) row.bright = val
+    persistMidiMix()
+  }
+  function setMidiDecay(g, v) {
+    if (!midiPlayer) return
+    const val = Math.max(0, Math.min(127, Math.round(v)))
+    midiDecay[g] = val
+    midiPlayer.setChannelDecay(g, val)
+    const row = midiChannels.value.find((r) => r.g === g)
+    if (row) row.decay = val
     persistMidiMix()
   }
   function setMidiPan(g, v) {
@@ -1069,8 +1105,41 @@ export function usePlayback({ props, view, meta, emit }) {
       if (!midiTempo.value) midiTempo.value = Math.round(midiBpm.value) // keep the .mid's own tempo
       buildMidiBarTimes()
       refreshMidiChannels()
+      loadSoundfonts()
     } finally {
       midiLoading.value = false
+    }
+  }
+
+  // Soundfont switcher: lists the server library and switches the global default,
+  // rebuilding the current player with the new soundfont (mix preserved).
+  async function loadSoundfonts() {
+    try {
+      const i = await soundfontInfo()
+      soundfontList.value = i.files || []
+      soundfontSel.value = i.selected || ''
+    } catch { /* ignore */ }
+  }
+  async function switchSoundfont(name) {
+    if (!name || name === soundfontSel.value) return
+    soundfontBusy.value = true
+    try {
+      await selectSoundfont(name)
+      soundfontSel.value = name
+      prefetchSoundfont()
+      if (midiPlayer) {
+        const snap = midiMixData() // keep the live mix across the rebuild
+        try { midiPlayer.destroy() } catch { /* ignore */ }
+        midiPlayer = null
+        playing.value = false; usingMidi = false; stopMidiClock(); stopClicks()
+        await ensureMidi()
+        applyMidiMixData(snap)
+        refreshMidiChannels()
+      }
+    } catch (e) {
+      midiErr.value = String(e?.message || e)
+    } finally {
+      soundfontBusy.value = false
     }
   }
 
@@ -1306,6 +1375,8 @@ export function usePlayback({ props, view, meta, emit }) {
     hasMidi, midiCur, midiDur, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
     midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
     setMidiVolume, setMidiReverb, setMidiChorus, setMidiPan, setMidiOctave, setMidiProgram, refreshMidiChannels,
+    setMidiBrightness, setMidiDecay,
+    soundfontList, soundfontSel, soundfontBusy, loadSoundfonts, switchSoundfont,
     gmInstruments: GM_NAMES,
     midiFx, // master mastering: gain / reverb / chorus
     // transport actions

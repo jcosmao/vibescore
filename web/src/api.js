@@ -222,12 +222,18 @@ export async function selectSoundfont(name) {
   if (!r.ok) throw new Error('soundfont select failed: ' + r.status)
   return r.json()
 }
-export async function uploadSoundfont(file) {
+export async function uploadSoundfont(file, convert = true) {
   const fd = new FormData()
   fd.append('file', file)
+  fd.append('convert', convert ? '1' : '0') // compress .sf2 -> .sf3 in the background
   const r = await fetch('/api/soundfont/upload', { method: 'POST', body: fd })
   if (!r.ok) throw new Error('soundfont upload failed: ' + r.status)
-  return r.json()
+  return r.json() // { files, selected, converting }
+}
+export async function soundfontJobs() {
+  const r = await fetch('/api/soundfont/jobs')
+  if (!r.ok) throw new Error('soundfont jobs failed: ' + r.status)
+  return r.json() // { jobs: [{ name, state, error, started, done }] }
 }
 export async function deleteSoundfont(name) {
   const r = await fetch(soundfontFileUrl(name), { method: 'DELETE' })

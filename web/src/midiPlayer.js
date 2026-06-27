@@ -204,6 +204,12 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
     // 0..127. Lets each mixer row dial its own reverb into the master reverb bus.
     setChannelReverb(g, v) { synth.controllerChange(g, 91, Math.max(0, Math.min(127, v | 0))) },
     setChannelChorus(g, v) { synth.controllerChange(g, 93, Math.max(0, Math.min(127, v | 0))) },
+    // Brightness = low-pass filter cutoff (CC74) and "harmonic content"/resonance
+    // (CC71). 64 = neutral; lower darkens, higher opens up. Useful to make weak
+    // voice/pad patches cut through. Decay (CC72 release) lengthens note tails.
+    setChannelBrightness(g, v) { synth.controllerChange(g, 74, Math.max(0, Math.min(127, v | 0))) },
+    setChannelResonance(g, v) { synth.controllerChange(g, 71, Math.max(0, Math.min(127, v | 0))) },
+    setChannelDecay(g, v) { synth.controllerChange(g, 72, Math.max(0, Math.min(127, v | 0))) },
     // Output level (0..1) of a channel, for a VU meter. Uses peak amplitude with a
     // perceptual (sqrt) curve so quiet/medium notes are clearly visible and loud
     // ones near the top — RMS was far too flat.

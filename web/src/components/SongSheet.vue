@@ -248,6 +248,8 @@ const {
   hasMidi, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
   midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
   setMidiVolume, setMidiReverb, setMidiChorus, setMidiPan, setMidiOctave, setMidiProgram, gmInstruments, refreshMidiChannels,
+  setMidiBrightness, setMidiDecay,
+  soundfontList, soundfontSel, soundfontBusy, loadSoundfonts, switchSoundfont,
   midiFx,
   loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
   togglePlay, restart, onBarClick, navBar, navSection,
@@ -310,9 +312,9 @@ const trackLoading = computed(() => loading.value)
 // Play button shows a loader while either the backing audio or the MIDI engine
 // (soundfont + .mid) is still loading.
 const busy = computed(() => loading.value || midiLoading.value)
-// per-song MIDI regeneration options ('' = use the server default)
-const regenEngine = ref('')
-const regenHuman = ref('')
+// per-song MIDI regeneration: humanizer on/off (one engine, so no engine picker)
+const regenHuman = ref(true)
+onMounted(loadSoundfonts)
 
 // Whether the caller may modify/delete a given stem: admins (and the
 // single-user/local case) can touch any; an RW user only their own uploads.
@@ -596,20 +598,27 @@ function tokenizeRow(row) {
   <div class="cfgpanel" v-if="songId != null && hasMidi && cfgOpen && source === 'midi'">
     <div class="col-title">MIDI backing</div>
     <div class="trow fields">
-      <span v-if="midiLoading" class="muted">Loading soundfont…</span>
+      <label class="sfpick" title="Soundfont used to render MIDI playback">SoundFont
+        <select v-if="soundfontList.length" :value="soundfontSel"
+          @change="switchSoundfont($event.target.value)" :disabled="soundfontBusy || midiLoading">
+          <option v-for="f in soundfontList" :key="f" :value="f">{{ f }}</option>
+        </select>
+        <span v-else class="muted">none installed</span>
+      </label>
+      <span v-if="midiLoading || soundfontBusy" class="muted">Loading soundfont…</span>
       <span v-if="midiErr" class="midi-err">{{ midiErr }}</span>
     </div>
     <!-- master: output volume (slider) + reverb/chorus depth (knobs) -->
     <div class="midi-master">
       <label title="Master output volume (before the limiter)">Vol
-        <input type="range" min="0" max="1.2" step="0.01" :value="midiFx.gain"
+        <input type="range" min="0" max="2" step="0.01" :value="midiFx.gain"
           @input="midiFx.gain = Number($event.target.value)" /></label>
       <span class="mk"><Knob :model-value="midiFx.bass" @update:model-value="midiFx.bass = $event" :min="0" :max="127" :default="64" color="var(--deg-4)" title="Master bass — low-shelf cut/boost" /><b>Bass</b></span>
       <span class="mk"><Knob :model-value="midiFx.tone" @update:model-value="midiFx.tone = $event" :min="0" :max="127" :default="64" color="var(--deg-2)" title="Master tone — left darker, right brighter" /><b>Tone</b></span>
       <span class="mk"><Knob :model-value="midiFx.reverb" @update:model-value="midiFx.reverb = $event" :min="0" :max="2" :default="1" title="Master reverb" /><b>Rev</b></span>
       <span class="mk"><Knob :model-value="midiFx.chorus" @update:model-value="midiFx.chorus = $event" :min="0" :max="2" :default="1" title="Master chorus" /><b>Cho</b></span>
     </div>
-    <div class="midi-headrow"><span></span><span></span><span></span><span>instrument</span><span>oct</span><span>vol</span><span>pan</span><span>rev</span><span>cho</span></div>
+    <div class="midi-headrow"><span></span><span></span><span></span><span>instrument</span><span>oct</span><span>vol</span><span>pan</span><span>rev</span><span>cho</span><span>bri</span><span>dec</span></div>
     <!-- per-instrument mixer: mute / solo / VU / instrument / octave / volume / pan / reverb / chorus -->
     <div class="midi-mixer" v-if="midiChannels.length">
       <div class="mrow" v-for="ch in midiChannels" :key="ch.g" :class="{ off: ch.muted }">
@@ -626,33 +635,23 @@ function tokenizeRow(row) {
           <button @click="setMidiOctave(ch.g, (ch.octave || 0) + 1)" :disabled="ch.octave >= 2">+</button>
         </span>
         <span v-else class="moct"></span>
-        <input class="mvol" type="range" min="0" max="1.5" step="0.01" :value="ch.gain"
+        <input class="mvol" type="range" min="0" max="4" step="0.01" :value="ch.gain"
           @input="setMidiVolume(ch.g, Number($event.target.value))" :title="Math.round(ch.gain * 100) + '%'" />
         <Knob :model-value="ch.pan ?? 0" @update:model-value="setMidiPan(ch.g, $event)" :min="-1" :max="1" :default="0" color="var(--deg-5)" title="Pan (L/R)" />
         <Knob :model-value="ch.reverb ?? 0" @update:model-value="setMidiReverb(ch.g, $event)" :min="0" :max="127" :default="40" color="var(--deg-1)" title="Reverb send" />
         <Knob :model-value="ch.chorus ?? 0" @update:model-value="setMidiChorus(ch.g, $event)" :min="0" :max="127" :default="0" color="var(--deg-3)" title="Chorus send" />
+        <Knob :model-value="ch.bright ?? 64" @update:model-value="setMidiBrightness(ch.g, $event)" :min="0" :max="127" :default="64" color="var(--deg-2)" title="Brightness — filter cutoff (open weak voices up)" />
+        <Knob :model-value="ch.decay ?? 64" @update:model-value="setMidiDecay(ch.g, $event)" :min="0" :max="127" :default="64" color="var(--deg-4)" title="Decay — note release time" />
       </div>
       <div class="trow"><button @click="midiUnmuteAll">Unmute all</button></div>
     </div>
     <div class="trow fields">
-      <label class="regopt" title="Generation engine (default = server config)">Engine
-        <select v-model="regenEngine" :disabled="!auth.canWrite">
-          <option value="">default</option>
-          <option value="auto">auto</option>
-          <option value="musescore">MuseScore</option>
-        </select>
-      </label>
-      <label class="regopt" title="Humanizer mode (default = server config)">Humanizer
-        <select v-model="regenHuman" :disabled="!auth.canWrite">
-          <option value="">default</option>
-          <option value="off">off</option>
-          <option value="on">on</option>
-        </select>
-      </label>
-      <button @click="genMidi({ engine: regenEngine, humanizer: regenHuman })" :disabled="!auth.canWrite || midiLoading" title="Regenerate from the score with these options">Regenerate</button>
+      <button class="toggle" :class="{ on: regenHuman }" @click="regenHuman = !regenHuman" :disabled="!auth.canWrite"
+        title="Humanizer — velocity + legato when regenerating">Humanize: {{ regenHuman ? 'On' : 'Off' }}</button>
+      <button @click="genMidi({ humanizer: regenHuman ? 'on' : 'off' })" :disabled="!auth.canWrite || midiLoading" title="Regenerate from the score">Regenerate</button>
       <label class="loadtrack repl" :class="{ disabled: !auth.canWrite }">Replace .mid
         <input type="file" accept=".mid,.midi,audio/midi" @change="onLoadMidi" :disabled="!auth.canWrite" hidden /></label>
-      <button @click="removeMidi" :disabled="!auth.canWrite" title="Remove MIDI backing">Remove</button>
+      <button class="iconbtn danger" @click="removeMidi" :disabled="!auth.canWrite" title="Remove MIDI backing" aria-label="Remove MIDI backing">🗑</button>
     </div>
     <div class="muted small">Rendered in-browser from the server soundfont. First play downloads it (cached after). Instrument names appear after the first play.</div>
   </div>
@@ -1264,10 +1263,21 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .loadtrack.disabled { opacity: .4; cursor: not-allowed; }
 .midi-badge { font-size: 10px; font-weight: 700; letter-spacing: .5px; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; }
 .midi-err { color: #e2555a; font-size: 12px; }
+.sfpick { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.sfpick select { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; font-size: 12px; max-width: 220px; }
+/* on/off toggle button (humanizer) */
+.toggle { padding: 3px 10px; border: 1px solid var(--border); background: var(--bg); color: var(--muted); border-radius: 7px; cursor: pointer; font-size: 12px; }
+.toggle.on { border-color: var(--accent); color: var(--accent); }
+.toggle:disabled { opacity: .4; cursor: not-allowed; }
+/* compact icon button (trashbin remove) */
+.iconbtn { padding: 3px 8px; border: 1px solid var(--border); background: var(--bg); border-radius: 7px; cursor: pointer; font-size: 14px; line-height: 1; }
+.iconbtn:hover:not(:disabled) { background: var(--border); }
+.iconbtn.danger:hover:not(:disabled) { border-color: #e2555a; }
+.iconbtn:disabled { opacity: .4; cursor: not-allowed; }
 /* M | S | VU | instrument | octave | volume | pan | reverb | chorus */
-.midi-mixer, .midi-headrow { max-width: 720px; }
+.midi-mixer, .midi-headrow { max-width: 800px; }
 .midi-mixer { display: flex; flex-direction: column; gap: 2px; }
-.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: auto auto 30px minmax(80px, 1fr) auto 90px 26px 26px 26px; gap: 7px; align-items: center; }
+.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: auto auto 30px minmax(80px, 1fr) auto 90px 26px 26px 26px 26px 26px; gap: 7px; align-items: center; }
 .midi-mixer .mrow { padding: 2px 0; }
 .midi-mixer .minst { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 2px 4px; font-size: 12px; max-width: 100%; }
 .midi-mixer .moct { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); }

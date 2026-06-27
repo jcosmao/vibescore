@@ -29,6 +29,8 @@ RUN wget -q -O ms.AppImage "$MUSESCORE_URL" \
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates xvfb xauth fonts-dejavu-core \
+      # sf3convert: compresses uploaded .sf2 soundfonts to .sf3 (Ogg Vorbis)
+      sf3convert \
       libegl1 libgl1 libopengl0 libglib2.0-0 libdbus-1-3 libfontconfig1 libfreetype6 \
       libasound2 libpulse0 libsndfile1 libjack-jackd2-0 \
       # Qt6 xcb platform (under xvfb): libxcb-cursor0 is required or MS4 won't start

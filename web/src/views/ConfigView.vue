@@ -2,7 +2,7 @@
 // Global configuration (admin): the default MIDI soundfont and reindexing.
 // More settings will land here later.
 import { ref, onMounted, onUnmounted } from 'vue'
-import { reindex, reindexStatus, clearCache, prefetchSoundfont, soundfontInfo, selectSoundfont, uploadSoundfont, deleteSoundfont, getMidiConfig, setMidiConfig } from '../api.js'
+import { reindex, reindexStatus, clearCache, prefetchSoundfont, soundfontInfo, selectSoundfont, uploadSoundfont, deleteSoundfont, soundfontJobs, getMidiConfig, setMidiConfig } from '../api.js'
 import { auth } from '../auth.js'
 
 // --- MIDI generation defaults ----------------------------------------------
@@ -17,10 +17,24 @@ async function saveMidiCfg() {
 // --- default soundfont -----------------------------------------------------
 const sf = ref({ present: false, selected: '', files: [] })
 const sfBusy = ref(false)
+const convertSf2 = ref(true) // compress uploaded .sf2 -> .sf3 (background)
+const sfJobs = ref([])       // background conversion jobs
+let jobPoll = null
 async function refreshSf() {
   try { const i = await soundfontInfo(); i.files = i.files || []; sf.value = i } catch { /* ignore */ }
 }
-onMounted(refreshSf)
+async function pollJobs() {
+  try {
+    const { jobs } = await soundfontJobs()
+    sfJobs.value = jobs || []
+    const active = sfJobs.value.some((j) => j.state === 'converting')
+    if (active && !jobPoll) jobPoll = setInterval(pollJobs, 1000)
+    if (!active && jobPoll) { clearInterval(jobPoll); jobPoll = null }
+    if (sfJobs.value.some((j) => j.state === 'done')) refreshSf() // sf3 now listed
+  } catch { /* ignore */ }
+}
+onMounted(() => { refreshSf(); pollJobs() })
+onUnmounted(() => jobPoll && clearInterval(jobPoll))
 async function onSelectSf(e) {
   try { await selectSoundfont(e.target.value); await refreshSf(); prefetchSoundfont() }
   catch (err) { alert(String(err)) }
@@ -30,7 +44,11 @@ async function onUploadSf(e) {
   e.target.value = ''
   if (!f) return
   sfBusy.value = true
-  try { await uploadSoundfont(f); await refreshSf() }
+  try {
+    const r = await uploadSoundfont(f, convertSf2.value)
+    await refreshSf()
+    if (r && r.converting) pollJobs() // a background job started — show its progress
+  }
   catch (err) { alert(String(err)) }
   finally { sfBusy.value = false }
 }
@@ -88,18 +106,23 @@ onUnmounted(() => poll && clearInterval(poll))
           </label>
           <button v-if="sf.selected" class="btn danger" @click="onDeleteSf">Delete selected</button>
         </div>
+        <label class="chk"><input type="checkbox" v-model="convertSf2" />
+          Compress uploaded .sf2 to .sf3 (Ogg Vorbis — much smaller; runs in the background)</label>
+        <ul class="jobs" v-if="sfJobs.length">
+          <li v-for="j in sfJobs" :key="j.name + j.started" :class="j.state">
+            <span class="spin" v-if="j.state === 'converting'">⏳</span>
+            <span v-else-if="j.state === 'done'">✅</span>
+            <span v-else>⚠️</span>
+            <b>{{ j.name }}</b>
+            <span class="st">{{ j.state === 'converting' ? 'compressing to .sf3…' : (j.state === 'done' ? 'compressed' : ('failed: ' + (j.error || ''))) }}</span>
+          </li>
+        </ul>
       </section>
 
       <section>
         <h3>MIDI generation defaults</h3>
-        <p class="muted small">Engine + humanizer used when generating a song's MIDI (can be overridden per song).</p>
+        <p class="muted small">Humanizer used when generating a song's MIDI (can be overridden per song).</p>
         <div class="row">
-          <label>Engine
-            <select v-model="midiCfg.engine" @change="saveMidiCfg">
-              <option value="auto">Auto</option>
-              <option value="musescore" :disabled="!midiCfg.musescore">MuseScore{{ midiCfg.musescore ? '' : ' (not installed)' }}</option>
-            </select>
-          </label>
           <label>Humanizer
             <select v-model="midiCfg.humanizer" @change="saveMidiCfg">
               <option value="off">Off</option>
@@ -135,4 +158,9 @@ onUnmounted(() => poll && clearInterval(poll))
 .config .btn:disabled { opacity: .5; cursor: not-allowed; }
 .config .btn.busy { opacity: .6; }
 .config .btn.danger:hover { border-color: #e2555a; color: #e2555a; }
+.config .chk { display: flex; align-items: center; gap: 7px; margin-top: 10px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.config .jobs { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-direction: column; gap: 4px; }
+.config .jobs li { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.config .jobs li.error { color: #e2555a; }
+.config .jobs .st { color: var(--muted); }
 </style>
