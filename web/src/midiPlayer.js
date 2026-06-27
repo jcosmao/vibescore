@@ -9,7 +9,7 @@ import workletURL from 'spessasynth_lib/dist/spessasynth_processor.min.js?url'
 
 // General MIDI program names (index = program number 0..127), for showing
 // instrument names immediately without waiting for the synth to process the file.
-const GM_NAMES = [
+export const GM_NAMES = [
   'Acoustic Grand Piano', 'Bright Acoustic Piano', 'Electric Grand Piano', 'Honky-tonk Piano',
   'Electric Piano 1', 'Electric Piano 2', 'Harpsichord', 'Clavi',
   'Celesta', 'Glockenspiel', 'Music Box', 'Vibraphone', 'Marimba', 'Xylophone', 'Tubular Bells', 'Dulcimer',
@@ -134,6 +134,15 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
   const beatSec = mid.midiTicksToSeconds(mid.timeDivision || 480)
   const midiBpm = beatSec > 0 ? 60 / beatSec : 120
 
+  // combined key shift (global transpose + per-channel octave), drums excluded
+  let transposeAll = 0
+  const chOct = {}
+  function applyKeyShift(g) {
+    const c = synth.midiChannels[g]
+    if (!c) return
+    c.setSystemParameter('keyShift', (g % 16) === 9 ? 0 : transposeAll + (chOct[g] || 0) * 12)
+  }
+
   return {
     synth,
     seq,
@@ -189,15 +198,17 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
     },
     setMute(g, m) { const c = synth.midiChannels[g]; if (c) c.setSystemParameter('isMuted', m) },
     setVolume(g, v) { const c = synth.midiChannels[g]; if (c) c.setSystemParameter('gain', Math.max(0, v)) },
-    // Transpose playback by `semitones` (to match a transposed chart). Applied to
-    // every melodic channel; drum channels (ch 10) are left untouched.
-    setTranspose(semitones) {
-      const n = Math.round(semitones || 0)
-      for (const g of channels) {
-        const c = synth.midiChannels[g]
-        if (c) c.setSystemParameter('keyShift', (g % 16) === 9 ? 0 : n)
-      }
-    },
+    // Stereo pan, -1 (left) .. 1 (right).
+    setPan(g, v) { const c = synth.midiChannels[g]; if (c) c.setSystemParameter('pan', Math.max(-1, Math.min(1, v || 0))) },
+    // Override the channel's instrument (GM program 0..127).
+    setProgram(g, p) { synth.programChange(g, Math.max(0, Math.min(127, p | 0))) },
+    // The file's own program for a channel (0..127, or 0 if none / drums).
+    programOf(g) { return program[g] != null ? program[g] : 0 },
+    gmNames: GM_NAMES,
+    // keyShift per channel combines the global transpose with a per-channel octave
+    // shift. Drums ignore both (it would change which drum plays).
+    setTranspose(semitones) { transposeAll = Math.round(semitones || 0); for (const g of channels) applyKeyShift(g) },
+    setOctave(g, oct) { chOct[g] = oct | 0; applyKeyShift(g) },
     play() { seq.play() },
     pause() { seq.pause() },
     stop() { seq.pause(); seq.currentTime = 0 },

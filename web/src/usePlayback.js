@@ -3,7 +3,7 @@ import { guess } from 'web-audio-beat-detector'
 import { PitchShifter } from 'soundtouchjs'
 import { addBackingTrack, deleteBackingTrack, updateBackingTrack, reorderBackingTracks, setBackingSync, backingTrackAudioUrl } from './api.js'
 import { uploadMidi, deleteMidi, generateMidi, songMidiUrl, fetchSoundfont, setMidiMix } from './api.js'
-import { createMidiPlayer } from './midiPlayer.js'
+import { createMidiPlayer, GM_NAMES } from './midiPlayer.js'
 
 // usePlayback owns the whole playback subsystem of the song sheet: the synth
 // engine, the real backing-track player, the metronome, transport state and
@@ -851,11 +851,18 @@ export function usePlayback({ props, view, meta, emit }) {
   const midiSoloSet = new Set()
   const midiRev = {}    // g -> reverb send 0..127
   const midiChorusCh = {} // g -> chorus send 0..127
-  const midiVol = {}    // g -> channel gain (our own state, to persist/restore)
+  const midiVol = {}    // g -> channel gain
+  const midiPan = {}    // g -> pan -1..1 (auto-spread default)
+  const midiOct = {}    // g -> octave shift (-2..2)
+  const midiProg = {}   // g -> instrument program override (0..127)
+  // default stereo position: spread melodic instruments across the field.
+  function autoPan(i, n) { return n <= 1 ? 0 : -0.6 + 1.2 * (i / (n - 1)) }
   function applyMidiMix() {
     if (!midiPlayer) return
     const anySolo = midiSoloSet.size > 0
-    midiChannels.value = midiPlayer.channelInfo().map((r) => {
+    const rows = midiPlayer.channelInfo()
+    const melodic = rows.filter((r) => !r.drum)
+    midiChannels.value = rows.map((r) => {
       const eff = midiMute.has(r.g) || (anySolo && !midiSoloSet.has(r.g))
       midiPlayer.setMute(r.g, eff)
       // (re)post our per-channel sends: the file's own CCs (written by the
@@ -865,10 +872,20 @@ export function usePlayback({ props, view, meta, emit }) {
       midiRev[r.g] = rev; midiChorusCh[r.g] = cho
       midiPlayer.setChannelReverb(r.g, rev)
       midiPlayer.setChannelChorus(r.g, cho)
+      // pan (auto-spread default), octave shift, instrument override
+      let pan = midiPan[r.g]
+      if (pan == null) pan = r.drum ? 0 : autoPan(melodic.findIndex((m) => m.g === r.g), melodic.length)
+      midiPan[r.g] = pan
+      midiPlayer.setPan(r.g, pan)
+      const oct = midiOct[r.g] || 0
+      midiPlayer.setOctave(r.g, oct)
+      const prog = midiProg[r.g] != null ? midiProg[r.g] : midiPlayer.programOf(r.g)
+      if (midiProg[r.g] != null) midiPlayer.setProgram(r.g, prog)
       if (midiVol[r.g] == null) midiVol[r.g] = r.gain
+      const name = r.drum ? 'Drums' : (midiPlayer.gmNames[prog] || r.name)
       return {
-        ...r, gain: midiVol[r.g], muted: midiMute.has(r.g), solo: midiSoloSet.has(r.g),
-        reverb: rev, chorus: cho,
+        ...r, name, gain: midiVol[r.g], muted: midiMute.has(r.g), solo: midiSoloSet.has(r.g),
+        reverb: rev, chorus: cho, pan, octave: oct, program: prog,
       }
     })
   }
@@ -884,6 +901,9 @@ export function usePlayback({ props, view, meta, emit }) {
         v: midiVol[g] != null ? midiVol[g] : 1,
         r: midiRev[g] != null ? midiRev[g] : MIDI_REV_BASE,
         c: midiChorusCh[g] != null ? midiChorusCh[g] : 0,
+        pn: midiPan[g],
+        o: midiOct[g] || 0,
+        pg: midiProg[g],
       }
     }
     return { master: { ...midiFx }, ch }
@@ -891,9 +911,9 @@ export function usePlayback({ props, view, meta, emit }) {
   function applyMidiMixData(d) {
     // reset everything to defaults first, so nothing leaks between songs
     midiMute.clear(); midiSoloSet.clear()
-    for (const k of Object.keys(midiRev)) delete midiRev[k]
-    for (const k of Object.keys(midiChorusCh)) delete midiChorusCh[k]
-    for (const k of Object.keys(midiVol)) delete midiVol[k]
+    for (const m of [midiRev, midiChorusCh, midiVol, midiPan, midiOct, midiProg]) {
+      for (const k of Object.keys(m)) delete m[k]
+    }
     Object.assign(midiFx, MIDI_FX_DEFAULTS)
     if (!d) return
     if (d.master && typeof d.master === 'object') Object.assign(midiFx, d.master)
@@ -904,6 +924,9 @@ export function usePlayback({ props, view, meta, emit }) {
       if (c.v != null) { midiVol[g] = c.v; midiPlayer.setVolume(g, c.v) }
       if (c.r != null) midiRev[g] = c.r
       if (c.c != null) midiChorusCh[g] = c.c
+      if (c.pn != null) midiPan[g] = c.pn
+      if (c.o != null) midiOct[g] = c.o
+      if (c.pg != null) midiProg[g] = c.pg
     }
   }
   let midiMixTimer = null
@@ -950,6 +973,33 @@ export function usePlayback({ props, view, meta, emit }) {
     midiPlayer.setChannelChorus(g, val)
     const row = midiChannels.value.find((r) => r.g === g)
     if (row) row.chorus = val
+    persistMidiMix()
+  }
+  function setMidiPan(g, v) {
+    if (!midiPlayer) return
+    const val = Math.max(-1, Math.min(1, v))
+    midiPan[g] = val
+    midiPlayer.setPan(g, val)
+    const row = midiChannels.value.find((r) => r.g === g)
+    if (row) row.pan = val
+    persistMidiMix()
+  }
+  function setMidiOctave(g, o) {
+    if (!midiPlayer) return
+    const val = Math.max(-2, Math.min(2, Math.round(o)))
+    midiOct[g] = val
+    midiPlayer.setOctave(g, val)
+    const row = midiChannels.value.find((r) => r.g === g)
+    if (row) row.octave = val
+    persistMidiMix()
+  }
+  function setMidiProgram(g, p) {
+    if (!midiPlayer) return
+    const val = Math.max(0, Math.min(127, p | 0))
+    midiProg[g] = val
+    midiPlayer.setProgram(g, val)
+    const row = midiChannels.value.find((r) => r.g === g)
+    if (row) { row.program = val; row.name = midiPlayer.gmNames[val] || row.name }
     persistMidiMix()
   }
   watch(midiTempo, (v) => { if (midiPlayer && v > 0) midiPlayer.setTempo(v / midiBpm.value) })
@@ -1248,7 +1298,8 @@ export function usePlayback({ props, view, meta, emit }) {
     // MIDI backing
     hasMidi, midiCur, midiDur, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
     midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
-    setMidiVolume, setMidiReverb, setMidiChorus, refreshMidiChannels,
+    setMidiVolume, setMidiReverb, setMidiChorus, setMidiPan, setMidiOctave, setMidiProgram, refreshMidiChannels,
+    gmInstruments: GM_NAMES,
     midiFx, // master mastering: gain / reverb / chorus
     // transport actions
     togglePlay, restart, onBarClick, navBar, navSection,

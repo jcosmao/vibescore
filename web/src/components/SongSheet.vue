@@ -232,7 +232,7 @@ const {
   theoTime, fmtTime,
   hasMidi, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
   midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
-  setMidiVolume, setMidiReverb, setMidiChorus, refreshMidiChannels,
+  setMidiVolume, setMidiReverb, setMidiChorus, setMidiPan, setMidiOctave, setMidiProgram, gmInstruments, refreshMidiChannels,
   midiFx,
   loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
   togglePlay, restart, onBarClick, navBar, navSection,
@@ -581,16 +581,26 @@ function tokenizeRow(row) {
       <span class="mk"><Knob :model-value="midiFx.reverb" @update:model-value="midiFx.reverb = $event" :min="0" :max="2" :default="1" title="Master reverb" /><b>Rev</b></span>
       <span class="mk"><Knob :model-value="midiFx.chorus" @update:model-value="midiFx.chorus = $event" :min="0" :max="2" :default="1" title="Master chorus" /><b>Cho</b></span>
     </div>
-    <div class="midi-headrow"><span></span><span></span><span></span><span></span><span>vol</span><span>rev</span><span>cho</span></div>
-    <!-- per-instrument mixer: mute / solo / VU / volume / filter / reverb / chorus -->
+    <div class="midi-headrow"><span></span><span></span><span></span><span>instrument</span><span>oct</span><span>vol</span><span>pan</span><span>rev</span><span>cho</span></div>
+    <!-- per-instrument mixer: mute / solo / VU / instrument / octave / volume / pan / reverb / chorus -->
     <div class="midi-mixer" v-if="midiChannels.length">
       <div class="mrow" v-for="ch in midiChannels" :key="ch.g" :class="{ off: ch.muted }">
         <button class="chbtn" :class="{ on: ch.muted }" @click="toggleMidiMute(ch.g)" title="Mute">M</button>
         <button class="chbtn" :class="{ on: ch.solo }" @click="toggleMidiSolo(ch.g)" title="Solo">S</button>
         <span class="vu" :title="'Output level'"><span class="vu-fill" :style="{ width: Math.round((midiLevels[ch.g] || 0) * 100) + '%' }"></span></span>
-        <span class="mname">{{ ch.name }}</span>
+        <span v-if="ch.drum" class="mname">Drums</span>
+        <select v-else class="minst" :value="ch.program" @change="setMidiProgram(ch.g, Number($event.target.value))" title="Instrument">
+          <option v-for="(nm, p) in gmInstruments" :key="p" :value="p">{{ nm }}</option>
+        </select>
+        <span class="moct" v-if="!ch.drum" :title="'Octave ' + (ch.octave > 0 ? '+' + ch.octave : ch.octave)">
+          <button @click="setMidiOctave(ch.g, (ch.octave || 0) - 1)" :disabled="ch.octave <= -2">−</button>
+          <b>{{ ch.octave || 0 }}</b>
+          <button @click="setMidiOctave(ch.g, (ch.octave || 0) + 1)" :disabled="ch.octave >= 2">+</button>
+        </span>
+        <span v-else class="moct"></span>
         <input class="mvol" type="range" min="0" max="1.5" step="0.01" :value="ch.gain"
           @input="setMidiVolume(ch.g, Number($event.target.value))" :title="Math.round(ch.gain * 100) + '%'" />
+        <Knob :model-value="ch.pan ?? 0" @update:model-value="setMidiPan(ch.g, $event)" :min="-1" :max="1" :default="0" color="var(--deg-5)" title="Pan (L/R)" />
         <Knob :model-value="ch.reverb ?? 0" @update:model-value="setMidiReverb(ch.g, $event)" :min="0" :max="127" :default="40" color="var(--deg-1)" title="Reverb send" />
         <Knob :model-value="ch.chorus ?? 0" @update:model-value="setMidiChorus(ch.g, $event)" :min="0" :max="127" :default="0" color="var(--deg-3)" title="Chorus send" />
       </div>
@@ -1225,11 +1235,16 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .loadtrack.disabled { opacity: .4; cursor: not-allowed; }
 .midi-badge { font-size: 10px; font-weight: 700; letter-spacing: .5px; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; }
 .midi-err { color: #e2555a; font-size: 12px; }
-/* M | S | VU | name | volume | reverb | chorus */
-.midi-mixer, .midi-headrow { max-width: 520px; }
+/* M | S | VU | instrument | octave | volume | pan | reverb | chorus */
+.midi-mixer, .midi-headrow { max-width: 720px; }
 .midi-mixer { display: flex; flex-direction: column; gap: 2px; }
-.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: auto auto 34px 1fr 110px 28px 28px; gap: 8px; align-items: center; }
+.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: auto auto 30px minmax(80px, 1fr) auto 90px 26px 26px 26px; gap: 7px; align-items: center; }
 .midi-mixer .mrow { padding: 2px 0; }
+.midi-mixer .minst { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 2px 4px; font-size: 12px; max-width: 100%; }
+.midi-mixer .moct { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); }
+.midi-mixer .moct button { width: 18px; height: 18px; padding: 0; line-height: 1; border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 4px; cursor: pointer; }
+.midi-mixer .moct button:disabled { opacity: .3; cursor: default; }
+.midi-mixer .moct b { min-width: 12px; text-align: center; }
 .midi-headrow { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .3px; padding: 2px 0; }
 .midi-headrow span { text-align: center; }
 .midi-mixer .vu { display: inline-block; width: 34px; height: 8px; border-radius: 3px; background: var(--border); overflow: hidden; }
