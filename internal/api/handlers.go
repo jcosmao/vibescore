@@ -481,10 +481,17 @@ func (s *Server) generateMidi(c echo.Context) error {
 		log.Printf("midi: generate FAILED id=%d after %s: %v", id, time.Since(start), genErr)
 		return echo.NewHTTPError(http.StatusInternalServerError, "generation failed: "+genErr.Error())
 	}
-	// Humanize the export (best-effort; on any hiccup keep the raw file).
+	// Humanize the export (best-effort; on any hiccup keep the raw file). v1 is an
+	// in-place velocity pass; v2 also adds legato + expression (rebuilds the file).
 	if lvl := humanLevel(humanReq); lvl > 0 {
 		if raw, err := os.ReadFile(out); err == nil {
-			if h := midi.Humanize(raw, lvl); len(h) == len(raw) {
+			var h []byte
+			if lvl >= 2 {
+				h = midi.Expressive(raw, lvl)
+			} else {
+				h = midi.Humanize(raw, lvl)
+			}
+			if len(h) >= 14 && string(h[0:4]) == "MThd" {
 				_ = os.WriteFile(out, h, 0o644)
 			}
 		}

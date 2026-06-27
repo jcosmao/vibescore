@@ -104,7 +104,7 @@ onUnmounted(() => poll && clearInterval(poll))
             <select v-model="midiCfg.humanizer" @change="saveMidiCfg">
               <option value="off">Off</option>
               <option value="v1">v1 (accents + jitter)</option>
-              <option value="v2">v2 (wider dynamics)</option>
+              <option value="v2">v2 (legato + expression)</option>
             </select>
           </label>
         </div>
