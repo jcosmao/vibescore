@@ -3,10 +3,10 @@ package midi
 import "sort"
 
 // Expressive rebuilds a Standard MIDI File with the level-2 velocity humanization
-// PLUS legato (extend each note to fill small gaps to the next note on the same
-// channel, with a touch of overlap) and gentle CC11 expression swells on long
-// notes — so a flat export sounds more connected and alive. Unlike Humanize this
-// re-times events, so it parses the file into events and re-encodes it.
+// PLUS legato: each note is extended to fill a small gap to the next note on the
+// same channel (with a touch of overlap), so a flat export sounds connected
+// instead of choppy. Unlike Humanize this re-times events, so it parses the file
+// into events and re-encodes it.
 //
 // On any parse issue it falls back to the in-place velocity Humanize(level), and
 // if the rebuilt file looks wrong (note count changed) it returns that fallback.
@@ -35,7 +35,7 @@ func Expressive(data []byte, level int) []byte {
 	noteOnsBefore := 0
 	for ti := range tracks {
 		noteOnsBefore += humanizeTrackVel(tracks[ti], lv, sigs, division, tol)
-		legatoAndSwell(&tracks[ti], division)
+		legatoTrack(&tracks[ti], division)
 	}
 
 	out := rebuildSMF(format, division, tracks)
@@ -200,14 +200,12 @@ func humanizeTrackVel(evs []smfEvent, lv humanLevel, sigs []sigSeg, division, to
 	return n
 }
 
-// legatoAndSwell extends notes to fill small gaps to the next note on the same
-// channel (legato) and inserts a gentle CC11 swell on long notes.
-func legatoAndSwell(evs *[]smfEvent, division int) {
+// legatoTrack extends each note to reach into the next note on the same
+// channel when the gap is small, so phrases sound connected (legato).
+func legatoTrack(evs *[]smfEvent, division int) {
 	list := *evs
 	maxGap := division       // only bridge gaps up to a quarter note
 	overlap := division / 12 // small overlap into the next note
-	swellMin := division * 2 // notes >= a half note get a swell
-	var inserts []smfEvent
 	// scan back-to-front, tracking the next note-on per channel (any key) and per
 	// channel+key, so a note can reach into the next note WITHOUT swallowing the
 	// same key's retrigger.
@@ -238,37 +236,7 @@ func legatoAndSwell(evs *[]smfEvent, division int) {
 			}
 		}
 	}
-	// CC11 swell: pair note-ons with their (possibly moved) note-offs per channel+key
-	type oninfo struct{ idx, tick int }
-	open := map[int]oninfo{} // key = channel<<8 | note
-	for i, e := range list {
-		st := e.b[0] & 0xF0
-		if st == 0x90 && len(e.b) >= 3 && e.b[2] > 0 {
-			open[int(e.b[0]&0x0F)<<8|int(e.b[1])] = oninfoMake(i, e.tick)
-		} else if st == 0x80 || (st == 0x90 && len(e.b) >= 3 && e.b[2] == 0) {
-			k := int(e.b[0]&0x0F)<<8 | int(e.b[1])
-			if oi, ok := open[k]; ok {
-				delete(open, k)
-				dur := e.tick - oi.tick
-				if dur >= swellMin {
-					ch := byte(e.b[0] & 0x0F)
-					inserts = append(inserts,
-						smfEvent{oi.tick, []byte{0xB0 | ch, 11, 78}},
-						smfEvent{oi.tick + dur/2, []byte{0xB0 | ch, 11, 112}},
-						smfEvent{oi.tick + dur*4/5, []byte{0xB0 | ch, 11, 96}},
-					)
-				}
-			}
-		}
-	}
-	if len(inserts) > 0 {
-		list = append(list, inserts...)
-	}
 	*evs = list
-}
-
-func oninfoMake(idx, tick int) struct{ idx, tick int } {
-	return struct{ idx, tick int }{idx, tick}
 }
 
 // --- re-encode ------------------------------------------------------------
