@@ -9,8 +9,8 @@ TAG        ?= latest
 DOCKER     ?= sudo docker
 # apt needs DNS in the build container; the default bridge often can't resolve.
 NET        ?= host
-# MuseScore base image (MuseScore 3.6.2 AppImage — solid GP import, no crashpad).
-BASE_IMAGE ?= jcosmao/musescore:3.6.2
+# MuseScore base image (MuseScore 4.7.3 AppImage — correct GP import on modern .gpx).
+BASE_IMAGE ?= jcosmao/musescore:4.7.3
 
 .PHONY: all web build server indexer index serve dev test tidy clean clear-cache \
         docker-base docker docker-push docker-all docker-base-push \

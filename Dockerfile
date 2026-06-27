@@ -2,7 +2,7 @@
 
 # Prebuilt heavy base (Debian + MuseScore + Qt libs); see Dockerfile.base.
 # Global ARG so it can be used in the runtime FROM below.
-ARG BASE_IMAGE=jcosmao/musescore:3.6.2
+ARG BASE_IMAGE=jcosmao/musescore:4.7.3
 
 # --- Stage 1: build the Vue SPA (embedded into the Go binary) ---
 FROM node:alpine AS web
