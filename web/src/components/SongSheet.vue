@@ -966,19 +966,25 @@ function tokenizeRow(row) {
   border-style: dashed;
   opacity: 0.7;
 }
-/* hover popover: the guitar diagram for this chord, like the top strip */
+/* hover popover: the guitar diagram for this chord, like the top strip. Opens
+   DOWNWARD so it never collides with the sticky transport bar at the top (which
+   sits in a higher stacking context than the song content). Opaque panel. */
 .chip-pop {
   display: none;
   position: absolute;
-  bottom: calc(100% + 6px);
+  top: calc(100% + 6px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 40;
   pointer-events: none;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
 }
-.chip:hover .chip-pop {
-  display: block;
-}
+.chip:hover .chip-pop { display: block; }
+.chip-pop .annot-text { color: var(--fg); font-size: 12px; margin-bottom: 4px; max-width: 220px; white-space: pre-wrap; }
 
 /* scale strip + chord strip */
 h3 {
