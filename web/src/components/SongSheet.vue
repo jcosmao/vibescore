@@ -497,7 +497,7 @@ function tokenizeRow(row) {
   <div class="transport" v-if="songId != null">
   <!-- playback bar (just below the song chords) -->
   <div class="playbar">
-    <button class="pmode ico" @click="restart" title="Restart from the beginning (with count-in)">
+    <button class="pmode ico" @click="restart" title="Rewind to the start">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <polygon points="19 20 9 12 19 4 19 20" /><line x1="5" y1="19" x2="5" y2="5" />
       </svg>
@@ -619,8 +619,7 @@ function tokenizeRow(row) {
         <select v-model="regenHuman" :disabled="!auth.canWrite">
           <option value="">default</option>
           <option value="off">off</option>
-          <option value="v1">v1</option>
-          <option value="v2">v2</option>
+          <option value="on">on</option>
         </select>
       </label>
       <button @click="genMidi({ engine: regenEngine, humanizer: regenHuman })" :disabled="!auth.canWrite || midiLoading" title="Regenerate from the score with these options">Regenerate</button>
@@ -974,7 +973,7 @@ function tokenizeRow(row) {
   bottom: calc(100% + 6px);
   left: 50%;
   transform: translateX(-50%);
-  z-index: 20;
+  z-index: 40;
   pointer-events: none;
 }
 .chip:hover .chip-pop {

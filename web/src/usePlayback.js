@@ -1149,6 +1149,10 @@ export function usePlayback({ props, view, meta, emit }) {
     } catch (err) { alert(String(err)) }
   }
   async function genMidi(opts = {}) {
+    // stop playback before (re)generating: the .mid is being replaced, so the
+    // user must press Play again to hear the new render.
+    if (usingMidi) stopMidi()
+    if (usingBacking) stopBacking()
     midiErr.value = ''
     midiGenFailed = false // an explicit attempt clears the auto-retry guard
     midiLoading.value = true
@@ -1185,13 +1189,14 @@ export function usePlayback({ props, view, meta, emit }) {
       startBacking()
     }
   }
-  // Rewind to the very start of the song and play from the top (count-in included).
+  // Rewind to the very start of the song WITHOUT auto-starting: stop playback and
+  // point the start at bar 1, so the next Play begins from the top (with count-in).
   function restart() {
     const first = flatBars.value[0] ? flatBars.value[0].absBar : 0
+    if (source.value === 'midi') stopMidi()
+    else if (usingBacking) stopBacking()
     startBar.value = first
     currentBar.value = first
-    if (source.value === 'midi') { stopMidi(); startMidi() }
-    else if (source.value === 'track' && hasBacking.value) { stopBacking(); startBacking() }
   }
   function pausePlayback() {
     cancelCountIn()

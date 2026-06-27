@@ -6,7 +6,7 @@ import { reindex, reindexStatus, clearCache, prefetchSoundfont, soundfontInfo, s
 import { auth } from '../auth.js'
 
 // --- MIDI generation defaults ----------------------------------------------
-const midiCfg = ref({ engine: 'auto', humanizer: 'v1', musescore: false })
+const midiCfg = ref({ engine: 'auto', humanizer: 'on', musescore: false })
 async function loadMidiCfg() { try { midiCfg.value = await getMidiConfig() } catch { /* ignore */ } }
 onMounted(loadMidiCfg)
 async function saveMidiCfg() {
@@ -103,8 +103,7 @@ onUnmounted(() => poll && clearInterval(poll))
           <label>Humanizer
             <select v-model="midiCfg.humanizer" @change="saveMidiCfg">
               <option value="off">Off</option>
-              <option value="v1">v1 (accents + jitter)</option>
-              <option value="v2">v2 (legato + dynamics)</option>
+              <option value="on">On (velocity + legato)</option>
             </select>
           </label>
         </div>

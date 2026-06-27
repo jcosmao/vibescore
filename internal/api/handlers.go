@@ -481,17 +481,10 @@ func (s *Server) generateMidi(c echo.Context) error {
 		log.Printf("midi: generate FAILED id=%d after %s: %v", id, time.Since(start), genErr)
 		return echo.NewHTTPError(http.StatusInternalServerError, "generation failed: "+genErr.Error())
 	}
-	// Humanize the export (best-effort; on any hiccup keep the raw file). v1 is an
-	// in-place velocity pass; v2 also adds legato + expression (rebuilds the file).
+	// Humanize the export (velocity + legato; best-effort, keep raw on any hiccup).
 	if lvl := humanLevel(humanReq); lvl > 0 {
 		if raw, err := os.ReadFile(out); err == nil {
-			var h []byte
-			if lvl >= 2 {
-				h = midi.Expressive(raw, lvl)
-			} else {
-				h = midi.Humanize(raw, lvl)
-			}
-			if len(h) >= 14 && string(h[0:4]) == "MThd" {
+			if h := midi.Expressive(raw, lvl); len(h) >= 14 && string(h[0:4]) == "MThd" {
 				_ = os.WriteFile(out, h, 0o644)
 			}
 		}
@@ -500,15 +493,13 @@ func (s *Server) generateMidi(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"has_midi": true, "engine": engine, "humanizer": humanReq})
 }
 
-// humanLevel maps a humanizer mode string to a Humanize level (0 = off).
+// humanLevel maps a humanizer mode to a Humanize level: "off" -> 0, anything
+// else (on; legacy v1/v2) -> 2 (velocity + legato).
 func humanLevel(mode string) int {
-	switch mode {
-	case "v1":
-		return 1
-	case "v2":
-		return 2
+	if mode == "off" || mode == "" {
+		return 0
 	}
-	return 0
+	return 2
 }
 
 func orStr(a, b string) string {
@@ -533,7 +524,7 @@ func (s *Server) midiCfgPath() string {
 
 // midiDefaults reads the stored defaults, falling back to auto/v1.
 func (s *Server) midiDefaults() midiConfig {
-	cfg := midiConfig{Engine: "auto", Humanizer: "v1"}
+	cfg := midiConfig{Engine: "auto", Humanizer: "on"}
 	if p := s.midiCfgPath(); p != "" {
 		if b, err := os.ReadFile(p); err == nil {
 			_ = json.Unmarshal(b, &cfg)
@@ -543,7 +534,7 @@ func (s *Server) midiDefaults() midiConfig {
 		cfg.Engine = "auto"
 	}
 	if cfg.Humanizer == "" {
-		cfg.Humanizer = "v1"
+		cfg.Humanizer = "on"
 	}
 	return cfg
 }
@@ -570,9 +561,9 @@ func (s *Server) postConfig(c echo.Context) error {
 		cfg.Engine = "auto"
 	}
 	switch cfg.Humanizer {
-	case "off", "v1", "v2":
+	case "off", "on":
 	default:
-		cfg.Humanizer = "v1"
+		cfg.Humanizer = "on"
 	}
 	p := s.midiCfgPath()
 	if p == "" {
