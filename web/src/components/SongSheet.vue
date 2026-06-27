@@ -57,6 +57,21 @@ function popDiagram(bar, chord) {
   return null
 }
 
+// Chord hover popover, teleported to <body> so it escapes the sticky transport's
+// stacking context (a plain z-index can't beat it). Positioned above the cell.
+const chordPop = ref(null)
+function showChordPop(ev, bar, chord) {
+  const d = popDiagram(bar, chord)
+  const text = annMap[bar] && annMap[bar].text
+  if (!d && !text) return
+  const r = ev.currentTarget.getBoundingClientRect()
+  chordPop.value = {
+    x: r.left + r.width / 2, y: r.top - 6, color: chordColor(chord), text,
+    name: d && d.name, frets: d && d.frets, baseFret: d ? d.base_fret : 0,
+  }
+}
+function hideChordPop() { chordPop.value = null }
+
 function startEdit(bar) {
   openBar.value = bar
   editing.value = true
@@ -802,16 +817,9 @@ function tokenizeRow(row) {
               class="chip repeat"
               :style="{ color: chordColor(sectionCells[si][bi].chords[0]), borderColor: chordColor(sectionCells[si][bi].chords[0]) }"
               title="same chord repeated"
-            >%
-              <span class="chip-pop" v-if="popDiagram(sec.start_bar + bi, sectionCells[si][bi].chords[0])">
-                <ChordDiagram
-                  :name="popDiagram(sec.start_bar + bi, sectionCells[si][bi].chords[0]).name"
-                  :frets="popDiagram(sec.start_bar + bi, sectionCells[si][bi].chords[0]).frets"
-                  :base-fret="popDiagram(sec.start_bar + bi, sectionCells[si][bi].chords[0]).base_fret"
-                  :color="chordColor(sectionCells[si][bi].chords[0])"
-                />
-              </span>
-            </span>
+              @mouseenter="showChordPop($event, sec.start_bar + bi, sectionCells[si][bi].chords[0])"
+              @mouseleave="hideChordPop"
+            >%</span>
 
             <!-- chord change: the chord name(s), sized by beat-duration -->
             <template v-else>
@@ -821,24 +829,11 @@ function tokenizeRow(row) {
                 class="chip"
                 :class="{ multi: sectionCells[si][bi].chords.length > 1 }"
                 :style="{ color: chordColor(c), borderColor: chordColor(c), flexGrow: sectionCells[si][bi].weights[ci] }"
+                @mouseenter="showChordPop($event, sec.start_bar + bi, c)"
+                @mouseleave="hideChordPop"
               >
                 <span class="chip-name">{{ c }}</span>
                 <span class="chip-deg" v-if="degree(c) && sectionCells[si][bi].chords.length === 1">{{ degree(c) }}</span>
-                <!-- one hover popover: annotation override (diagram + comment) when
-                     present, else the chord's own diagram -->
-                <span
-                  class="chip-pop"
-                  v-if="popDiagram(sec.start_bar + bi, c) || annMap[sec.start_bar + bi]?.text"
-                >
-                  <div class="annot-text" v-if="annMap[sec.start_bar + bi]?.text">{{ annMap[sec.start_bar + bi].text }}</div>
-                  <ChordDiagram
-                    v-if="popDiagram(sec.start_bar + bi, c)"
-                    :name="popDiagram(sec.start_bar + bi, c).name"
-                    :frets="popDiagram(sec.start_bar + bi, c).frets"
-                    :base-fret="popDiagram(sec.start_bar + bi, c).base_fret"
-                    :color="chordColor(c)"
-                  />
-                </span>
               </span>
             </template>
           </span>
@@ -885,6 +880,14 @@ function tokenizeRow(row) {
       </div>
     </div>
   </div>
+
+  <!-- chord hover popover, teleported to body so it sits above the sticky bar -->
+  <Teleport to="body">
+    <div class="chord-float" v-if="chordPop" :style="{ left: chordPop.x + 'px', top: chordPop.y + 'px' }">
+      <div class="annot-text" v-if="chordPop.text">{{ chordPop.text }}</div>
+      <ChordDiagram v-if="chordPop.frets" :name="chordPop.name" :frets="chordPop.frets" :base-fret="chordPop.baseFret" :color="chordPop.color" />
+    </div>
+  </Teleport>
 
 </template>
 
@@ -966,25 +969,20 @@ function tokenizeRow(row) {
   border-style: dashed;
   opacity: 0.7;
 }
-/* hover popover: the guitar diagram for this chord, like the top strip. Opens
-   DOWNWARD so it never collides with the sticky transport bar at the top (which
-   sits in a higher stacking context than the song content). Opaque panel. */
-.chip-pop {
-  display: none;
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 40;
+/* hover popover (teleported to body): opaque panel above the hovered cell, fixed
+   to the viewport so it escapes the sticky transport's stacking context. */
+.chord-float {
+  position: fixed;
+  transform: translate(-50%, -100%);
+  z-index: 9999;
   pointer-events: none;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 6px 8px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
-.chip:hover .chip-pop { display: block; }
-.chip-pop .annot-text { color: var(--fg); font-size: 12px; margin-bottom: 4px; max-width: 220px; white-space: pre-wrap; }
+.chord-float .annot-text { color: var(--fg); font-size: 12px; margin-bottom: 4px; max-width: 220px; white-space: pre-wrap; }
 
 /* scale strip + chord strip */
 h3 {
