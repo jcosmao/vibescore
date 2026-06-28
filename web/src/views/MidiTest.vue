@@ -1,71 +1,213 @@
 <script setup>
-// SPIKE page (/midi): pick a .sf2 (e.g. MuseScore_General.sf2) + a .mid, hear
-// it played by spessasynth (real SF2 synth). Validates browser playback quality
-// before integrating MIDI as a backing source in the song view.
-import { ref } from 'vue'
-import { createMidiPlayer } from '../midiPlayer.js'
+// MIDI view (/midi): manage the soundfont library (upload / select default /
+// delete) and audition instruments — pick any preset from any font and play test
+// notes on a mini keyboard before assigning it to a track in the song view.
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import {
+  soundfontInfo, selectSoundfont, uploadSoundfont, deleteSoundfont, soundfontJobs,
+  soundfontPresets, fetchSoundfontByName, prefetchSoundfont,
+} from '../api.js'
+import { createAuditioner } from '../midiPlayer.js'
 
-const status = ref('Pick a .sf2 and a .mid (any order)')
-const errText = ref('')
-const loading = ref(false)
-const playing = ref(false)
-const loop = ref(true)
-let sf2Buf = null
-let midiBuf = null
-let player = null
-let ctx = null
-
-async function onSf2(ev) {
-  const f = ev.target.files[0]; if (!f) return
-  sf2Buf = await f.arrayBuffer()
-  status.value = `SF2 loaded (${(sf2Buf.byteLength / 1e6).toFixed(0)} MB). ${midiBuf ? 'Building…' : 'Now pick a .mid'}`
-  if (midiBuf) build()
+// --- soundfont library -----------------------------------------------------
+const sf = ref({ present: false, selected: '', files: [] })
+const sfBusy = ref(false)
+const convertSf2 = ref(true)
+const sfJobs = ref([])
+let jobPoll = null
+async function refreshSf() {
+  try { const i = await soundfontInfo(); i.files = i.files || []; sf.value = i } catch { /* ignore */ }
 }
-async function onMidi(ev) {
-  const f = ev.target.files[0]; if (!f) return
-  midiBuf = await f.arrayBuffer()
-  status.value = `MIDI loaded. ${sf2Buf ? 'Building…' : 'Now pick a .sf2'}`
-  if (sf2Buf) build()
-}
-
-async function build() {
-  if (player) { player.destroy(); player = null; playing.value = false }
-  loading.value = true; errText.value = ''
+async function pollJobs() {
   try {
-    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)()
-    await ctx.resume()
-    player = await createMidiPlayer(midiBuf, sf2Buf, ctx)
-    player.setLoop(loop.value)
-    status.value = `Ready — ${player.duration.toFixed(0)}s. Press Play.`
-  } catch (e) {
-    console.error(e); status.value = 'Build failed'; errText.value = String(e?.stack || e)
-  } finally { loading.value = false }
+    const { jobs } = await soundfontJobs()
+    sfJobs.value = jobs || []
+    const active = sfJobs.value.some((j) => j.state === 'converting')
+    if (active && !jobPoll) jobPoll = setInterval(pollJobs, 1000)
+    if (!active && jobPoll) { clearInterval(jobPoll); jobPoll = null }
+    if (sfJobs.value.some((j) => j.state === 'done')) refreshSf()
+  } catch { /* ignore */ }
+}
+async function onSelectDefault(e) {
+  try { await selectSoundfont(e.target.value); await refreshSf(); prefetchSoundfont() }
+  catch (err) { alert(String(err)) }
+}
+async function onUpload(e) {
+  const f = e.target.files && e.target.files[0]
+  e.target.value = ''
+  if (!f) return
+  sfBusy.value = true
+  try {
+    const r = await uploadSoundfont(f, convertSf2.value)
+    await refreshSf()
+    if (r && r.converting) pollJobs()
+  } catch (err) { alert(String(err)) } finally { sfBusy.value = false }
+}
+async function onDelete(name) {
+  if (!confirm('Delete soundfont ' + name + '?')) return
+  try { await deleteSoundfont(name); await refreshSf(); if (testFont.value === name) testFont.value = '' }
+  catch (err) { alert(String(err)) }
 }
 
-function play() { if (player) { player.play(); playing.value = true } }
-function stop() { if (player) { player.stop(); playing.value = false } }
-function onLoop() { if (player) player.setLoop(loop.value) }
+// --- instrument tester -----------------------------------------------------
+const testFont = ref('')        // font being auditioned
+const presets = ref([])         // its presets (melodic only)
+const presetIdx = ref(0)        // index into presets
+const loadingPresets = ref(false)
+const audioErr = ref('')
+let ctx = null
+let aud = null
+
+const curPreset = computed(() => presets.value[presetIdx.value] || null)
+
+async function onPickFont() {
+  presets.value = []
+  presetIdx.value = 0
+  if (!testFont.value) return
+  loadingPresets.value = true
+  try {
+    const d = await soundfontPresets(testFont.value)
+    presets.value = (d.presets || []).filter((p) => !p.drum)
+  } catch (e) { audioErr.value = String(e?.message || e) } finally { loadingPresets.value = false }
+}
+
+async function ensureAudio() {
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)()
+  await ctx.resume()
+  if (!aud) aud = await createAuditioner(ctx)
+}
+
+// Ensure the current font+preset is loaded and selected, then return ready.
+async function armPreset() {
+  await ensureAudio()
+  const p = curPreset.value
+  if (!p) return false
+  const buf = await fetchSoundfontByName(testFont.value)
+  const offset = await aud.useFont(testFont.value, buf)
+  aud.selectPatch(p.bank || 0, p.program || 0, offset)
+  return true
+}
+
+let armed = ''
+async function play(note) {
+  audioErr.value = ''
+  try {
+    const key = testFont.value + ':' + presetIdx.value
+    if (armed !== key) { if (!(await armPreset())) return; armed = key }
+    aud.noteOn(note, 100)
+    setTimeout(() => aud && aud.noteOff(note), 1100)
+  } catch (e) { audioErr.value = String(e?.message || e) }
+}
+async function playChord() {
+  audioErr.value = ''
+  try {
+    const key = testFont.value + ':' + presetIdx.value
+    if (armed !== key) { if (!(await armPreset())) return; armed = key }
+    for (const n of [60, 64, 67]) aud.noteOn(n, 100) // C major
+    setTimeout(() => { if (aud) for (const n of [60, 64, 67]) aud.noteOff(n) }, 1400)
+  } catch (e) { audioErr.value = String(e?.message || e) }
+}
+
+// one-octave mini keyboard around middle C (C4 = 60)
+const keys = [
+  { n: 60, label: 'C', black: false }, { n: 61, label: 'C♯', black: true },
+  { n: 62, label: 'D', black: false }, { n: 63, label: 'D♯', black: true },
+  { n: 64, label: 'E', black: false }, { n: 65, label: 'F', black: false },
+  { n: 66, label: 'F♯', black: true }, { n: 67, label: 'G', black: false },
+  { n: 68, label: 'G♯', black: true }, { n: 69, label: 'A', black: false },
+  { n: 70, label: 'A♯', black: true }, { n: 71, label: 'B', black: false },
+  { n: 72, label: 'C', black: false },
+]
+
+onMounted(() => { refreshSf(); pollJobs() })
+onUnmounted(() => { if (jobPoll) clearInterval(jobPoll); if (aud) aud.destroy(); if (ctx) ctx.close() })
 </script>
 
 <template>
-  <div class="midi-test">
-    <h2>MIDI + SF2 spike (spessasynth)</h2>
-    <p class="muted">{{ status }}</p>
-    <pre v-if="errText" class="err">{{ errText }}</pre>
-    <div class="row">
-      <label>SF2 <input type="file" accept=".sf2,.sf3" @change="onSf2" /></label>
-      <label>MIDI <input type="file" accept=".mid,.midi,audio/midi" @change="onMidi" :disabled="loading" /></label>
-      <button @click="play" :disabled="!player || loading">▶ Play</button>
-      <button @click="stop" :disabled="!playing">⏸ Stop</button>
-      <label><input type="checkbox" v-model="loop" @change="onLoop" /> Loop</label>
-    </div>
+  <div class="midi-view">
+    <h2>Soundfonts &amp; instruments</h2>
+
+    <section class="card">
+      <h3>Soundfont library</h3>
+      <p class="muted small">The default font renders MIDI playback. Any font here can also be borrowed per-track (Font: Instrument) in the song mixer.</p>
+      <div class="sf-list" v-if="sf.files.length">
+        <div class="sf-row" v-for="f in sf.files" :key="f">
+          <label class="rad">
+            <input type="radio" name="defsf" :value="f" :checked="f === sf.selected" @change="onSelectDefault" />
+            <span>{{ f }}</span>
+            <span v-if="f === sf.selected" class="badge">default</span>
+          </label>
+          <button class="link danger" @click="onDelete(f)" title="Delete">🗑</button>
+        </div>
+      </div>
+      <p v-else class="muted">No soundfont installed.</p>
+      <div class="row">
+        <label class="btn" :class="{ busy: sfBusy }">Upload .sf2/.sf3
+          <input type="file" accept=".sf2,.sf3" @change="onUpload" hidden /></label>
+        <label class="chk"><input type="checkbox" v-model="convertSf2" /> Compress .sf2 → .sf3 (background)</label>
+      </div>
+      <ul class="jobs" v-if="sfJobs.length">
+        <li v-for="j in sfJobs" :key="j.name + j.started" :class="j.state">
+          <span v-if="j.state === 'converting'">⏳</span><span v-else-if="j.state === 'done'">✓</span><span v-else>✕</span>
+          <span>{{ j.name }}</span>
+          <span class="st">{{ j.state === 'converting' ? 'compressing…' : (j.state === 'done' ? 'compressed' : ('failed: ' + (j.error || ''))) }}</span>
+        </li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h3>Instrument tester</h3>
+      <p class="muted small">Pick a font and an instrument, then play to hear it.</p>
+      <div class="row">
+        <label>Font
+          <select v-model="testFont" @change="onPickFont">
+            <option value="">— select —</option>
+            <option v-for="f in sf.files" :key="f" :value="f">{{ f }}</option>
+          </select>
+        </label>
+        <label>Instrument
+          <select v-model.number="presetIdx" :disabled="!presets.length">
+            <option v-if="loadingPresets" :value="0">loading…</option>
+            <option v-for="(p, i) in presets" :key="i" :value="i">{{ p.name }} (bank {{ p.bank }}, prog {{ p.program }})</option>
+          </select>
+        </label>
+        <button @click="playChord" :disabled="!curPreset">▶ Chord</button>
+      </div>
+      <pre v-if="audioErr" class="err">{{ audioErr }}</pre>
+      <div class="kbd" v-if="curPreset">
+        <button v-for="k in keys" :key="k.n" class="key" :class="{ black: k.black }"
+          @mousedown="play(k.n)" :title="k.label">{{ k.label }}</button>
+      </div>
+    </section>
   </div>
 </template>
 
 <style scoped>
-.midi-test { max-width: 720px; }
+.midi-view { max-width: 760px; }
 h2 { color: var(--accent); }
-.err { color: #e2555a; background: var(--card); border: 1px solid var(--border); padding: 8px; white-space: pre-wrap; font-size: 12px; }
-.row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 14px 0; }
-.row button { padding: 6px 12px; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; margin: 14px 0; }
+.card h3 { margin: 0 0 4px; }
+.small { font-size: 12px; }
+.row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+.row label { display: flex; gap: 6px; align-items: center; }
+.row select { padding: 4px 6px; }
+.sf-list { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.sf-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.rad { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.badge { font-size: 11px; color: var(--accent); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; }
+.btn { padding: 6px 12px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+.btn.busy { opacity: 0.6; pointer-events: none; }
+.chk { font-size: 13px; }
+.link { background: none; border: none; cursor: pointer; }
+.link.danger { color: #e2555a; }
+.jobs { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.jobs li { display: flex; align-items: center; gap: 8px; }
+.jobs li.error { color: #e2555a; }
+.jobs .st { color: var(--muted); }
+.err { color: #e2555a; background: var(--bg); border: 1px solid var(--border); padding: 8px; white-space: pre-wrap; font-size: 12px; }
+.kbd { display: flex; gap: 2px; margin-top: 12px; }
+.key { width: 42px; height: 90px; border: 1px solid var(--border); background: #f6f6f6; color: #333;
+  border-radius: 0 0 5px 5px; cursor: pointer; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; font-size: 11px; }
+.key.black { background: #2a2a2a; color: #ddd; }
+.key:active { background: var(--accent); color: #fff; }
 </style>

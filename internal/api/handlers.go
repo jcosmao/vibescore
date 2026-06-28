@@ -180,6 +180,7 @@ func (s *Server) Register(e *echo.Echo) {
 	g.POST("/soundfont/upload", s.uploadSoundfont)
 	g.POST("/soundfont/select", s.selectSoundfont)
 	g.GET("/soundfont/file/:name", s.soundfontFile)
+	g.GET("/soundfont/presets/:name", s.soundfontPresets)
 	g.DELETE("/soundfont/file/:name", s.deleteSoundfont)
 	g.GET("/config", s.getConfig)
 	g.POST("/config", s.postConfig)

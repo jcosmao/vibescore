@@ -2,7 +2,7 @@ import { computed, reactive, ref, watch, onMounted, onUnmounted } from 'vue'
 import { guess } from 'web-audio-beat-detector'
 import { PitchShifter } from 'soundtouchjs'
 import { addBackingTrack, deleteBackingTrack, updateBackingTrack, reorderBackingTracks, setBackingSync, backingTrackAudioUrl } from './api.js'
-import { uploadMidi, deleteMidi, generateMidi, songMidiUrl, fetchSoundfont, setMidiMix, soundfontInfo, selectSoundfont, prefetchSoundfont } from './api.js'
+import { uploadMidi, deleteMidi, generateMidi, songMidiUrl, fetchSoundfont, setMidiMix, soundfontInfo, selectSoundfont, prefetchSoundfont, soundfontPresets, fetchSoundfontByName } from './api.js'
 import { createMidiPlayer, GM_NAMES } from './midiPlayer.js'
 
 // usePlayback owns the whole playback subsystem of the song sheet: the synth
@@ -75,6 +75,9 @@ export function usePlayback({ props, view, meta, emit }) {
   const soundfontList = ref([])
   const soundfontSel = ref('')
   const soundfontBusy = ref(false)
+  // Cross-font instrument picker: every soundfont's preset list, so a channel can
+  // borrow an instrument from a font other than the main one. [{ font, presets }].
+  const soundfontCatalog = ref([])
   const midiTempo = ref(0)     // playback bpm (0 until the file is loaded)
   const midiBpm = ref(120)     // the file's own base tempo (reactive for reset)
   let midiBarTimes = []        // start time (s) of each play-order bar, from MIDI ticks
@@ -890,7 +893,8 @@ export function usePlayback({ props, view, meta, emit }) {
   const midiVol = {}    // g -> channel gain
   const midiPan = {}    // g -> pan -1..1 (auto-spread default)
   const midiOct = {}    // g -> octave shift (-2..2)
-  const midiProg = {}   // g -> instrument program override (0..127)
+  const midiProg = {}   // g -> instrument program override (0..127, main font)
+  const midiPatch = {}  // g -> { font, bank, program, name } — instrument from ANY font
   const midiBright = {} // g -> brightness / filter cutoff CC74 (0..127, 64 = neutral)
   const midiDecay = {}  // g -> release time CC72 (0..127, 64 = neutral)
   const MIDI_BRIGHT_DEF = 64
@@ -928,10 +932,15 @@ export function usePlayback({ props, view, meta, emit }) {
       const prog = midiProg[r.g] != null ? midiProg[r.g] : midiPlayer.programOf(r.g)
       if (midiProg[r.g] != null) midiPlayer.setProgram(r.g, prog)
       if (midiVol[r.g] == null) midiVol[r.g] = r.gain
-      const name = r.drum ? 'Drums' : (midiPlayer.gmNames[prog] || r.name)
+      // cross-font instrument override (takes precedence over the GM program)
+      const pt = !r.drum ? midiPatch[r.g] : null
+      if (pt) applyChannelPatch(r.g)
+      const name = r.drum ? 'Drums'
+        : pt ? `${shortFont(pt.font)}: ${pt.name}`
+          : (midiPlayer.gmNames[prog] || r.name)
       return {
         ...r, name, gain: midiVol[r.g], muted: midiMute.has(r.g), solo: midiSoloSet.has(r.g),
-        reverb: rev, chorus: cho, pan, octave: oct, program: prog, bright, decay,
+        reverb: rev, chorus: cho, pan, octave: oct, program: prog, bright, decay, patch: pt || null,
       }
     }).sort((a, b) => a.name.localeCompare(b.name) || a.g - b.g) // mixer rows ordered by instrument name
   }
@@ -950,6 +959,7 @@ export function usePlayback({ props, view, meta, emit }) {
         pn: midiPan[g],
         o: midiOct[g] || 0,
         pg: midiProg[g],
+        op: midiPatch[g] ? { f: midiPatch[g].font, b: midiPatch[g].bank, p: midiPatch[g].program, n: midiPatch[g].name } : undefined,
         br: midiBright[g] != null ? midiBright[g] : MIDI_BRIGHT_DEF,
         dc: midiDecay[g] != null ? midiDecay[g] : MIDI_DECAY_DEF,
       }
@@ -959,7 +969,7 @@ export function usePlayback({ props, view, meta, emit }) {
   function applyMidiMixData(d) {
     // reset everything to defaults first, so nothing leaks between songs
     midiMute.clear(); midiSoloSet.clear()
-    for (const m of [midiRev, midiChorusCh, midiVol, midiPan, midiOct, midiProg, midiBright, midiDecay]) {
+    for (const m of [midiRev, midiChorusCh, midiVol, midiPan, midiOct, midiProg, midiPatch, midiBright, midiDecay]) {
       for (const k of Object.keys(m)) delete m[k]
     }
     Object.assign(midiFx, MIDI_FX_DEFAULTS)
@@ -975,6 +985,7 @@ export function usePlayback({ props, view, meta, emit }) {
       if (c.pn != null) midiPan[g] = c.pn
       if (c.o != null) midiOct[g] = c.o
       if (c.pg != null) midiProg[g] = c.pg
+      if (c.op && c.op.f) midiPatch[g] = { font: c.op.f, bank: c.op.b || 0, program: c.op.p || 0, name: c.op.n || '' }
       if (c.br != null) midiBright[g] = c.br
       if (c.dc != null) midiDecay[g] = c.dc
     }
@@ -1070,6 +1081,63 @@ export function usePlayback({ props, view, meta, emit }) {
     if (row) { row.program = val; row.name = midiPlayer.gmNames[val] || row.name }
     persistMidiMix()
   }
+
+  // --- cross-font instruments: pick any preset from any uploaded soundfont ----- //
+  // Short label for a font filename, for the "Font: Instrument" mixer labels.
+  function shortFont(name) {
+    const base = String(name || '').replace(/\.(sf2|sf3)$/i, '')
+    if (base.length <= 10) return base
+    const words = base.split(/[\s_\-.]+/).filter(Boolean)
+    if (words.length > 1) return words.map((w) => w[0].toUpperCase()).join('').slice(0, 4)
+    return base.slice(0, 10)
+  }
+  // Load the preset list of every uploaded soundfont (names only; cheap, cached).
+  async function loadCatalog() {
+    try {
+      const info = await soundfontInfo()
+      const files = info.files || []
+      const out = []
+      for (const f of files) {
+        try {
+          const d = await soundfontPresets(f)
+          out.push({ font: f, presets: (d.presets || []).filter((p) => !p.drum) })
+        } catch { out.push({ font: f, presets: [] }) }
+      }
+      soundfontCatalog.value = out
+    } catch { /* ignore */ }
+  }
+  // Realise a channel's stored patch on the synth: ensure its font is loaded as a
+  // bank (lazily; the main font is already loaded at offset 0), then select it.
+  async function applyChannelPatch(g) {
+    if (!midiPlayer) return
+    const pt = midiPatch[g]
+    if (!pt) { midiPlayer.clearChannelPatch(g); return }
+    let offset = 0
+    if (pt.font && pt.font !== soundfontSel.value) {
+      try {
+        const buf = await fetchSoundfontByName(pt.font)
+        offset = await midiPlayer.addFont(pt.font, buf)
+      } catch { return }
+    }
+    midiPlayer.setChannelPatch(g, pt.bank || 0, 0, pt.program || 0, offset)
+  }
+  // Assign a channel an instrument from any font (preset = {name,program,bank}), or
+  // clear it back to the file's own GM instrument when preset is null.
+  function setChannelInstrument(g, font, preset) {
+    if (!midiPlayer) return
+    const row = midiChannels.value.find((r) => r.g === g)
+    if (!preset) {
+      delete midiPatch[g]
+      midiPlayer.clearChannelPatch(g)
+      if (row) { row.patch = null; row.name = midiPlayer.gmNames[midiPlayer.programOf(g)] || row.name }
+    } else {
+      const pt = { font, bank: preset.bank || 0, program: preset.program || 0, name: preset.name }
+      midiPatch[g] = pt
+      applyChannelPatch(g)
+      if (row) { row.patch = pt; row.name = `${shortFont(font)}: ${preset.name}` }
+    }
+    persistMidiMix()
+  }
   watch(midiTempo, (v) => { if (midiPlayer && v > 0) midiPlayer.setTempo(v / midiBpm.value) })
   watch([cfgOpen, source], async () => {
     if (cfgOpen.value && source.value === 'midi') {
@@ -1137,6 +1205,7 @@ export function usePlayback({ props, view, meta, emit }) {
       buildMidiBarTimes()
       refreshMidiChannels()
       loadSoundfonts()
+      loadCatalog()
     } finally {
       midiLoading.value = false
     }
@@ -1408,6 +1477,7 @@ export function usePlayback({ props, view, meta, emit }) {
     setMidiVolume, setMidiReverb, setMidiChorus, setMidiPan, setMidiOctave, setMidiProgram, refreshMidiChannels,
     setMidiBrightness, setMidiDecay,
     soundfontList, soundfontSel, soundfontBusy, loadSoundfonts, switchSoundfont,
+    soundfontCatalog, loadCatalog, setChannelInstrument, shortFont,
     gmInstruments: GM_NAMES,
     midiFx, // master mastering: gain / reverb / chorus
     // transport actions

@@ -261,6 +261,31 @@ export async function fetchSoundfont() {
 }
 export function prefetchSoundfont() { fetchSoundfont().catch(() => { /* none yet */ }) }
 
+// Preset list of one soundfont (name, program, bank), parsed server-side from the
+// PHDR chunk. Cached in-memory (the response is immutable, also HTTP-cached).
+const presetCache = new Map()
+export async function soundfontPresets(name) {
+  if (presetCache.has(name)) return presetCache.get(name)
+  const p = fetch('/api/soundfont/presets/' + encodeURIComponent(name)).then((r) => {
+    if (!r.ok) { presetCache.delete(name); throw new Error('soundfont presets failed: ' + r.status) }
+    return r.json() // { name, presets: [{ name, program, bank, drum }] }
+  })
+  presetCache.set(name, p)
+  return p
+}
+// Fetch ANY soundfont's bytes by name (for loading it as a secondary bank), cached
+// by name like fetchSoundfont(). Buffers are big — keep one promise per name.
+const sfByName = new Map()
+export async function fetchSoundfontByName(name) {
+  if (!sfByName.has(name)) {
+    sfByName.set(name, fetch(soundfontFileUrl(name)).then((r) => {
+      if (!r.ok) { sfByName.delete(name); throw new Error('soundfont fetch failed: ' + r.status) }
+      return r.arrayBuffer()
+    }))
+  }
+  return sfByName.get(name)
+}
+
 export async function reindex(full = false) {
   const r = await fetch('/api/reindex' + (full ? '?full=true' : ''), { method: 'POST' })
   if (!r.ok) throw new Error('reindex failed: ' + r.status)

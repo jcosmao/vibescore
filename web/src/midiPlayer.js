@@ -61,6 +61,38 @@ function makeImpulse(ctx, seconds, decay) {
   return buf
 }
 
+// createAuditioner(ctx) -> a tiny one-channel synth for previewing instruments:
+// load a font by name, select a preset (bank/program), and play test notes. Used
+// by the MIDI view's instrument tester. Each font gets a distinct bankOffset.
+export async function createAuditioner(ctx) {
+  await ensureWorklet(ctx)
+  const synth = new WorkletSynthesizer(ctx)
+  await synth.isReady
+  synth.connect(ctx.destination)
+  const offsets = new Map() // font name -> bankOffset
+  return {
+    // Load a font (idempotent); returns its bankOffset.
+    async useFont(name, buf) {
+      if (!offsets.has(name)) {
+        const offset = offsets.size * 8
+        await synth.soundBankManager.addSoundBank(buf.slice(0), 'sf:' + name, offset)
+        offsets.set(name, offset)
+      }
+      return offsets.get(name)
+    },
+    // Point channel 0 at a preset of a loaded font.
+    selectPatch(bankMSB, programNum, offset) {
+      synth.controllerChange(0, 0, Math.max(0, Math.min(127, (bankMSB | 0) + (offset | 0))))
+      synth.controllerChange(0, 32, 0)
+      synth.programChange(0, Math.max(0, Math.min(127, programNum | 0)))
+    },
+    noteOn(n, vel = 100) { synth.noteOn(0, n, vel) },
+    noteOff(n) { synth.noteOff(0, n) },
+    allOff() { for (let n = 0; n < 128; n++) synth.noteOff(0, n) },
+    destroy() { try { synth.destroy() } catch { /* ignore */ } },
+  }
+}
+
 // createMidiPlayer(midiBuf, sf2Buf, ctx) -> player. Both buffers are ArrayBuffers.
 export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
   // Parse the MIDI ourselves (sync, no worklet round-trip) for the mixer/tempo —
@@ -178,6 +210,23 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
     c.setSystemParameter('keyShift', (g % 16) === 9 ? 0 : transposeAll + (chOct[g] || 0) * 12)
   }
 
+  // Secondary soundfonts loaded as extra banks so a channel can play an instrument
+  // from a DIFFERENT font than the main one. Each font gets a unique bankOffset; a
+  // preset at its own bank B is then addressed by MIDI bank-select (B + offset).
+  // The main font is the 'main' bank at offset 0. Offsets start high to avoid
+  // colliding with the GM banks (0..~20, 128 = drums) the main font/file use.
+  const fontOffsets = new Map() // font name -> bankOffset (0 = main)
+  let nextOffset = 64
+  async function addFont(name, buf) {
+    if (fontOffsets.has(name)) return fontOffsets.get(name)
+    const offset = nextOffset
+    nextOffset += 8
+    // addSoundBank transfers the buffer to the worklet (detaching it) — pass a copy.
+    await synth.soundBankManager.addSoundBank(buf.slice(0), 'sf:' + name, offset)
+    fontOffsets.set(name, offset)
+    return offset
+  }
+
   return {
     synth,
     seq,
@@ -244,8 +293,32 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
     setVolume(g, v) { const c = synth.midiChannels[g]; if (c) c.setSystemParameter('gain', Math.max(0, v)) },
     // Stereo pan, -1 (left) .. 1 (right).
     setPan(g, v) { const c = synth.midiChannels[g]; if (c) c.setSystemParameter('pan', Math.max(-1, Math.min(1, v || 0))) },
-    // Override the channel's instrument (GM program 0..127).
+    // Override the channel's instrument (GM program 0..127) on the MAIN font.
     setProgram(g, p) { synth.programChange(g, Math.max(0, Math.min(127, p | 0))) },
+    // Load a secondary soundfont as an extra bank (idempotent); returns its offset.
+    addFont,
+    // Point a channel at a specific preset (bank/program) of a loaded font: select
+    // the font's bank (its own bank + offset) then the program, and LOCK the preset
+    // so the MIDI file's own program-changes can't revert it mid-playback.
+    setChannelPatch(g, bankMSB, bankLSB, programNum, offset) {
+      const c = synth.midiChannels[g]
+      if (c) c.setSystemParameter('presetLock', false)
+      synth.controllerChange(g, 0, Math.max(0, Math.min(127, (bankMSB | 0) + (offset | 0))))
+      synth.controllerChange(g, 32, Math.max(0, Math.min(127, bankLSB | 0)))
+      synth.programChange(g, Math.max(0, Math.min(127, programNum | 0)))
+      if (c) c.setSystemParameter('presetLock', true)
+      applyKeyShift(g)
+    },
+    // Drop a channel back to its file/GM instrument on the main font (unlock + reset
+    // bank-select to 0 + restore the file's original program).
+    clearChannelPatch(g) {
+      const c = synth.midiChannels[g]
+      if (c) c.setSystemParameter('presetLock', false)
+      synth.controllerChange(g, 0, 0)
+      synth.controllerChange(g, 32, 0)
+      synth.programChange(g, program[g] != null ? program[g] : 0)
+      applyKeyShift(g)
+    },
     // The file's own program for a channel (0..127, or 0 if none / drums).
     programOf(g) { return program[g] != null ? program[g] : 0 },
     gmNames: GM_NAMES,

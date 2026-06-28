@@ -250,10 +250,39 @@ const {
   setMidiVolume, setMidiReverb, setMidiChorus, setMidiPan, setMidiOctave, setMidiProgram, gmInstruments, refreshMidiChannels,
   setMidiBrightness, setMidiDecay,
   soundfontList, soundfontSel, soundfontBusy, loadSoundfonts, switchSoundfont,
+  soundfontCatalog, setChannelInstrument, shortFont,
   midiFx,
   loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
   togglePlay, restart, onBarClick, navBar, navSection,
 } = usePlayback({ props, view, meta, emit })
+
+// --- instrument picker (General MIDI + every uploaded soundfont) ---------- //
+// The <select> value encodes the choice: 'gm:<program>' for a plain GM program on
+// the main font, or 'f:<fontIndex>:<presetIndex>' for a preset from any font.
+function instKey(ch) {
+  if (ch.patch) {
+    const fi = soundfontCatalog.value.findIndex((f) => f.font === ch.patch.font)
+    if (fi >= 0) {
+      const pi = soundfontCatalog.value[fi].presets.findIndex(
+        (p) => p.program === ch.patch.program && (p.bank || 0) === (ch.patch.bank || 0) && p.name === ch.patch.name,
+      )
+      if (pi >= 0) return `f:${fi}:${pi}`
+    }
+    return '' // patch's font is no longer present
+  }
+  return 'gm:' + ch.program
+}
+function onInst(ch, val) {
+  if (val.startsWith('gm:')) {
+    setChannelInstrument(ch.g, null, null) // clear any cross-font override
+    setMidiProgram(ch.g, Number(val.slice(3)))
+  } else if (val.startsWith('f:')) {
+    const [, fi, pi] = val.split(':')
+    const fnt = soundfontCatalog.value[Number(fi)]
+    const pr = fnt && fnt.presets[Number(pi)]
+    if (fnt && pr) setChannelInstrument(ch.g, fnt.font, pr)
+  }
+}
 
 // --- loop region drag-selection over bars -------------------------------- //
 // mousedown on a bar starts a selection; dragging over bars extends it; release
@@ -626,8 +655,13 @@ function tokenizeRow(row) {
         <button class="chbtn" :class="{ on: ch.solo }" @click="toggleMidiSolo(ch.g)" title="Solo">S</button>
         <span class="vu" :title="'Output level'"><span class="vu-fill" :style="{ width: Math.round((midiLevels[ch.g] || 0) * 100) + '%' }"></span></span>
         <span v-if="ch.drum" class="mname">Drums</span>
-        <select v-else class="minst" :value="ch.program" @change="setMidiProgram(ch.g, Number($event.target.value))" title="Instrument">
-          <option v-for="(nm, p) in gmInstruments" :key="p" :value="p">{{ nm }}</option>
+        <select v-else class="minst" :value="instKey(ch)" @change="onInst(ch, $event.target.value)" title="Instrument">
+          <optgroup label="General MIDI">
+            <option v-for="(nm, p) in gmInstruments" :key="'gm' + p" :value="'gm:' + p">{{ nm }}</option>
+          </optgroup>
+          <optgroup v-for="(fnt, fi) in soundfontCatalog" :key="fnt.font" :label="shortFont(fnt.font)">
+            <option v-for="(pr, pi) in fnt.presets" :key="fnt.font + pi" :value="'f:' + fi + ':' + pi">{{ pr.name }}</option>
+          </optgroup>
         </select>
         <span class="moct" v-if="!ch.drum" :title="'Octave ' + (ch.octave > 0 ? '+' + ch.octave : ch.octave)">
           <button @click="setMidiOctave(ch.g, (ch.octave || 0) - 1)" :disabled="ch.octave <= -2">−</button>
