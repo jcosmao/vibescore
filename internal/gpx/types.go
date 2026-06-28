@@ -17,6 +17,46 @@ type Metadata struct {
 	Bars           int      `json:"bars"`
 	LyricTrack     *string  `json:"lyric_track"`
 	ChordTrack     *string  `json:"chord_track"`
+	HasTab         bool     `json:"has_tab"` // true if any track carries a fretted tuning (tablature available)
+}
+
+// TabNote is a single fretted note: which string (GPIF index, 0 = highest-pitched
+// string, drawn at the top) at which fret. Technique flags are parsed even when
+// not yet rendered, so the renderer can grow without re-parsing.
+type TabNote struct {
+	String   int  `json:"string"`
+	Fret     int  `json:"fret"`
+	Dead     bool `json:"dead,omitempty"`     // muted "x" note
+	Tie      bool `json:"tie,omitempty"`      // continuation of the previous note (not restruck)
+	Slide    bool `json:"slide,omitempty"`    // (parsed, v1 unrendered)
+	PalmMute bool `json:"palmMute,omitempty"` // (parsed, v1 unrendered)
+}
+
+// TabBeat is one rhythmic event on a track: its position (master-bar index + bar-
+// relative onset in quarter notes), duration in quarter notes, and the notes
+// struck (empty + Rest for a rest). Onset/duration drive the cursor timeline.
+type TabBeat struct {
+	Bar   int       `json:"bar"`            // master-bar index (0-based; matches the chord grid)
+	Start float64   `json:"start"`          // bar-relative onset in quarter notes
+	Dur   float64   `json:"dur"`            // duration in quarter notes
+	Rest  bool      `json:"rest,omitempty"` // no notes (a rest)
+	Notes []TabNote `json:"notes,omitempty"`
+}
+
+// TabTrack is one stringed track's full tablature: its tuning (MIDI pitches, low
+// string -> high string) and capo, plus every beat in master-bar order.
+type TabTrack struct {
+	Name       string    `json:"name"`
+	Instrument string    `json:"instrument,omitempty"` // GP instrument ref (e.g. "e-gtr6", "e-bass4")
+	Tuning     []int     `json:"tuning"`               // MIDI pitches, lowest string first
+	Capo       int       `json:"capo,omitempty"`
+	Beats      []TabBeat `json:"beats"`
+}
+
+// Tab is the per-song tablature document (one entry per stringed track), served
+// lazily from its own endpoint (separate from the lighter Song document).
+type Tab struct {
+	Tracks []TabTrack `json:"tracks"`
 }
 
 // Chord is a chord-diagram entry. Frets runs low->high string; nil means muted,

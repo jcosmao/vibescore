@@ -11,6 +11,7 @@ type Parser interface {
 	CanParse(doc []byte) bool
 	ParseMetadata(doc []byte) (Metadata, error)
 	ParseSong(doc []byte) (Song, error)
+	ParseTab(doc []byte) (Tab, error)
 }
 
 var registry []Parser
@@ -62,6 +63,20 @@ func LoadSong(path string) (Song, error) {
 		song.Metadata.Title = fileStem(path)
 	}
 	return song, nil
+}
+
+// LoadTab reads a Guitar Pro file from disk and produces its tablature (per
+// stringed track). Returns an empty Tab (no tracks) when the score has none.
+func LoadTab(path string) (Tab, error) {
+	doc, _, err := ReadGPIF(path)
+	if err != nil {
+		return Tab{}, err
+	}
+	p, err := Select(doc)
+	if err != nil {
+		return Tab{}, err
+	}
+	return p.ParseTab(doc)
 }
 
 func fileStem(path string) string {

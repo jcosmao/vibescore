@@ -205,6 +205,14 @@ export async function setMidiConfig(cfg) {
   })
   if (!r.ok && r.status !== 204) throw new Error('config save failed: ' + r.status)
 }
+// Tablature for a song (per stringed track), parsed lazily server-side from the
+// Guitar Pro source. Returns { tracks: [{ name, instrument, tuning, capo, beats }] }.
+export async function fetchTab(id) {
+  const r = await fetch('/api/songs/' + id + '/tab')
+  if (!r.ok) throw new Error('tab fetch failed: ' + r.status)
+  return r.json()
+}
+
 // Soundfonts: a server-side library (uploaded via the UI, stored on the data
 // PVC); one is the global default used for MIDI playback.
 export function soundfontFileUrl(name) {

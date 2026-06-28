@@ -40,6 +40,13 @@ type Server struct {
 
 	reindex reindexState
 	sf3jobs sf3State
+	tabs    sync.Map // id -> tabCacheEntry (lazy, in-memory tablature cache)
+}
+
+// tabCacheEntry caches a parsed tablature JSON blob, valid for one file mtime.
+type tabCacheEntry struct {
+	mtime int64
+	blob  []byte
 }
 
 type reindexState struct {
@@ -152,6 +159,7 @@ func (s *Server) Register(e *echo.Echo) {
 	g.GET("/songs/:id", s.getSong)
 	g.POST("/songs/upload", s.uploadSong)
 	g.GET("/songs/:id/download", s.downloadSong)
+	g.GET("/songs/:id/tab", s.getTab)
 	g.POST("/songs/:id/recache", s.postRecacheSong)
 	g.POST("/songs/:id/star", s.postStar)
 	g.POST("/songs/:id/transpose", s.postTranspose)
@@ -304,6 +312,38 @@ func (s *Server) getSong(c echo.Context) error {
 		MidiMix        json.RawMessage      `json:"midi_mix,omitempty"`
 		HasMidi        bool                 `json:"has_midi"`
 	}{song, row.Starred, row.Transpose, row.Note, row.Backing, tracks, backingSync, overridden, row.Format, row.Filename, row.Category, row.PatternType, midiMix, fileExists(s.midiPath(id))})
+}
+
+// getTab serves a song's tablature (per stringed track) as JSON, parsed lazily
+// from the source file and cached in memory (keyed by file mtime). Separate from
+// getSong so the lighter song document stays cheap for views that never open tab.
+func (s *Server) getTab(c echo.Context) error {
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	row, err := s.st.Get(id)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusNotFound, "song not found")
+	}
+	if v, ok := s.tabs.Load(id); ok {
+		if e := v.(tabCacheEntry); e.mtime == row.Mtime {
+			return c.JSONBlob(http.StatusOK, e.blob)
+		}
+	}
+	if s.root == "" {
+		return echo.NewHTTPError(http.StatusServiceUnavailable, "server started without --root; cannot locate file")
+	}
+	tab, err := gpx.LoadTab(filepath.Join(s.root, row.RelPath))
+	if err != nil {
+		return echo.NewHTTPError(http.StatusUnprocessableEntity, "cannot parse tab: "+err.Error())
+	}
+	blob, err := json.Marshal(tab)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	s.tabs.Store(id, tabCacheEntry{mtime: row.Mtime, blob: blob})
+	return c.JSONBlob(http.StatusOK, blob)
 }
 
 // downloadSong serves the original source file (the .gpx/.mscz/... on disk) as a

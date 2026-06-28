@@ -3,12 +3,13 @@ import { computed, reactive, ref, onMounted, onUnmounted } from 'vue'
 import ChordDiagram from './ChordDiagram.vue'
 import SongNote from './SongNote.vue'
 import Knob from './Knob.vue'
+import TabView from './TabView.vue'
 import { chordDegree, degreeRank, degreeColorIndex, diatonicChords } from '../music.js'
 import { chordShape, transposeSong } from '../chordlib.js'
 import { usePlayback } from '../usePlayback.js'
 import { auth } from '../auth.js'
 import {
-  putAnnotation, deleteAnnotation, putChordOverride, deleteChordOverride,
+  putAnnotation, deleteAnnotation, putChordOverride, deleteChordOverride, fetchTab,
 } from '../api.js'
 
 // Renders the converted song JSON like reference/viewer.html: a chord-diagram
@@ -254,7 +255,32 @@ const {
   midiFx,
   loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
   togglePlay, restart, onBarClick, navBar, navSection,
+  playheadFrac, currentBarIdx, flatBars,
 } = usePlayback({ props, view, meta, emit })
+
+// --- tablature mode (toggle from the chords/lyrics view) ------------------- //
+const tabMode = ref(false)
+const tabData = ref(null)
+const tabTrackIndex = ref(0)
+const tabLoading = ref(false)
+const tabErr = ref('')
+const transposed = computed(() => !!(view.value.transpose))
+async function toggleTab() {
+  tabMode.value = !tabMode.value
+  if (tabMode.value && !tabData.value && props.songId != null) {
+    tabLoading.value = true
+    tabErr.value = ''
+    try {
+      tabData.value = await fetchTab(props.songId)
+      if (!tabData.value.tracks || !tabData.value.tracks.length) tabErr.value = 'No tablature in this file.'
+    } catch (e) { tabErr.value = String(e?.message || e) } finally { tabLoading.value = false }
+  }
+}
+// Click a tab bar -> seek there (play-order index -> absBar via the bar grid).
+function onTabSeek(barIdx) {
+  const fb = flatBars.value
+  if (barIdx >= 0 && barIdx < fb.length) onBarClick(fb[barIdx].absBar)
+}
 
 // --- instrument picker (General MIDI + every uploaded soundfont) ---------- //
 // The <select> value encodes the choice: 'gm:<program>' for a plain GM program on
@@ -797,6 +823,26 @@ function tokenizeRow(row) {
 
   </div><!-- /transport -->
 
+  <!-- Chords/Lyrics <-> Tablature toggle (tab only exists for Guitar Pro sources) -->
+  <div class="tabbar" v-if="meta.has_tab">
+    <button class="toggle" :class="{ on: tabMode }" @click="toggleTab">
+      {{ tabMode ? '♪ Chords / Lyrics' : '🎸 Tablature' }}
+    </button>
+    <select v-if="tabMode && tabData && tabData.tracks && tabData.tracks.length > 1"
+      class="tabtrack" v-model.number="tabTrackIndex">
+      <option v-for="(t, i) in tabData.tracks" :key="i" :value="i">{{ t.name }}</option>
+    </select>
+    <span v-if="tabMode && transposed" class="muted small">tab shown in the original key (transpose ignored)</span>
+    <span v-if="tabLoading" class="muted small">loading tab…</span>
+    <span v-if="tabErr" class="muted small taberr">{{ tabErr }}</span>
+  </div>
+
+  <TabView v-if="tabMode && tabData && tabData.tracks && tabData.tracks.length"
+    :tab="tabData" :track-index="tabTrackIndex"
+    :current-bar-idx="currentBarIdx" :playhead-frac="playheadFrac"
+    :playing="playing" :autoscroll="autoscroll" @seek="onTabSeek" />
+
+  <template v-if="!tabMode">
   <div class="section" v-for="(sec, si) in view.sections" :key="si">
     <h2>
       {{ sec.name }} <span class="muted">(bar {{ sec.start_bar }})</span>
@@ -925,6 +971,7 @@ function tokenizeRow(row) {
       </div>
     </div>
   </div>
+  </template><!-- /chords-lyrics mode -->
 
   <!-- chord hover popover, teleported to body so it sits above the sticky bar -->
   <Teleport to="body">
@@ -937,6 +984,13 @@ function tokenizeRow(row) {
 </template>
 
 <style scoped>
+/* Chords/Lyrics <-> Tab toggle bar */
+.tabbar { display: flex; align-items: center; gap: 12px; margin: 6px 0 10px; flex-wrap: wrap; }
+.tabbar .toggle { padding: 5px 12px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; background: var(--card); }
+.tabbar .toggle.on { background: color-mix(in srgb, var(--accent) 16%, var(--card)); border-color: var(--accent); }
+.tabbar .tabtrack { padding: 4px 6px; }
+.tabbar .taberr { color: #e2555a; }
+
 .barchords {
   display: grid;
   gap: 8px;

@@ -35,6 +35,12 @@ export function usePlayback({ props, view, meta, emit }) {
   const autoscroll = ref(true)
   const startBar = ref(0)
   const currentBar = ref(0)
+  // Fraction [0,1) of the way through currentBar, for the tab cursor (smooth glide
+  // between bars). Updated by whichever playback loop is active.
+  const playheadFrac = ref(0)
+  // Play-order bar index (0-based, matches the GP master-bar / tab beat index),
+  // distinct from currentBar which is the displayed absBar. Drives the tab cursor.
+  const currentBarIdx = ref(0)
   // Loop region (shared across synth/track/midi). loopStart/loopEnd are absBars,
   // inclusive; the loop runs from the start of loopStart to the start of the bar
   // AFTER loopEnd. In-memory only (a practice tool, not persisted).
@@ -711,6 +717,8 @@ export function usePlayback({ props, view, meta, emit }) {
     // floor (not round) so a bar lights up exactly on its downbeat — in sync with
     // the metronome's accented click — and stays lit until the next bar starts.
     const idx = Math.floor(idxF + 1e-3)
+    playheadFrac.value = Math.min(1, Math.max(0, idxF - idx))
+    currentBarIdx.value = idx
     const fb = flatBars.value
     if (idx >= 0 && idx < fb.length) {
       const ab = fb[idx].absBar
@@ -873,6 +881,14 @@ export function usePlayback({ props, view, meta, emit }) {
     if (ab !== currentBar.value) {
       currentBar.value = ab
       if (autoscroll.value) scrollToBar(ab)
+    }
+    // play-order index + fraction through the current bar, for the tab cursor
+    if (midiBarTimes.length) {
+      const bi = Math.max(0, idxOfBar(ab))
+      currentBarIdx.value = bi
+      const t0 = midiBarTimes[bi] || 0
+      const t1 = (bi + 1 < midiBarTimes.length) ? midiBarTimes[bi + 1] : midiDur.value
+      playheadFrac.value = t1 > t0 ? Math.min(1, Math.max(0, (midiCur.value - t0) / (t1 - t0))) : 0
     }
     // sample per-channel VU levels for the mixer meters
     if (midiPlayer.channelLevel) {
@@ -1507,6 +1523,7 @@ export function usePlayback({ props, view, meta, emit }) {
     setMidiBrightness, setMidiDecay,
     soundfontList, soundfontSel, soundfontBusy, loadSoundfonts, switchSoundfont,
     soundfontCatalog, loadCatalog, setChannelInstrument, shortFont,
+    playheadFrac, currentBarIdx, flatBars,
     gmInstruments: GM_NAMES,
     midiFx, // master mastering: gain / reverb / chorus
     // transport actions

@@ -111,6 +111,7 @@ func (gpifParser) ParseMetadata(doc []byte) (Metadata, error) {
 		TimeSignatures: sortedKeys(sigSet),
 		Key:            detectKey(root),
 		Bars:           len(masterBars),
+		HasTab:         hasFrettedTrack(root),
 	}, nil
 }
 
@@ -643,6 +644,7 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 			Bars:           len(masterBars),
 			LyricTrack:     lyricTrack,
 			ChordTrack:     chordTrack,
+			HasTab:         hasFrettedTrack(root),
 		},
 		Chords:   chords,
 		Sections: sections,

@@ -97,6 +97,10 @@ type staffData struct {
 	barStart    []float64 // quarter-note offset of each bar's start
 }
 
+// ParseTab returns no tablature: tab is sourced only from native Guitar Pro files
+// (string/fret per note), not from MuseScore/MusicXML scores.
+func (museScoreParser) ParseTab(doc []byte) (Tab, error) { return Tab{}, nil }
+
 func (museScoreParser) ParseSong(doc []byte) (Song, error) {
 	root, err := parseRoot(doc)
 	if err != nil {
