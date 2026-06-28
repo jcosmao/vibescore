@@ -1106,24 +1106,45 @@ export function usePlayback({ props, view, meta, emit }) {
       soundfontCatalog.value = out
     } catch { /* ignore */ }
   }
-  // Realise a channel's stored patch on the synth: ensure its font is loaded as a
-  // bank (lazily; the main font is already loaded at offset 0), then select it.
-  async function applyChannelPatch(g) {
+  // Select a channel's stored patch on the synth. Assumes the patch's font is
+  // ALREADY loaded (see ensureFonts) — selecting a preset never resets the synth,
+  // only addFont does. Drops back to the file/GM instrument when there's no patch.
+  function applyChannelPatch(g) {
     if (!midiPlayer) return
     const pt = midiPatch[g]
     if (!pt) { midiPlayer.clearChannelPatch(g); return }
-    let offset = 0
-    if (pt.font && pt.font !== soundfontSel.value) {
-      try {
-        const buf = await fetchSoundfontByName(pt.font)
-        offset = await midiPlayer.addFont(pt.font, buf)
-      } catch { return }
-    }
+    const offset = pt.font === soundfontSel.value ? 0 : midiPlayer.fontOffset(pt.font)
     midiPlayer.setChannelPatch(g, pt.bank || 0, 0, pt.program || 0, offset)
+  }
+  // Load every secondary font referenced by a channel patch that isn't loaded yet.
+  // Each addFont triggers a full synth reset, so returns true if anything loaded
+  // (the caller must then re-apply the whole mix).
+  async function ensureFonts() {
+    if (!midiPlayer) return false
+    const needed = new Set()
+    for (const g of Object.keys(midiPatch)) {
+      const f = midiPatch[g] && midiPatch[g].font
+      if (f && f !== soundfontSel.value) needed.add(f)
+    }
+    let loaded = false
+    for (const f of needed) {
+      if (midiPlayer.hasFont(f)) continue
+      try { await midiPlayer.addFont(f, await fetchSoundfontByName(f)); loaded = true } catch { /* skip */ }
+    }
+    return loaded
+  }
+  // Re-push the full player state after a synth reset (adding a soundfont resets
+  // every channel): master fx that live on the synth, transpose, then the per-
+  // channel mix (mute/sends/pan/octave/program + cross-font patches).
+  function reapplyEverything() {
+    if (!midiPlayer) return
+    midiPlayer.setMasterChorus(midiFx.chorus)
+    midiPlayer.setTranspose((props.song && props.song.transpose) || 0)
+    applyMidiMix()
   }
   // Assign a channel an instrument from any font (preset = {name,program,bank}), or
   // clear it back to the file's own GM instrument when preset is null.
-  function setChannelInstrument(g, font, preset) {
+  async function setChannelInstrument(g, font, preset) {
     if (!midiPlayer) return
     const row = midiChannels.value.find((r) => r.g === g)
     if (!preset) {
@@ -1131,10 +1152,14 @@ export function usePlayback({ props, view, meta, emit }) {
       midiPlayer.clearChannelPatch(g)
       if (row) { row.patch = null; row.name = midiPlayer.gmNames[midiPlayer.programOf(g)] || row.name }
     } else {
-      const pt = { font, bank: preset.bank || 0, program: preset.program || 0, name: preset.name }
-      midiPatch[g] = pt
+      midiPatch[g] = { font, bank: preset.bank || 0, program: preset.program || 0, name: preset.name }
+    }
+    // Loading a new font resets the synth, wiping every channel — so re-apply the
+    // whole mix in that case; otherwise just (re)select this one channel.
+    if (await ensureFonts()) reapplyEverything()
+    else {
       applyChannelPatch(g)
-      if (row) { row.patch = pt; row.name = `${shortFont(font)}: ${preset.name}` }
+      if (preset && row) { row.patch = midiPatch[g]; row.name = `${shortFont(font)}: ${preset.name}` }
     }
     persistMidiMix()
   }
@@ -1203,7 +1228,10 @@ export function usePlayback({ props, view, meta, emit }) {
       // own embedded tempo. Falls back to the file tempo if the song has none.
       if (!midiTempo.value) midiTempo.value = Math.round(midiBpm.value) // keep the .mid's own tempo
       buildMidiBarTimes()
-      refreshMidiChannels()
+      // load any cross-font instruments this song uses (resets the synth), then
+      // (re)apply the full mix so nothing is left on the reset defaults.
+      await ensureFonts()
+      reapplyEverything()
       loadSoundfonts()
       loadCatalog()
     } finally {
@@ -1234,7 +1262,8 @@ export function usePlayback({ props, view, meta, emit }) {
         playing.value = false; usingMidi = false; stopMidiClock(); stopClicks()
         await ensureMidi()
         applyMidiMixData(snap)
-        refreshMidiChannels()
+        if (await ensureFonts()) reapplyEverything()
+        else refreshMidiChannels()
       }
     } catch (e) {
       midiErr.value = String(e?.message || e)

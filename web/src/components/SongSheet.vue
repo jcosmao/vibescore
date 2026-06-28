@@ -272,9 +272,9 @@ function instKey(ch) {
   }
   return 'gm:' + ch.program
 }
-function onInst(ch, val) {
+async function onInst(ch, val) {
   if (val.startsWith('gm:')) {
-    setChannelInstrument(ch.g, null, null) // clear any cross-font override
+    await setChannelInstrument(ch.g, null, null) // clear any cross-font override first
     setMidiProgram(ch.g, Number(val.slice(3)))
   } else if (val.startsWith('f:')) {
     const [, fi, pi] = val.split(':')

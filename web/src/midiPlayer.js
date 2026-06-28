@@ -296,7 +296,11 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
     // Override the channel's instrument (GM program 0..127) on the MAIN font.
     setProgram(g, p) { synth.programChange(g, Math.max(0, Math.min(127, p | 0))) },
     // Load a secondary soundfont as an extra bank (idempotent); returns its offset.
+    // NOTE: adding a bank triggers a full synth reset (spessasynth re-resolves every
+    // channel), so the caller must re-apply the whole mix afterwards.
     addFont,
+    hasFont(name) { return name === 'main' || fontOffsets.has(name) },
+    fontOffset(name) { return fontOffsets.get(name) || 0 },
     // Point a channel at a specific preset (bank/program) of a loaded font: select
     // the font's bank (its own bank + offset) then the program, and LOCK the preset
     // so the MIDI file's own program-changes can't revert it mid-playback.
