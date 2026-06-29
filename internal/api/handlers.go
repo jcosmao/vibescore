@@ -160,6 +160,8 @@ func (s *Server) Register(e *echo.Echo) {
 	g.POST("/songs/upload", s.uploadSong)
 	g.GET("/songs/:id/download", s.downloadSong)
 	g.GET("/songs/:id/tab", s.getTab)
+	g.POST("/songs/:id/share", s.postShare)   // create/rotate public share link (writers)
+	g.DELETE("/songs/:id/share", s.deleteShare) // revoke public share link (writers)
 	g.POST("/songs/:id/recache", s.postRecacheSong)
 	g.POST("/songs/:id/star", s.postStar)
 	g.POST("/songs/:id/transpose", s.postTranspose)
@@ -198,6 +200,18 @@ func (s *Server) Register(e *echo.Echo) {
 	g.POST("/reindex", s.postReindex)
 	g.GET("/reindex/status", s.getReindexStatus)
 	g.POST("/clearcache", s.postClearCache)
+
+	// Public, UNAUTHENTICATED read-only access by share token. This group is NOT
+	// behind authMiddleware; every route resolves a token to exactly one song and
+	// can only read. The upstream SSO proxy (authelia) must allow /api/public/**
+	// without auth — see PUBLIC_SHARE.md.
+	pub := e.Group("/api/public")
+	pub.GET("/song/:token", s.publicSong)
+	pub.GET("/song/:token/tab", s.publicTab)
+	pub.GET("/song/:token/midi", s.publicMidi)
+	pub.GET("/song/:token/backing/:tid/audio", s.publicBackingAudio)
+	pub.GET("/soundfont", s.publicSoundfontInfo)
+	pub.GET("/soundfont/file/:name", s.publicSoundfontFile)
 }
 
 // searchSongs handles GET /api/songs with metadata filters and pagination.
@@ -237,41 +251,30 @@ func (s *Server) searchSongs(c echo.Context) error {
 
 // getSong handles GET /api/songs/:id, returning the full converted song JSON.
 // Results are cached in the index, keyed by the source file's mtime.
-func (s *Server) getSong(c echo.Context) error {
-	id, err := idParam(c)
-	if err != nil {
-		return err
-	}
-	row, err := s.st.Get(id)
-	if err != nil {
-		return echo.NewHTTPError(http.StatusNotFound, "song not found")
-	}
-
-	// The cache holds the canonical conversion; the title/artist overlay is
-	// applied per response so it always reflects the current index.
-	song, ok := s.cachedSong(id, row)
-	if !ok {
+// loadSongDoc returns the canonical converted song (from cache or by parsing the
+// source), with the indexed title/artist overlaid and custom chord fingerings
+// applied. overridden lists the chord names that were overridden.
+func (s *Server) loadSongDoc(row store.Song) (song gpx.Song, overridden []string, err error) {
+	cached, ok := s.cachedSong(row.ID, row)
+	if ok {
+		song = cached
+	} else {
 		if s.root == "" {
-			return echo.NewHTTPError(http.StatusServiceUnavailable, "server started without --root; cannot locate file")
+			return gpx.Song{}, nil, echo.NewHTTPError(http.StatusServiceUnavailable, "server started without --root; cannot locate file")
 		}
 		song, err = gpx.LoadSong(filepath.Join(s.root, row.RelPath))
 		if err != nil {
-			return echo.NewHTTPError(http.StatusUnprocessableEntity, "cannot parse song: "+err.Error())
+			return gpx.Song{}, nil, echo.NewHTTPError(http.StatusUnprocessableEntity, "cannot parse song: "+err.Error())
 		}
-		if blob, err := json.Marshal(song); err == nil {
-			_ = s.st.SetCache(id, string(blob), row.Mtime)
+		if blob, e := json.Marshal(song); e == nil {
+			_ = s.st.SetCache(row.ID, string(blob), row.Mtime)
 		}
 	}
-	// Reflect the indexed (and possibly split) title/artist so the detail view
-	// matches the search results.
 	song.Metadata.Title = row.Title
 	if row.Artist != "" {
 		song.Metadata.Artist = row.Artist
 	}
-	// Apply custom chord fingerings (per-response, not cached, so removing an
-	// override reverts cleanly). Track which names were overridden for the UI.
-	var overridden []string
-	if overrides, err := s.st.ChordOverrides(id); err == nil && len(overrides) > 0 {
+	if overrides, e := s.st.ChordOverrides(row.ID); e == nil && len(overrides) > 0 {
 		if song.Chords == nil {
 			song.Chords = map[string]gpx.Chord{}
 		}
@@ -283,7 +286,44 @@ func (s *Server) getSong(c echo.Context) error {
 			}
 		}
 	}
-	// Include star, transpose, override list (live in the index, not the song).
+	return song, overridden, nil
+}
+
+// songEnvelope is the full song-detail payload (chart + index-side state). The
+// public read-only view omits the private/owner fields (note, share token) and
+// uses the shared MIDI mix.
+type songEnvelope struct {
+	gpx.Song
+	Starred        bool                 `json:"starred"`
+	Transpose      int                  `json:"transpose"`
+	Note           string               `json:"note,omitempty"`
+	Backing        string               `json:"backing"`
+	BackingTracks  []store.BackingTrack `json:"backing_tracks"`
+	BackingSync    json.RawMessage      `json:"backing_sync,omitempty"`
+	ChordOverrides []string             `json:"chord_overrides"`
+	Format         string               `json:"format"`
+	Filename       string               `json:"filename,omitempty"`
+	Category       string               `json:"category"`
+	PatternType    string               `json:"pattern_type"`
+	MidiMix        json.RawMessage      `json:"midi_mix,omitempty"`
+	HasMidi        bool                 `json:"has_midi"`
+	ShareToken     string               `json:"share_token,omitempty"`
+	Public         bool                 `json:"public,omitempty"`
+}
+
+func (s *Server) getSong(c echo.Context) error {
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	row, err := s.st.Get(id)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusNotFound, "song not found")
+	}
+	song, overridden, err := s.loadSongDoc(row)
+	if err != nil {
+		return err
+	}
 	var backingSync json.RawMessage
 	if row.BackingSync != "" {
 		backingSync = json.RawMessage(row.BackingSync)
@@ -296,22 +336,13 @@ func (s *Server) getSong(c echo.Context) error {
 		midiMix = json.RawMessage(row.MidiMix)
 	}
 	tracks, _ := s.st.BackingTracks(id)
-	return c.JSON(http.StatusOK, struct {
-		gpx.Song
-		Starred        bool                 `json:"starred"`
-		Transpose      int                  `json:"transpose"`
-		Note           string               `json:"note"`
-		Backing        string               `json:"backing"`
-		BackingTracks  []store.BackingTrack `json:"backing_tracks"`
-		BackingSync    json.RawMessage      `json:"backing_sync,omitempty"`
-		ChordOverrides []string             `json:"chord_overrides"`
-		Format         string               `json:"format"`
-		Filename       string               `json:"filename"`
-		Category       string               `json:"category"`
-		PatternType    string               `json:"pattern_type"`
-		MidiMix        json.RawMessage      `json:"midi_mix,omitempty"`
-		HasMidi        bool                 `json:"has_midi"`
-	}{song, row.Starred, row.Transpose, row.Note, row.Backing, tracks, backingSync, overridden, row.Format, row.Filename, row.Category, row.PatternType, midiMix, fileExists(s.midiPath(id))})
+	return c.JSON(http.StatusOK, songEnvelope{
+		Song: song, Starred: row.Starred, Transpose: row.Transpose, Note: row.Note,
+		Backing: row.Backing, BackingTracks: tracks, BackingSync: backingSync,
+		ChordOverrides: overridden, Format: row.Format, Filename: row.Filename,
+		Category: row.Category, PatternType: row.PatternType, MidiMix: midiMix,
+		HasMidi: fileExists(s.midiPath(id)), ShareToken: row.ShareToken,
+	})
 }
 
 // getTab serves a song's tablature (per stringed track) as JSON, parsed lazily
@@ -326,7 +357,12 @@ func (s *Server) getTab(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "song not found")
 	}
-	if v, ok := s.tabs.Load(id); ok {
+	return s.serveTab(c, row)
+}
+
+// serveTab serves a song row's tablature JSON (lazy parse, in-memory cache).
+func (s *Server) serveTab(c echo.Context, row store.Song) error {
+	if v, ok := s.tabs.Load(row.ID); ok {
 		if e := v.(tabCacheEntry); e.mtime == row.Mtime {
 			return c.JSONBlob(http.StatusOK, e.blob)
 		}
@@ -342,7 +378,7 @@ func (s *Server) getTab(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
-	s.tabs.Store(id, tabCacheEntry{mtime: row.Mtime, blob: blob})
+	s.tabs.Store(row.ID, tabCacheEntry{mtime: row.Mtime, blob: blob})
 	return c.JSONBlob(http.StatusOK, blob)
 }
 
@@ -923,8 +959,11 @@ func (s *Server) selectSoundfont(c echo.Context) error {
 
 // soundfontFile serves one soundfont by name (immutable, name-keyed cache). The
 // name must be one of the listed files (no path traversal).
-func (s *Server) soundfontFile(c echo.Context) error {
-	name := c.Param("name")
+func (s *Server) soundfontFile(c echo.Context) error { return s.serveSoundfont(c, c.Param("name")) }
+
+// serveSoundfont serves a soundfont by name, but only if it is one of the listed
+// files (guards against path traversal).
+func (s *Server) serveSoundfont(c echo.Context, name string) error {
 	ok := false
 	for _, f := range s.listSoundfonts() {
 		if f == name {

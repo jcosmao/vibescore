@@ -37,6 +37,7 @@ type Song struct {
 	Category       string `json:"category"`     // "" = normal song, "pattern" = bass/drum pattern
 	PatternType    string `json:"pattern_type"` // for patterns: "bass" | "drum" | "" (the _patterns/<type>/ folder)
 	MidiMix        string `json:"midi_mix"`     // JSON: per-song MIDI mixer state (master + per-channel)
+	ShareToken     string `json:"-"`            // public read-only share capability ("" = not shared)
 	Mtime          int64  `json:"-"`
 	Size           int64  `json:"-"`
 }
@@ -161,6 +162,9 @@ func Open(path string) (*Store, error) {
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN category TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN pattern_type TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN midi_mix TEXT NOT NULL DEFAULT ''`)
+	// Public read-only share capability (unguessable token; NULL = not shared).
+	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN share_token TEXT`)
+	_, _ = db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_songs_share_token ON songs(share_token) WHERE share_token IS NOT NULL`)
 	// Ownership of backing tracks (empty for tracks added before multi-user).
 	_, _ = db.Exec(`ALTER TABLE backing_tracks ADD COLUMN added_by TEXT NOT NULL DEFAULT ''`)
 	// Seed the multi-track table from the legacy single backing column, so songs
@@ -322,14 +326,14 @@ type SearchParams struct {
 }
 
 const selectCols = `id, rel_path, filename, title, artist, album, tempo_bpm,
-                    time_signatures, "key", bars, starred, transpose, note, backing, backing_sync, format, category, pattern_type, midi_mix, mtime, size,
+                    time_signatures, "key", bars, starred, transpose, note, backing, backing_sync, format, category, pattern_type, midi_mix, COALESCE(share_token, ''), mtime, size,
                     (SELECT COUNT(*) FROM backing_tracks bt WHERE bt.song_id = songs.id) AS backing_count`
 
 func scanSong(rows *sql.Rows) (Song, error) {
 	var s Song
 	err := rows.Scan(&s.ID, &s.RelPath, &s.Filename, &s.Title, &s.Artist,
 		&s.Album, &s.TempoBPM, &s.TimeSignatures, &s.Key, &s.Bars, &s.Starred,
-		&s.Transpose, &s.Note, &s.Backing, &s.BackingSync, &s.Format, &s.Category, &s.PatternType, &s.MidiMix, &s.Mtime, &s.Size, &s.BackingCount)
+		&s.Transpose, &s.Note, &s.Backing, &s.BackingSync, &s.Format, &s.Category, &s.PatternType, &s.MidiMix, &s.ShareToken, &s.Mtime, &s.Size, &s.BackingCount)
 	return s, err
 }
 
@@ -447,6 +451,39 @@ func (s *Store) Get(id int64) (Song, error) {
 		return Song{}, sql.ErrNoRows
 	}
 	return scanSong(rows)
+}
+
+// GetByShareToken returns the song published under a public share token. An empty
+// token never matches (a song with no token must not be reachable).
+func (s *Store) GetByShareToken(token string) (Song, error) {
+	if token == "" {
+		return Song{}, sql.ErrNoRows
+	}
+	rows, err := s.db.Query("SELECT "+selectCols+" FROM songs WHERE share_token = ?", token)
+	if err != nil {
+		return Song{}, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return Song{}, sql.ErrNoRows
+	}
+	return scanSong(rows)
+}
+
+// SetShareToken sets (or rotates) a song's public share token.
+func (s *Store) SetShareToken(id int64, token string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`UPDATE songs SET share_token = ? WHERE id = ?`, token, id)
+	return err
+}
+
+// ClearShareToken revokes a song's public share token.
+func (s *Store) ClearShareToken(id int64) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`UPDATE songs SET share_token = NULL WHERE id = ?`, id)
+	return err
 }
 
 // Facets are distinct filter values for the search UI.

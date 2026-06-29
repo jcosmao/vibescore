@@ -9,7 +9,7 @@ import { chordShape, transposeSong } from '../chordlib.js'
 import { usePlayback } from '../usePlayback.js'
 import { auth } from '../auth.js'
 import {
-  putAnnotation, deleteAnnotation, putChordOverride, deleteChordOverride, fetchTab,
+  putAnnotation, deleteAnnotation, putChordOverride, deleteChordOverride, fetchTab, getPublicTab,
 } from '../api.js'
 
 // Renders the converted song JSON like reference/viewer.html: a chord-diagram
@@ -21,8 +21,14 @@ const props = defineProps({
   songId: { type: [String, Number], default: null },
   annotations: { type: Array, default: () => [] },
   note: { type: String, default: '' },
+  publicToken: { type: String, default: '' }, // set in the public read-only share view
 })
 const emit = defineEmits(['changed', 'save-note'])
+
+// In the public share view everything is strictly read-only, regardless of the
+// (possibly fail-open) global auth state.
+const cw = computed(() => !props.publicToken && cw)
+const adm = computed(() => !props.publicToken && adm)
 
 // Apply display transposition (semitones) to everything shown.
 const view = computed(() => transposeSong(props.song, props.song.transpose || 0))
@@ -279,11 +285,11 @@ const tabTracks = computed(() => {
 })
 async function toggleTab() {
   tabMode.value = !tabMode.value
-  if (tabMode.value && !tabData.value && props.songId != null) {
+  if (tabMode.value && !tabData.value && (props.songId != null || props.publicToken)) {
     tabLoading.value = true
     tabErr.value = ''
     try {
-      tabData.value = await fetchTab(props.songId)
+      tabData.value = props.publicToken ? await getPublicTab(props.publicToken) : await fetchTab(props.songId)
       if (!tabData.value.tracks || !tabData.value.tracks.length) tabErr.value = 'No tablature in this file.'
       else tabSelected.value = [0] // default: the first (guitar) track
     } catch (e) { tabErr.value = String(e?.message || e) } finally { tabLoading.value = false }
@@ -386,14 +392,14 @@ const trackLoading = computed(() => loading.value)
 const busy = computed(() => loading.value || midiLoading.value)
 // per-song MIDI regeneration: humanizer on/off (one engine, so no engine picker)
 const regenHuman = ref(true)
-onMounted(loadSoundfonts)
+onMounted(() => { if (!props.publicToken) loadSoundfonts() })
 
 // Whether the caller may modify/delete a given stem: admins (and the
 // single-user/local case) can touch any; an RW user only their own uploads.
 // Mirrors the backend's ownsTrack check so the UI matches the 403s.
 function canEditTrack(t) {
-  if (!auth.canWrite) return false
-  if (!auth.enabled || auth.admin) return true
+  if (!cw.value) return false
+  if (!auth.enabled || adm.value) return true
   return (t.added_by || '') === auth.user
 }
 
@@ -570,8 +576,8 @@ function tokenizeRow(row) {
           v-if="songId != null && !props.song.transpose"
           class="chord-edit"
           :class="{ on: overriddenSet.has(nm) }"
-          :disabled="!auth.canWrite"
-          :title="auth.canWrite ? 'Edit fingering' : 'Read-only access'"
+          :disabled="!cw"
+          :title="cw ? 'Edit fingering' : 'Read-only access'"
           @click="startChordEdit(nm, c)"
         >✎ {{ overriddenSet.has(nm) ? 'edited' : 'fingering' }}</button>
 
@@ -651,12 +657,12 @@ function tokenizeRow(row) {
         <circle cx="12" cy="12" r="3" />
       </svg>
     </button>
-    <label v-if="!hasBacking" class="loadtrack ico" :class="{ disabled: !auth.canWrite }" :title="auth.canWrite ? 'Load backing track' : 'Read-only access'">
+    <label v-if="!hasBacking" class="loadtrack ico" :class="{ disabled: !cw }" :title="cw ? 'Load backing track' : 'Read-only access'">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
         <line x1="4" y1="10" x2="4" y2="14" /><line x1="9" y1="5" x2="9" y2="19" />
         <line x1="14" y1="8" x2="14" y2="16" /><line x1="19" y1="3" x2="19" y2="21" />
       </svg>
-      <input type="file" accept="audio/*" multiple @change="onLoadTrack" :disabled="!auth.canWrite" hidden />
+      <input type="file" accept="audio/*" multiple @change="onLoadTrack" :disabled="!cw" hidden />
     </label>
     <button class="pmode ico help"
       title="Shortcuts&#10;Space  play / pause&#10;← →   bar&#10;↑ ↓   section&#10;Home  start&#10;M     metronome">
@@ -723,12 +729,12 @@ function tokenizeRow(row) {
       <div class="trow"><button @click="midiUnmuteAll">Unmute all</button></div>
     </div>
     <div class="trow fields">
-      <button class="toggle" :class="{ on: regenHuman }" @click="regenHuman = !regenHuman" :disabled="!auth.canWrite"
+      <button class="toggle" :class="{ on: regenHuman }" @click="regenHuman = !regenHuman" :disabled="!cw"
         title="Humanizer — velocity + legato when regenerating">Humanize: {{ regenHuman ? 'On' : 'Off' }}</button>
-      <button @click="genMidi({ humanizer: regenHuman ? 'on' : 'off' })" :disabled="!auth.canWrite || midiLoading" title="Regenerate from the score">Regenerate</button>
-      <label class="loadtrack repl" :class="{ disabled: !auth.canWrite }">Replace .mid
-        <input type="file" accept=".mid,.midi,audio/midi" @change="onLoadMidi" :disabled="!auth.canWrite" hidden /></label>
-      <button class="iconbtn danger" @click="removeMidi" :disabled="!auth.canWrite" title="Remove MIDI backing" aria-label="Remove MIDI backing">🗑</button>
+      <button @click="genMidi({ humanizer: regenHuman ? 'on' : 'off' })" :disabled="!cw || midiLoading" title="Regenerate from the score">Regenerate</button>
+      <label class="loadtrack repl" :class="{ disabled: !cw }">Replace .mid
+        <input type="file" accept=".mid,.midi,audio/midi" @change="onLoadMidi" :disabled="!cw" hidden /></label>
+      <button class="iconbtn danger" @click="removeMidi" :disabled="!cw" title="Remove MIDI backing" aria-label="Remove MIDI backing">🗑</button>
     </div>
     <div class="muted small">Rendered in-browser from the server soundfont. First play downloads it (cached after). Instrument names appear after the first play.</div>
   </div>
@@ -742,9 +748,9 @@ function tokenizeRow(row) {
         @click="selectVariant(t.id)" :title="`${Math.round(t.speed * 100)}% · ${Math.round(t.speed * trackBpm)} bpm (pitch preserved)`">
         {{ t.name }}
         <span v-if="t.id !== 'original' && activeVariant === t.id" class="tdel"
-          @click.stop="removeVariant(t.id)" :class="{ disabled: !auth.canWrite }" title="Delete snapshot">×</span>
+          @click.stop="removeVariant(t.id)" :class="{ disabled: !cw }" title="Delete snapshot">×</span>
       </button>
-      <button class="ttab add" @click="newVariant" :disabled="!auth.canWrite" title="New tempo snapshot">+</button>
+      <button class="ttab add" @click="newVariant" :disabled="!cw" title="New tempo snapshot">+</button>
       <span class="muted small spdpct">{{ Math.round(speed * 100) }}% · {{ Math.round(speed * trackBpm) }} bpm</span>
     </div>
     <div class="tpanel-body">
@@ -769,7 +775,7 @@ function tokenizeRow(row) {
       <div class="stem" :class="{ drop: dragIdx != null && dragIdx !== i }"
         v-for="(t, i) in tracks" :key="t.id"
         @dragover.prevent @drop="onDropStem(i)">
-        <span class="grip" :draggable="auth.canWrite" @dragstart="dragIdx = i" @dragend="dragIdx = null" title="Drag to reorder">⠿</span>
+        <span class="grip" :draggable="cw" @dragstart="dragIdx = i" @dragend="dragIdx = null" title="Drag to reorder">⠿</span>
         <button class="mutebtn" :class="{ muted: trackMuted[t.id] }" @click="toggleTrackMuted(t.id)" :disabled="!canEditTrack(t)" :title="trackMuted[t.id] ? 'Unmute' : 'Mute'">{{ trackMuted[t.id] ? '🔇' : '🔊' }}</button>
         <input v-if="editingTid === t.id" class="stem-name" :value="trackName[t.id]"
           @input="renameTrack(t.id, $event.target.value)"
@@ -784,11 +790,11 @@ function tokenizeRow(row) {
     </div>
     <div class="trow" v-if="source === 'track'"><span class="muted">{{ playing ? '▶' : '⏸' }} {{ posText }}</span></div>
     <div class="trow fields">
-      <label>Offset <input class="txtfield" type="text" inputmode="numeric" v-model="offsetMs" :disabled="!auth.canWrite" /> ms</label>
-      <label>Tempo <input class="txtfield" type="text" inputmode="numeric" v-model="trackBpmText" :disabled="!auth.canWrite" /> bpm</label>
-      <button @click="detectTempo" :disabled="!auth.canWrite"
+      <label>Offset <input class="txtfield" type="text" inputmode="numeric" v-model="offsetMs" :disabled="!cw" /> ms</label>
+      <label>Tempo <input class="txtfield" type="text" inputmode="numeric" v-model="trackBpmText" :disabled="!cw" /> bpm</label>
+      <button @click="detectTempo" :disabled="!cw"
         title="Estimate the track's tempo (BPM) from the audio and fill the Tempo field. The tempo maps audio time to the bar grid + drives the metronome, so the bars line up with what you hear.">Detect BPM</button>
-      <label class="loadtrack repl" :class="{ disabled: !auth.canWrite }">+ Add track<input type="file" accept="audio/*" multiple @change="onLoadTrack" :disabled="!auth.canWrite" hidden /></label>
+      <label class="loadtrack repl" :class="{ disabled: !cw }">+ Add track<input type="file" accept="audio/*" multiple @change="onLoadTrack" :disabled="!cw" hidden /></label>
     </div>
     </div>
     <div class="markers">
@@ -804,14 +810,14 @@ function tokenizeRow(row) {
           class="mtime mtime-edit"
           type="text"
           :value="markers[sec.start_bar] != null ? fmtTime(markers[sec.start_bar] / speed) : ''"
-          :disabled="!auth.canWrite"
+          :disabled="!cw"
           placeholder="—"
           title="Marked time — type to edit (m:ss or seconds)"
           @change="onEditMarker(sec.start_bar, $event.target.value)"
         />
         <span class="mbtns">
-          <button @click="markSection(sec.start_bar)" :disabled="!auth.canWrite" title="Mark current audio time">⏺</button>
-          <button v-if="markers[sec.start_bar] != null" class="del" @click="clearMarker(sec.start_bar)" :disabled="!auth.canWrite" title="Clear">×</button>
+          <button @click="markSection(sec.start_bar)" :disabled="!cw" title="Mark current audio time">⏺</button>
+          <button v-if="markers[sec.start_bar] != null" class="del" @click="clearMarker(sec.start_bar)" :disabled="!cw" title="Clear">×</button>
         </span>
       </div>
     </div>
@@ -872,8 +878,8 @@ function tokenizeRow(row) {
         v-if="songId != null && hasBacking && source === 'track'"
         class="sec-mark"
         :class="{ marked: markers[sec.start_bar] != null }"
-        :disabled="!auth.canWrite"
-        :title="auth.canWrite ? 'Mark this section at the current audio time' : 'Read-only access'"
+        :disabled="!cw"
+        :title="cw ? 'Mark this section at the current audio time' : 'Read-only access'"
         @click="markSection(sec.start_bar)"
       >⏺ {{ markers[sec.start_bar] != null ? fmtTime(markers[sec.start_bar] / speed) : 'mark' }}</button>
     </h2>
@@ -905,10 +911,10 @@ function tokenizeRow(row) {
             v-if="songId != null"
             class="annot-btn"
             :class="{ has: annMap[sec.start_bar + bi] }"
-            :disabled="!auth.canWrite"
+            :disabled="!cw"
             @mousedown.stop
             @click.stop="startEdit(sec.start_bar + bi)"
-            :title="!auth.canWrite ? 'Read-only access' : annMap[sec.start_bar + bi] ? 'Annotation (click to edit)' : 'Add annotation'"
+            :title="!cw ? 'Read-only access' : annMap[sec.start_bar + bi] ? 'Annotation (click to edit)' : 'Add annotation'"
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />

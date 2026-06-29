@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { getSong, getAnnotations, setStar, setTranspose, setNote, recacheSong } from '../api.js'
+import { getSong, getAnnotations, setStar, setTranspose, setNote, recacheSong, createShare, revokeShare } from '../api.js'
 import { auth } from '../auth.js'
 import SongSheet from '../components/SongSheet.vue'
 
@@ -74,6 +74,28 @@ function resetTranspose() { setTransposeLocal(0) }
 
 // Re-parse this one song (drop its JSON cache), e.g. to pick up converter changes
 // without a full reindex.
+// --- public read-only share -------------------------------------------------
+const shareOpen = ref(false)
+const shareToken = computed(() => (song.value && song.value.share_token) || '')
+const shareUrl = computed(() => (shareToken.value ? window.location.origin + '/share/' + shareToken.value : ''))
+const copied = ref(false)
+async function createOrCopyShare() {
+  shareOpen.value = true
+  if (!shareToken.value) {
+    try {
+      const r = await createShare(props.id)
+      song.value = { ...song.value, share_token: r.share_token }
+    } catch (e) { error.value = String(e) }
+  }
+}
+async function copyShare() {
+  try { await navigator.clipboard.writeText(shareUrl.value); copied.value = true; setTimeout(() => { copied.value = false }, 1500) } catch { /* ignore */ }
+}
+async function revokeShareLink() {
+  try { await revokeShare(props.id); song.value = { ...song.value, share_token: '' }; shareOpen.value = false }
+  catch (e) { error.value = String(e) }
+}
+
 const recaching = ref(false)
 async function refreshCache() {
   if (recaching.value) return
@@ -117,6 +139,23 @@ watch(() => props.id, (id) => load(id), { immediate: true })
             <path d="M3 12a9 9 0 0 1 15-6.7L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-15 6.7L3 16" /><path d="M3 21v-5h5" />
           </svg>
         </button>
+        <span v-if="auth.canWrite" class="share-wrap">
+          <button class="ico" :class="{ on: shareToken }" @click="createOrCopyShare" :title="shareToken ? 'Public share link' : 'Create public read-only link'">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" />
+              <line x1="8.6" y1="13.5" x2="15.4" y2="17.5" /><line x1="15.4" y1="6.5" x2="8.6" y2="10.5" />
+            </svg>
+          </button>
+          <div v-if="shareOpen && shareToken" class="share-pop" @click.stop>
+            <div class="share-title">Public read-only link</div>
+            <input class="share-url" :value="shareUrl" readonly @focus="$event.target.select()" />
+            <div class="share-actions">
+              <button @click="copyShare">{{ copied ? 'Copied!' : 'Copy' }}</button>
+              <button class="danger" @click="revokeShareLink">Revoke</button>
+              <button @click="shareOpen = false">Close</button>
+            </div>
+          </div>
+        </span>
         <a class="ico" :href="'/api/songs/' + encodeURIComponent(id) + '/download'" download title="Download source file">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" />
@@ -164,6 +203,15 @@ watch(() => props.id, (id) => load(id), { immediate: true })
 }
 .top-actions .ico:hover { color: var(--fg); background: var(--border); }
 .top-actions .ico svg { width: 18px; height: 18px; display: block; }
+.top-actions .ico.on { color: var(--accent); }
+.share-wrap { position: relative; display: inline-flex; }
+.share-pop { position: absolute; right: 0; top: 36px; z-index: 20; width: 300px; padding: 12px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
+.share-title { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin-bottom: 8px; }
+.share-url { width: 100%; font-size: 12px; padding: 5px 7px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
+.share-actions { display: flex; gap: 8px; margin-top: 10px; }
+.share-actions button { padding: 4px 10px; font-size: 13px; cursor: pointer; }
+.share-actions .danger { color: #e2555a; }
 
 .note-panel {
   margin: 14px 0 6px;

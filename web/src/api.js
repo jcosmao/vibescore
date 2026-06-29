@@ -26,6 +26,55 @@ export async function getSong(id) {
   return r.json()
 }
 
+// --- public read-only sharing ------------------------------------------------
+// Owner side: create/rotate or revoke a song's public share token.
+export async function createShare(id) {
+  const r = await fetch('/api/songs/' + encodeURIComponent(id) + '/share', { method: 'POST' })
+  if (!r.ok) throw new Error('share failed: ' + r.status)
+  return r.json() // { share_token, url }
+}
+export async function revokeShare(id) {
+  const r = await fetch('/api/songs/' + encodeURIComponent(id) + '/share', { method: 'DELETE' })
+  if (!r.ok) throw new Error('revoke failed: ' + r.status)
+}
+// Visitor side (anonymous): fetch the shared song + its assets by token.
+export async function getPublicSong(token) {
+  const r = await fetch('/api/public/song/' + encodeURIComponent(token))
+  if (!r.ok) throw new Error('shared song not found: ' + r.status)
+  return r.json()
+}
+export async function getPublicTab(token) {
+  const r = await fetch('/api/public/song/' + encodeURIComponent(token) + '/tab')
+  if (!r.ok) throw new Error('tab fetch failed: ' + r.status)
+  return r.json()
+}
+export function publicMidiUrl(token) { return '/api/public/song/' + encodeURIComponent(token) + '/midi' }
+export function publicBackingAudioUrl(token, tid) {
+  return '/api/public/song/' + encodeURIComponent(token) + '/backing/' + encodeURIComponent(tid) + '/audio'
+}
+export function publicSoundfontFileUrl(name) { return '/api/public/soundfont/file/' + encodeURIComponent(name) }
+export async function publicSoundfontInfo() {
+  const r = await fetch('/api/public/soundfont')
+  if (!r.ok) throw new Error('soundfont info failed: ' + r.status)
+  return r.json() // { present, selected }
+}
+let pubSfCache = { name: null, promise: null }
+export async function fetchPublicSoundfont() {
+  const info = await publicSoundfontInfo()
+  const name = info.selected
+  if (!name) throw new Error('no soundfont installed')
+  if (pubSfCache.name !== name) {
+    pubSfCache = {
+      name,
+      promise: fetch(publicSoundfontFileUrl(name)).then((r) => {
+        if (!r.ok) { pubSfCache = { name: null, promise: null }; throw new Error('soundfont fetch failed: ' + r.status) }
+        return r.arrayBuffer()
+      }),
+    }
+  }
+  return pubSfCache.promise
+}
+
 export async function getFacets() {
   const r = await fetch('/api/facets')
   if (!r.ok) throw new Error('facets failed: ' + r.status)

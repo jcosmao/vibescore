@@ -3,6 +3,7 @@ import { guess } from 'web-audio-beat-detector'
 import { PitchShifter } from 'soundtouchjs'
 import { addBackingTrack, deleteBackingTrack, updateBackingTrack, reorderBackingTracks, setBackingSync, backingTrackAudioUrl } from './api.js'
 import { uploadMidi, deleteMidi, generateMidi, songMidiUrl, fetchSoundfont, setMidiMix, soundfontInfo, selectSoundfont, prefetchSoundfont, soundfontPresets, fetchSoundfontByName } from './api.js'
+import { fetchPublicSoundfont, publicMidiUrl, publicBackingAudioUrl } from './api.js'
 import { createMidiPlayer, GM_NAMES } from './midiPlayer.js'
 
 // usePlayback owns the whole playback subsystem of the song sheet: the synth
@@ -48,6 +49,9 @@ export function usePlayback({ props, view, meta, emit }) {
   const loopStart = ref(0)
   const loopEnd = ref(0)
   const hasLoop = computed(() => loopEnabled.value && loopEnd.value >= loopStart.value)
+  // Public read-only share: when set, all data is fetched via /api/public/<token>
+  // and every write (mix persist, midi generate, soundfont switch) is disabled.
+  const pubTok = props.publicToken || ''
   // Patterns (bass/drum exercises) always loop and never stop on their own.
   const isPattern = computed(() => props.song && props.song.category === 'pattern')
   // keep MIDI playback pitch in step with the (semitone) chart transposition
@@ -239,7 +243,7 @@ export function usePlayback({ props, view, meta, emit }) {
     try {
       await Promise.all(tracks.value.map(async (t) => {
         if (buffers.has(t.id)) return
-        const res = await fetch(backingTrackAudioUrl(props.songId, t.id))
+        const res = await fetch(pubTok ? publicBackingAudioUrl(pubTok, t.id) : backingTrackAudioUrl(props.songId, t.id))
         const buf = await actx.decodeAudioData(await res.arrayBuffer())
         buffers.set(t.id, buf)
         gainFor(t.id)
@@ -1008,7 +1012,7 @@ export function usePlayback({ props, view, meta, emit }) {
   }
   let midiMixTimer = null
   function persistMidiMix() {
-    if (!midiPlayer || props.songId == null) return
+    if (!midiPlayer || props.songId == null || pubTok) return // read-only public view never persists
     clearTimeout(midiMixTimer)
     midiMixTimer = setTimeout(() => { setMidiMix(props.songId, midiMixData()).catch(() => {}) }, 500)
   }
@@ -1136,7 +1140,7 @@ export function usePlayback({ props, view, meta, emit }) {
   // Each addFont triggers a full synth reset, so returns true if anything loaded
   // (the caller must then re-apply the whole mix).
   async function ensureFonts() {
-    if (!midiPlayer) return false
+    if (!midiPlayer || pubTok) return false // cross-font fonts need the authed library
     const needed = new Set()
     for (const g of Object.keys(midiPatch)) {
       const f = midiPatch[g] && midiPatch[g].font
@@ -1221,8 +1225,8 @@ export function usePlayback({ props, view, meta, emit }) {
       ensureCtx()
       try { await actx.resume() } catch { /* ignore */ }
       const [sf2Buf, midiBuf] = await Promise.all([
-        fetchSoundfont(),
-        fetch(songMidiUrl(props.songId)).then((r) => {
+        pubTok ? fetchPublicSoundfont() : fetchSoundfont(),
+        fetch(pubTok ? publicMidiUrl(pubTok) : songMidiUrl(props.songId)).then((r) => {
           if (!r.ok) throw new Error('no MIDI for this song')
           return r.arrayBuffer()
         }),
@@ -1248,8 +1252,7 @@ export function usePlayback({ props, view, meta, emit }) {
       // (re)apply the full mix so nothing is left on the reset defaults.
       await ensureFonts()
       reapplyEverything()
-      loadSoundfonts()
-      loadCatalog()
+      if (!pubTok) { loadSoundfonts(); loadCatalog() } // switcher/cross-font are owner-only
     } finally {
       midiLoading.value = false
     }
@@ -1293,6 +1296,7 @@ export function usePlayback({ props, view, meta, emit }) {
     // MIDI is the default playback for a song; generate it on first play if the
     // .mid doesn't exist yet (needs write access + a configured MuseScore).
     if (!hasMidi.value) {
+      if (pubTok) { midiErr.value = 'No MIDI available for this shared song.'; return } // can't generate anonymously
       if (midiGenFailed) return // already failed this session — use the panel to retry
       await genMidi({ silent: true })
       if (!hasMidi.value) { midiGenFailed = true; return } // generation failed — midiErr is set

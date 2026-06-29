@@ -1,0 +1,101 @@
+# Public read-only song sharing
+
+A writer can publish a single song as a **public, read-only** link
+(`/share/<token>`). The token is an unguessable capability (18 random bytes,
+base64url) scoped to exactly one song. Anyone with the link can view the chart,
+tab, and play it back; nobody can edit anything or reach any other song.
+
+## How it works
+
+- **Token**: stored per song (`songs.share_token`, nullable, unique). Created /
+  rotated via `POST /api/songs/:id/share`, revoked via
+  `DELETE /api/songs/:id/share` (both writer-only, behind the normal auth).
+- **Public API** (no auth, token-scoped, read-only) under `/api/public`:
+  - `GET /api/public/song/:token` — the song document (shared MIDI mix; private
+    fields like the owner note and the token itself are stripped).
+  - `GET /api/public/song/:token/tab` — tablature.
+  - `GET /api/public/song/:token/midi` — the generated `.mid` (never generates).
+  - `GET /api/public/song/:token/backing/:tid/audio` — a backing stem, only if
+    it belongs to that song.
+  - `GET /api/public/soundfont` and `GET /api/public/soundfont/file/:name` — the
+    global soundfont needed to render MIDI in the browser.
+- **SPA route**: `/share/:token` renders the song read-only (the `SongSheet`
+  `publicToken` prop disables every write — mix persistence, MIDI generation,
+  soundfont switching, uploads, annotations, etc.).
+
+## Trust model
+
+The token **is** the authorization: possession of the link grants read-only
+access to that one song. There is no per-visitor identity. Revoke (rotate or
+delete) the token to invalidate every link that was handed out. Tokens are not
+listed in any search/listing response, only returned to the writer who creates
+them.
+
+## Infrastructure: allow the public paths through authelia
+
+The app is fronted by Traefik with a `forwardauth-authelia` middleware on the
+whole host, so by default **every** path requires login. The public-share paths
+must bypass authelia. Add a higher-priority Traefik route (Host + PathPrefix)
+that serves the public paths **without** the auth middleware. Allow exactly:
+
+- `/api/public` — the read-only token API (above).
+- `/share` — the SPA route (returns `index.html`).
+- `/assets` — the compiled SPA bundle (non-secret JS/CSS) needed to boot the page.
+
+Nothing else. The authenticated catch-all keeps protecting the rest of `/api`
+and the app.
+
+### Traefik IngressRoute patch (k8s)
+
+In the deployment repo, change the vibescore `IngressRoute` from a single
+host route to two routes — a public one (no middleware) and the authenticated
+catch-all:
+
+```yaml
+spec:
+  entryPoints:
+    - websecure
+  routes:
+  # Public read-only share — bypasses authelia (anonymous). Higher priority so
+  # it wins over the authenticated catch-all.
+  - match: Host(`guitar.cosmao.info`) && (PathPrefix(`/api/public`) || PathPrefix(`/share`) || PathPrefix(`/assets`))
+    kind: Rule
+    priority: 100
+    services:
+    - name: vibescore
+      port: 8080
+  # Everything else is behind authelia.
+  - match: Host(`guitar.cosmao.info`)
+    kind: Rule
+    priority: 10
+    middlewares:
+    - name: forwardauth-authelia
+      namespace: kube-system
+    services:
+    - name: vibescore
+      port: 8080
+  tls:
+    certResolver: letsencrypt
+```
+
+### If authelia owns the access rules instead
+
+If you gate via authelia's own `access_control` rather than by omitting the
+Traefik middleware, add a `bypass` policy for the same paths, before the
+catch-all `one_factor`/`two_factor` rule for the host:
+
+```yaml
+access_control:
+  rules:
+    - domain: guitar.cosmao.info
+      policy: bypass
+      resources:
+        - '^/api/public(/.*)?$'
+        - '^/share(/.*)?$'
+        - '^/assets(/.*)?$'
+    - domain: guitar.cosmao.info
+      policy: one_factor   # (your existing rule for the rest)
+```
+
+After applying, an anonymous request to `/share/<token>` and the `/api/public/*`
+calls it makes must return 200 (not redirect to the authelia login).
