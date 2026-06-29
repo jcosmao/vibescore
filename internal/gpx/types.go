@@ -48,7 +48,9 @@ type TabBeat struct {
 type TabTrack struct {
 	Name       string    `json:"name"`
 	Instrument string    `json:"instrument,omitempty"` // GP instrument ref (e.g. "e-gtr6", "e-bass4")
-	Tuning     []int     `json:"tuning"`               // MIDI pitches, lowest string first
+	Color      string    `json:"color,omitempty"`      // GP track colour as "#rrggbb"
+	IsBass     bool      `json:"isBass,omitempty"`     // bass (vs guitar) — drawn on the lowest strings
+	Tuning     []int     `json:"tuning"`               // MIDI pitches, lowest string first (string index 0 = lowest)
 	Capo       int       `json:"capo,omitempty"`
 	Beats      []TabBeat `json:"beats"`
 }

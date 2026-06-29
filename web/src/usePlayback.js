@@ -1429,6 +1429,9 @@ export function usePlayback({ props, view, meta, emit }) {
   function onBarClick(absBar) {
     startBar.value = absBar
     currentBar.value = absBar
+    // move the tab cursor to the clicked bar immediately (incl. when paused).
+    currentBarIdx.value = Math.max(0, idxOfBar(absBar))
+    playheadFrac.value = 0
     if (source.value === 'midi') {
       // live-seek only while playing; otherwise startBar drives the next play
       if (midiPlayer && playing.value) { midiPlayer.seq.currentTime = midiBarTime(absBar); resyncClicks() }

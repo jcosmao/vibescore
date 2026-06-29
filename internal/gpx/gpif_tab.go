@@ -1,6 +1,7 @@
 package gpx
 
 import (
+	"fmt"
 	"math"
 	"sort"
 	"strings"
@@ -21,6 +22,20 @@ func trackTuning(track *etree.Element) []int {
 		out = append(out, atoi(f))
 	}
 	return out
+}
+
+// trackColor reads a track's GP colour ("<Color>r g b</Color>") as "#rrggbb",
+// "" if absent.
+func trackColor(track *etree.Element) string {
+	c := track.SelectElement("Color")
+	if c == nil {
+		return ""
+	}
+	parts := fields(text(c))
+	if len(parts) < 3 {
+		return ""
+	}
+	return fmt.Sprintf("#%02x%02x%02x", atoi(parts[0])&0xff, atoi(parts[1])&0xff, atoi(parts[2])&0xff)
 }
 
 // trackCapo reads a track's capo fret (0 if none).
@@ -134,12 +149,15 @@ func (gpifParser) ParseTab(doc []byte) (Tab, error) {
 	for pos, tr := range tracks {
 		tuning := trackTuning(tr)
 		name := text(tr.SelectElement("Name"))
-		if len(tuning) == 0 || isMetaTrack(name) {
-			continue // not a fretted track (or a GP helper track like @$Chords$@)
+		ref := attr(tr.SelectElement("Instrument"), "ref")
+		if len(tuning) == 0 || !isGuitarOrBass(name, ref) {
+			continue // only real guitar/bass tracks (GP gives vocals/keys a guitar tuning)
 		}
 		tt := TabTrack{
 			Name:       name,
-			Instrument: attr(tr.SelectElement("Instrument"), "ref"),
+			Instrument: ref,
+			Color:      trackColor(tr),
+			IsBass:     isBassTrack(name, ref),
 			Tuning:     tuning,
 			Capo:       trackCapo(tr),
 		}
@@ -184,24 +202,39 @@ func (gpifParser) ParseTab(doc []byte) (Tab, error) {
 	return tab, nil
 }
 
-// isMetaTrack flags GP helper tracks (e.g. "@$Chords$@", "@$Strumming$@") that
-// aren't real instruments.
+// isMetaTrack flags GP helper tracks (e.g. "@$Chords$@", "@$Strumming$@").
 func isMetaTrack(name string) bool { return strings.HasPrefix(name, "@$") }
 
-// trackRank orders tracks for the default selection: guitars first, then bass,
-// then everything else (keys/vocals that GP tuned like a guitar). Ranked by NAME
-// only — GP gives most non-guitar tracks the "s-gtr6" instrument ref, so the ref
-// is useless here. "Bass Guitar" contains both words, so bass is checked first.
-func trackRank(t TabTrack) int {
-	n := strings.ToLower(t.Name)
-	switch {
-	case strings.Contains(n, "bass"):
-		return 1
-	case strings.Contains(n, "guitar") || strings.Contains(n, "gtr"):
-		return 0
-	default:
-		return 2
+// isBassTrack / isGuitarOrBass classify a track. GP gives EVERY track a guitar
+// tuning and most non-guitars the shared "s-gtr6" instrument ref, so a guitar is
+// recognised by its name (or an explicit electric/acoustic guitar ref), never by
+// the generic ref alone; bass is recognised by "bass" in either name or ref.
+func isBassTrack(name, ref string) bool {
+	n := strings.ToLower(name + " " + ref)
+	return strings.Contains(n, "bass")
+}
+
+func isGuitarOrBass(name, ref string) bool {
+	if isMetaTrack(name) {
+		return false
 	}
+	if isBassTrack(name, ref) {
+		return true
+	}
+	n := strings.ToLower(name)
+	r := strings.ToLower(ref)
+	// guitar by name, or an explicit electric/acoustic guitar ref (not the generic
+	// "s-gtr6" default that GP also assigns to vocals/keys).
+	return strings.Contains(n, "guitar") || strings.Contains(n, "gtr") ||
+		strings.HasPrefix(r, "e-gtr") || strings.HasPrefix(r, "a-gtr")
+}
+
+// trackRank orders tracks for display: guitars first, then bass.
+func trackRank(t TabTrack) int {
+	if t.IsBass {
+		return 1
+	}
+	return 0
 }
 
 func tabNoteCount(t TabTrack) int {
@@ -212,11 +245,14 @@ func tabNoteCount(t TabTrack) int {
 	return n
 }
 
-// hasFrettedTrack reports whether any non-helper track has a tuning (the
-// lightweight has_tab flag, without parsing every beat).
+// hasFrettedTrack reports whether any guitar/bass track exists (the lightweight
+// has_tab flag, without parsing every beat).
 func hasFrettedTrack(root *etree.Element) bool {
 	for _, tr := range childList(root, "Tracks") {
-		if len(trackTuning(tr)) > 0 && !isMetaTrack(text(tr.SelectElement("Name"))) {
+		if len(trackTuning(tr)) == 0 {
+			continue
+		}
+		if isGuitarOrBass(text(tr.SelectElement("Name")), attr(tr.SelectElement("Instrument"), "ref")) {
 			return true
 		}
 	}

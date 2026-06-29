@@ -261,10 +261,23 @@ const {
 // --- tablature mode (toggle from the chords/lyrics view) ------------------- //
 const tabMode = ref(false)
 const tabData = ref(null)
-const tabTrackIndex = ref(0)
+const tabSelected = ref([])   // indices of tracks shown on the staff (multi-select)
 const tabLoading = ref(false)
 const tabErr = ref('')
 const transposed = computed(() => !!(view.value.transpose))
+const TAB_PALETTE = ['#e2555a', '#3b82f6', '#10b981', '#f59e0b', '#a855f7', '#ec4899']
+function tabColor(i) {
+  const t = tabData.value && tabData.value.tracks[i]
+  return (t && t.color) || TAB_PALETTE[i % TAB_PALETTE.length]
+}
+// Track objects currently shown, in track order, each with a resolved colour so
+// the staff numbers match the track tag colour.
+const tabTracks = computed(() => {
+  if (!tabData.value) return []
+  return tabData.value.tracks
+    .map((t, i) => ({ ...t, color: tabColor(i) }))
+    .filter((_, i) => tabSelected.value.includes(i))
+})
 async function toggleTab() {
   tabMode.value = !tabMode.value
   if (tabMode.value && !tabData.value && props.songId != null) {
@@ -273,8 +286,13 @@ async function toggleTab() {
     try {
       tabData.value = await fetchTab(props.songId)
       if (!tabData.value.tracks || !tabData.value.tracks.length) tabErr.value = 'No tablature in this file.'
+      else tabSelected.value = [0] // default: the first (guitar) track
     } catch (e) { tabErr.value = String(e?.message || e) } finally { tabLoading.value = false }
   }
+}
+function toggleTabTrack(i) {
+  const sel = tabSelected.value
+  tabSelected.value = sel.includes(i) ? sel.filter((x) => x !== i) : [...sel, i].sort((a, b) => a - b)
 }
 // Click a tab bar -> seek there (play-order index -> absBar via the bar grid).
 function onTabSeek(barIdx) {
@@ -828,17 +846,22 @@ function tokenizeRow(row) {
     <button class="toggle" :class="{ on: tabMode }" @click="toggleTab">
       {{ tabMode ? '♪ Chords / Lyrics' : '🎸 Tablature' }}
     </button>
-    <select v-if="tabMode && tabData && tabData.tracks && tabData.tracks.length > 1"
-      class="tabtrack" v-model.number="tabTrackIndex">
-      <option v-for="(t, i) in tabData.tracks" :key="i" :value="i">{{ t.name }}</option>
-    </select>
+    <!-- track tags: click to toggle which tracks show on the staff -->
+    <span v-if="tabMode && tabData && tabData.tracks" class="tabtags">
+      <button
+        v-for="(t, i) in tabData.tracks" :key="i"
+        class="tag" :class="{ on: tabSelected.includes(i) }"
+        :style="{ '--c': tabColor(i) }"
+        @click="toggleTabTrack(i)" :title="t.isBass ? 'Bass' : 'Guitar'"
+      ><i class="dot" /> {{ t.name }}</button>
+    </span>
     <span v-if="tabMode && transposed" class="muted small">tab shown in the original key (transpose ignored)</span>
     <span v-if="tabLoading" class="muted small">loading tab…</span>
     <span v-if="tabErr" class="muted small taberr">{{ tabErr }}</span>
   </div>
 
-  <TabView v-if="tabMode && tabData && tabData.tracks && tabData.tracks.length"
-    :tab="tabData" :track-index="tabTrackIndex"
+  <TabView v-if="tabMode && tabTracks.length"
+    :tracks="tabTracks"
     :current-bar-idx="currentBarIdx" :playhead-frac="playheadFrac"
     :playing="playing" :autoscroll="autoscroll" @seek="onTabSeek" />
 
@@ -988,7 +1011,12 @@ function tokenizeRow(row) {
 .tabbar { display: flex; align-items: center; gap: 12px; margin: 6px 0 10px; flex-wrap: wrap; }
 .tabbar .toggle { padding: 5px 12px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; background: var(--card); }
 .tabbar .toggle.on { background: color-mix(in srgb, var(--accent) 16%, var(--card)); border-color: var(--accent); }
-.tabbar .tabtrack { padding: 4px 6px; }
+.tabbar .tabtags { display: flex; gap: 6px; flex-wrap: wrap; }
+.tabbar .tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; font-size: 12px;
+  border: 1px solid var(--border); border-radius: 12px; cursor: pointer; background: var(--card); color: var(--muted); }
+.tabbar .tag.on { color: var(--fg); border-color: var(--c); background: color-mix(in srgb, var(--c) 14%, var(--card)); }
+.tabbar .tag .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); opacity: 0.5; }
+.tabbar .tag.on .dot { opacity: 1; }
 .tabbar .taberr { color: #e2555a; }
 
 .barchords {
