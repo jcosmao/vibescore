@@ -5,6 +5,24 @@ import { addBackingTrack, deleteBackingTrack, updateBackingTrack, reorderBacking
 import { uploadMidi, deleteMidi, generateMidi, songMidiUrl, fetchSoundfont, setMidiMix, soundfontInfo, selectSoundfont, prefetchSoundfont, soundfontPresets, fetchSoundfontByName } from './api.js'
 import { createMidiPlayer, GM_NAMES } from './midiPlayer.js'
 
+// Brickwall safety curve for the final WaveShaper: unity for small signals, a
+// soft tanh knee above ±0.7, hard ceiling at ±~0.93. The shared limiter does the
+// musical level control; this only catches transients that slip past it so the
+// summed mix (MIDI + metronome + backing) can NEVER hard-clip the destination at
+// ±1 — that hard clip is exactly the "saturé" distortion. No makeup gain (slope
+// at 0 is 1), so it is transparent until something would otherwise overload.
+function makeSafetyCurve() {
+  const n = 2048
+  const curve = new Float32Array(n)
+  const t = 0.7 // soft-knee threshold
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1
+    const a = Math.abs(x)
+    curve[i] = a <= t ? x : Math.sign(x) * (t + (1 - t) * Math.tanh((a - t) / (1 - t)))
+  }
+  return curve
+}
+
 // usePlayback owns the whole playback subsystem of the song sheet: the synth
 // engine, the real backing-track player, the metronome, transport state and
 // keyboard navigation. It is intentionally split out of SongSheet.vue so the
@@ -200,6 +218,18 @@ export function usePlayback({ props, view, meta, emit }) {
   // sample-accurate in sync (separate <audio> elements inevitably drift).
   let actx = null
   let masterGain = null
+  // Single final safety bus EVERY sound passes through before the hardware:
+  //   backing stems -> masterGain ┐
+  //   MIDI mix (its own chain)    ├─> masterLimiter -> safetyClip -> destination
+  //   metronome + count-in        ┘
+  // Without this, the MIDI mix, the metronome clicks and the backing stems each
+  // reached actx.destination on their own path and summed past 1.0 there, hard-
+  // clipping in the hardware mixer (the "saturé" distortion). Routing them all
+  // through one brickwall fixes it without cutting any individual volume. The
+  // metronome/count-in tap the limiter POST masterGain, so master-mute still
+  // leaves the clicks audible.
+  let masterLimiter = null
+  let safetyClip = null
   const buffers = new Map()    // tid -> AudioBuffer
   const trackGains = new Map() // tid -> GainNode
   const sources = new Map()    // tid -> AudioBufferSourceNode (only while playing, speed === 1)
@@ -217,8 +247,22 @@ export function usePlayback({ props, view, meta, emit }) {
       // interop with spessasynth's WorkletSynthesizer. The synth keeps its own
       // Tone metronome; track/midi use clickScheduler on this context.
       actx = new (window.AudioContext || window.webkitAudioContext)()
+      // Final brickwall: a fast limiter to ride down tutti peaks, then a soft-clip
+      // WaveShaper as an absolute ceiling so nothing ever reaches the destination
+      // above ±1 (oversampled to keep the saturation clean).
+      masterLimiter = actx.createDynamicsCompressor()
+      masterLimiter.threshold.value = -3
+      masterLimiter.knee.value = 0
+      masterLimiter.ratio.value = 20
+      masterLimiter.attack.value = 0.002
+      masterLimiter.release.value = 0.12
+      safetyClip = actx.createWaveShaper()
+      safetyClip.curve = makeSafetyCurve()
+      safetyClip.oversample = '4x'
+      masterLimiter.connect(safetyClip)
+      safetyClip.connect(actx.destination)
       masterGain = actx.createGain()
-      masterGain.connect(actx.destination)
+      masterGain.connect(masterLimiter) // backing stems sum here, then the brickwall
     }
     return actx
   }
@@ -548,7 +592,9 @@ export function usePlayback({ props, view, meta, emit }) {
     bp.type = 'bandpass'
     bp.frequency.value = base * 1.8
     bp.Q.value = 1.2
-    bp.connect(g).connect(ctx.destination) // bypass masterGain so mute-all keeps clicks
+    // Feed the shared brickwall (post masterGain) so clicks sum with the music
+    // safely AND survive master-mute (which only zeroes masterGain).
+    bp.connect(g).connect(masterLimiter || ctx.destination)
 
     // two triangle partials with a quick downward pitch sweep → wooden "tock"
     for (const mult of [1, 2]) {
@@ -647,7 +693,7 @@ export function usePlayback({ props, view, meta, emit }) {
     const src = ctx.createBufferSource(); src.buffer = buf
     const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1500; bp.Q.value = 1.0
     const g = ctx.createGain(); g.gain.value = 0.3 // softer than before
-    src.connect(bp).connect(g).connect(ctx.destination)
+    src.connect(bp).connect(g).connect(masterLimiter || ctx.destination)
     src.start(when); src.stop(when + dur)
   }
   // Schedules a fixed 4-click count-in at the playback tempo, then calls done()
@@ -1227,7 +1273,9 @@ export function usePlayback({ props, view, meta, emit }) {
           return r.arrayBuffer()
         }),
       ])
-      midiPlayer = await createMidiPlayer(midiBuf, sf2Buf, actx)
+      // Feed the shared final limiter (not actx.destination) so the MIDI mix sums
+      // with the metronome through one brickwall instead of clipping the hardware.
+      midiPlayer = await createMidiPlayer(midiBuf, sf2Buf, actx, masterLimiter)
       // restore the per-song saved mixer (master + per-channel), then push master
       // settings to the fresh player.
       applyMidiMixData(props.song && props.song.midi_mix)
@@ -1492,7 +1540,7 @@ export function usePlayback({ props, view, meta, emit }) {
     if (raf) cancelAnimationFrame(raf)
     stopClicks()
     stopSources()
-    if (actx) { actx.close().catch(() => {}); actx = null; masterGain = null }
+    if (actx) { actx.close().catch(() => {}); actx = null; masterGain = null; masterLimiter = null; safetyClip = null }
     window.removeEventListener('keydown', onKey)
   })
 
