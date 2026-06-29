@@ -1,9 +1,10 @@
 <script setup>
 // Graphical tablature with a playback cursor (UG-style). Renders one or more
 // selected fretted tracks overlaid on a shared staff: fret numbers placed within
-// each bar by musical time and coloured per track, a light rhythm row, and a
-// vertical cursor that glides across the current bar driven by the playback head.
-// GP string index 0 is the LOWEST string (drawn at the bottom).
+// each bar by musical time and coloured per track, a rhythm lane (stems + beams
+// grouped per beat, like Ultimate Guitar), and a vertical cursor that glides
+// across the current bar driven by the playback head. GP string index 0 is the
+// LOWEST string (drawn at the bottom).
 import { ref, computed, watch, nextTick } from 'vue'
 
 const props = defineProps({
@@ -16,13 +17,11 @@ const props = defineProps({
 })
 const emit = defineEmits(['seek']) // play-order bar index
 
-// Shared staff height = the widest track (6 for guitar, 4 for bass-only).
 const staffStrings = computed(() =>
   props.tracks.reduce((m, t) => Math.max(m, t.tuning.length), 0) || 6)
 
 const NOTE = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 function noteName(midi) { return NOTE[((midi % 12) + 12) % 12] }
-// Labels top->bottom = highest string first; use the widest track's tuning.
 const stringLabels = computed(() => {
   const t = props.tracks.reduce((a, b) => (b.tuning.length > (a ? a.tuning.length : 0) ? b : a), null)
   const tun = t ? t.tuning : []
@@ -30,14 +29,12 @@ const stringLabels = computed(() => {
     tun.length ? noteName(tun[tun.length - 1 - r]) : '')
 })
 
-// Total bar count across all selected tracks.
 const barCount = computed(() => {
   let max = -1
   for (const t of props.tracks) for (const b of t.beats) if (b.bar > max) max = b.bar
   return max + 1
 })
 
-// Per-bar layout: length (quarters) + one layer of beats per track (with colour).
 const bars = computed(() => {
   const n = barCount.value
   const out = Array.from({ length: n }, (_, i) => ({ idx: i, len: 0, layers: [] }))
@@ -48,18 +45,11 @@ const bars = computed(() => {
       byBar[b.bar].push(b)
       out[b.bar].len = Math.max(out[b.bar].len, b.start + b.dur)
     }
-    out.forEach((bar, i) => bar.layers.push({ ti, color: trackColor(ti), beats: byBar[i] }))
+    out.forEach((bar, i) => bar.layers.push({ ti, color: t.color, beats: byBar[i] }))
   })
   for (const bar of out) if (bar.len <= 0) bar.len = 4
   return out
 })
-
-// Distinct colour per track: GP colour when present, else a palette fallback.
-const PALETTE = ['#e2555a', '#3b82f6', '#10b981', '#f59e0b', '#a855f7', '#ec4899']
-function trackColor(ti) {
-  const t = props.tracks[ti]
-  return (t && t.color) || PALETTE[ti % PALETTE.length]
-}
 
 const lines = computed(() => {
   const out = []
@@ -69,25 +59,63 @@ const lines = computed(() => {
 
 function fretLabel(n) { return n.dead ? 'x' : String(n.fret) }
 function beatLeft(bar, beat) { return Math.min(98, (beat.start / bar.len) * 100) }
-// Row (top%) for a string index (0 = lowest, bottom).
 function stringTop(s) { return ((staffStrings.value - 1 - s) + 0.5) / staffStrings.value * 100 }
 
-// Rhythm flags for a beat duration (quarters): 0 for quarter+, 1 eighth, 2 16th…
-function rhythmFlags(dur) {
+// --- rhythm lane (UG-style): stems + beams grouped per beat ---------------- //
+// Number of beams/flags for a duration in quarters (eighth=1, 16th=2, 32nd=3;
+// quarter and longer = 0).
+function beamCount(dur) {
   if (dur >= 1) return 0
-  return Math.max(1, Math.round(Math.log2(1 / dur)))
+  return Math.max(1, Math.round(Math.log2(0.5 / dur)) + 1)
 }
-function isLong(dur) { return dur >= 2 } // half/whole -> hollow stem head
-// Rhythm row reads the first (primary) track's beats.
-function rhythmBeats(bar) {
-  const layer = bar.layers[0]
-  return layer ? layer.beats : []
+// Build the rhythm for a bar from the PRIMARY (first) selected track: a stem per
+// beat, plus beam groups (consecutive short notes within the same quarter beat).
+// Memoised per bar (recomputed only when the bars change, never per frame).
+const rhythmByBar = computed(() => bars.value.map((bar) => rhythm(bar)))
+function rhythm(bar) {
+  const beats = bar.layers[0] ? bar.layers[0].beats : []
+  const stems = beats.map((b) => ({
+    x: beatLeft(bar, b), beams: beamCount(b.dur), rest: b.rest, half: b.dur >= 2,
+  }))
+  const groups = []
+  let cur = null
+  beats.forEach((b, i) => {
+    const q = Math.floor(b.start + 1e-6)
+    const bc = beamCount(b.dur)
+    if (bc > 0 && !b.rest) {
+      if (cur && cur.q === q) { cur.idx.push(i); cur.level = Math.max(cur.level, bc) }
+      else { cur = { q, idx: [i], level: bc }; groups.push(cur) }
+    } else { cur = null }
+  })
+  const beams = []
+  for (const g of groups) {
+    if (g.idx.length < 2) continue // single short note -> flags (drawn on the stem)
+    const x0 = stems[g.idx[0]].x
+    const x1 = stems[g.idx[g.idx.length - 1]].x
+    for (let l = 0; l < g.level; l++) beams.push({ x0, x1, l })
+  }
+  // mark which short stems are lone (need flags rather than a beam)
+  const grouped = new Set()
+  for (const g of groups) if (g.idx.length >= 2) g.idx.forEach((i) => grouped.add(i))
+  stems.forEach((s, i) => { s.flags = (s.beams > 0 && !grouped.has(i)) ? s.beams : 0 })
+  return { stems, beams }
 }
 
-// --- cursor + autoscroll ---------------------------------------------------- //
+const lineOf = (barIdx) => Math.floor(barIdx / props.barsPerLine)
+
+// --- cursor (imperative) + autoscroll -------------------------------------- //
+// The cursor is positioned by directly setting its style each frame, so the (large)
+// tab template never re-renders on playhead changes — that was the jank source.
 const activeBarEl = ref(null)
+const cursorEl = ref(null)
 function setActive(el, idx) { if (idx === props.currentBarIdx) activeBarEl.value = el }
-watch(() => props.currentBarIdx, () => {
+function setCursor(el) {
+  cursorEl.value = el
+  if (el) el.style.left = (props.playheadFrac * 100) + '%'
+}
+watch(() => props.playheadFrac, (f) => { if (cursorEl.value) cursorEl.value.style.left = (f * 100) + '%' })
+// Scroll only when the active line changes (not every bar/frame).
+watch(() => lineOf(props.currentBarIdx), () => {
   if (!props.autoscroll) return
   nextTick(() => {
     if (activeBarEl.value) activeBarEl.value.scrollIntoView({ block: 'center', behavior: 'smooth' })
@@ -109,23 +137,28 @@ watch(() => props.currentBarIdx, () => {
           @click="emit('seek', bar.idx)"
           :title="'Bar ' + (bar.idx + 1)"
         >
-          <i v-for="r in staffStrings" :key="r" class="sline" :style="{ top: ((r - 0.5) / staffStrings * 100) + '%' }" />
-          <!-- notes, one layer per selected track (coloured) -->
-          <template v-for="layer in bar.layers" :key="layer.ti">
-            <template v-for="(beat, bi) in layer.beats" :key="bi">
-              <span
-                v-for="(n, ni) in beat.notes" :key="ni"
-                class="fret" :class="{ tied: n.tie }"
-                :style="{ left: beatLeft(bar, beat) + '%', top: stringTop(n.string) + '%', color: layer.color }"
-              >{{ fretLabel(n) }}</span>
+          <div class="grid">
+            <i v-for="r in staffStrings" :key="r" class="sline" :style="{ top: ((r - 0.5) / staffStrings * 100) + '%' }" />
+            <template v-for="layer in bar.layers" :key="layer.ti">
+              <template v-for="(beat, bi) in layer.beats" :key="bi">
+                <span
+                  v-for="(n, ni) in beat.notes" :key="ni"
+                  class="fret" :class="{ tied: n.tie }"
+                  :style="{ left: beatLeft(bar, beat) + '%', top: stringTop(n.string) + '%', color: layer.color }"
+                >{{ fretLabel(n) }}</span>
+              </template>
             </template>
-          </template>
-          <!-- light rhythm row (primary track) under the staff -->
-          <span v-for="(beat, bi) in rhythmBeats(bar)" :key="'r' + bi" class="rstem"
-            :class="{ hollow: isLong(beat.dur), rest: beat.rest }" :style="{ left: beatLeft(bar, beat) + '%' }">
-            <i v-for="f in rhythmFlags(beat.dur)" :key="f" class="rflag" :style="{ top: (f - 1) * 3 + 'px' }" />
-          </span>
-          <i v-if="bar.idx === currentBarIdx" class="cursor" :style="{ left: (playheadFrac * 100) + '%' }" />
+            <i v-if="bar.idx === currentBarIdx" class="cursor" :ref="setCursor" />
+          </div>
+          <!-- rhythm lane (memoised per bar) -->
+          <div class="rhythm">
+            <template v-for="(st, si) in rhythmByBar[bar.idx].stems" :key="si">
+              <i v-if="!st.rest" class="stem" :style="{ left: st.x + '%' }" />
+              <i v-for="f in st.flags" :key="'f' + f" class="flag" :style="{ left: st.x + '%', bottom: (2 + (f - 1) * 3) + 'px' }" />
+            </template>
+            <i v-for="(bm, bi) in rhythmByBar[bar.idx].beams" :key="'b' + bi" class="beam"
+              :style="{ left: bm.x0 + '%', width: (bm.x1 - bm.x0) + '%', bottom: (2 + bm.l * 3) + 'px' }" />
+          </div>
         </div>
       </div>
     </div>
@@ -134,25 +167,25 @@ watch(() => props.currentBarIdx, () => {
 </template>
 
 <style scoped>
-.tabview { display: flex; flex-direction: column; gap: 30px; padding: 8px 0; }
+.tabview { display: flex; flex-direction: column; gap: 26px; padding: 8px 0; }
 .staff { display: flex; align-items: stretch; }
-.tuning { display: flex; flex-direction: column; justify-content: space-between; padding: 6px 6px 22px 0;
-  font-size: 11px; color: var(--muted); width: 16px; text-align: right; }
+.tuning { display: flex; flex-direction: column; padding: 6px 6px 0 0; font-size: 11px; color: var(--muted);
+  width: 16px; text-align: right; height: calc(var(--strings) * 16px); justify-content: space-between; }
 .tuning b { font-weight: 600; line-height: 1; }
-/* extra bottom padding on each bar reserves room for the rhythm row */
-.bar { position: relative; flex: 1; min-height: calc(var(--strings) * 16px); padding-bottom: 16px;
-  border-left: 1px solid var(--border); cursor: pointer; }
-.bar:last-child { border-right: 1px solid var(--border); }
-.bar.active { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.bar { flex: 1; cursor: pointer; }
+.bar:last-child .grid { border-right: 1px solid var(--border); }
+.bar.active .grid { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+/* the fret grid (string lines) */
+.grid { position: relative; height: calc(var(--strings) * 16px); border-left: 1px solid var(--border); }
 .sline { position: absolute; left: 0; right: 0; height: 1px; background: var(--border); transform: translateY(-50%); }
 .fret { position: absolute; transform: translate(-50%, -50%); font-size: 12px; font-variant-numeric: tabular-nums;
   background: var(--bg); padding: 0 2px; line-height: 1; font-weight: 600; }
 .fret.tied { opacity: 0.5; }
-/* rhythm row: a stem hanging below the staff, with flags for short durations */
-.rstem { position: absolute; bottom: 2px; width: 1px; height: 11px; background: var(--muted); transform: translateX(-50%); }
-.rstem.hollow { opacity: 0.5; }
-.rstem.rest { background: transparent; }
-.rflag { position: absolute; left: 0; width: 5px; height: 1px; background: var(--muted); }
 .cursor { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); transform: translateX(-1px);
-  pointer-events: none; box-shadow: 0 0 4px var(--accent); }
+  pointer-events: none; box-shadow: 0 0 4px var(--accent); will-change: left; }
+/* dedicated rhythm lane under the grid: stems hang down, beams join groups */
+.rhythm { position: relative; height: 18px; }
+.stem { position: absolute; bottom: 2px; width: 1px; height: 14px; background: var(--muted); transform: translateX(-50%); }
+.beam { position: absolute; height: 2px; background: var(--muted); }
+.flag { position: absolute; width: 5px; height: 1px; background: var(--muted); transform: rotate(20deg); transform-origin: left; }
 </style>

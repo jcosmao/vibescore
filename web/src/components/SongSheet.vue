@@ -265,11 +265,10 @@ const tabSelected = ref([])   // indices of tracks shown on the staff (multi-sel
 const tabLoading = ref(false)
 const tabErr = ref('')
 const transposed = computed(() => !!(view.value.transpose))
-const TAB_PALETTE = ['#e2555a', '#3b82f6', '#10b981', '#f59e0b', '#a855f7', '#ec4899']
-function tabColor(i) {
-  const t = tabData.value && tabData.value.tracks[i]
-  return (t && t.color) || TAB_PALETTE[i % TAB_PALETTE.length]
-}
+// Distinct colour per track by position. GP often paints every guitar the same
+// colour, so we ignore the GP colour here and use a fixed distinct palette.
+const TAB_PALETTE = ['#e2555a', '#3b82f6', '#10b981', '#f59e0b', '#a855f7', '#06b6d4', '#ec4899', '#84cc16']
+function tabColor(i) { return TAB_PALETTE[i % TAB_PALETTE.length] }
 // Track objects currently shown, in track order, each with a resolved colour so
 // the staff numbers match the track tag colour.
 const tabTracks = computed(() => {
