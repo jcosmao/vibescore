@@ -41,6 +41,7 @@ type Server struct {
 	reindex reindexState
 	sf3jobs sf3State
 	tabs    sync.Map // id -> tabCacheEntry (lazy, in-memory tablature cache)
+	openapi []byte   // OpenAPI spec generated from the route table at Register time
 }
 
 // tabCacheEntry caches a parsed tablature JSON blob, valid for one file mtime.
@@ -199,7 +200,7 @@ func (s *Server) Register(e *echo.Echo) {
 	g.DELETE("/soundfont/file/:name", s.deleteSoundfont)
 	g.GET("/config", s.getConfig)
 	g.POST("/config", s.postConfig)
-	g.GET("/openapi.yaml", s.getOpenAPISpec)
+	g.GET("/openapi.json", s.getOpenAPISpec)
 	g.GET("/docs", s.getDocs)
 	g.GET("/facets", s.getFacets)
 	g.POST("/reindex", s.postReindex)
@@ -217,6 +218,10 @@ func (s *Server) Register(e *echo.Echo) {
 	pub.GET("/song/:token/backing/:tid/audio", s.publicBackingAudio)
 	pub.GET("/soundfont", s.publicSoundfontInfo)
 	pub.GET("/soundfont/file/:name", s.publicSoundfontFile)
+
+	// Generate the OpenAPI doc from the now-complete route table (served at
+	// /api/openapi.json, rendered by Redoc at /api/docs).
+	s.openapi = buildOpenAPISpec(e)
 }
 
 // searchSongs handles GET /api/songs with metadata filters and pagination.

@@ -1,19 +1,12 @@
 package api
 
 import (
-	_ "embed"
 	"net/http"
 
 	"github.com/labstack/echo/v4"
 )
 
-// openapiSpec is the OpenAPI 3 description of this API, served as-is and
-// rendered by the /api/docs page.
-//
-//go:embed openapi.yaml
-var openapiSpec []byte
-
-// docsHTML renders the embedded spec with Redoc (loaded from a CDN).
+// docsHTML renders the (auto-generated) spec with Redoc, loaded from a CDN.
 const docsHTML = `<!doctype html>
 <html lang="en">
 <head>
@@ -23,14 +16,15 @@ const docsHTML = `<!doctype html>
   <style>body { margin: 0; padding: 0; }</style>
 </head>
 <body>
-  <redoc spec-url="openapi.yaml"></redoc>
+  <redoc spec-url="openapi.json"></redoc>
   <script src="https://cdn.redocly.com/redoc/latest/bundles/redoc.standalone.js"></script>
 </body>
 </html>`
 
-// getOpenAPISpec serves the raw OpenAPI YAML document.
+// getOpenAPISpec serves the OpenAPI document generated from the live route table
+// (see buildOpenAPISpec, set in Register).
 func (s *Server) getOpenAPISpec(c echo.Context) error {
-	return c.Blob(http.StatusOK, "application/yaml; charset=utf-8", openapiSpec)
+	return c.Blob(http.StatusOK, "application/json; charset=utf-8", s.openapi)
 }
 
 // getDocs serves the Redoc documentation viewer for the API.
