@@ -246,6 +246,7 @@ const {
   metroVol, clicks, cycleClick,
   hasBacking, tracks, offset, posText, markers, buffersReady, loading,
   trackName, trackVol, trackMuted, setTrackVolume, toggleTrackMuted, renameTrack,
+  trackSolo, toggleTrackSolo, trackLevels,
   moveTrack, colorFor,
   masterVol, masterMuted, setMasterVolume, toggleMasterMuted,
   masterDur, masterCur, seekMaster,
@@ -723,10 +724,11 @@ function tokenizeRow(row) {
       <span class="mk"><Knob :model-value="midiFx.reverb" @update:model-value="midiFx.reverb = $event" :min="0" :max="2" :default="1" title="Master reverb" /><b>Rev</b></span>
       <span class="mk"><Knob :model-value="midiFx.chorus" @update:model-value="midiFx.chorus = $event" :min="0" :max="2" :default="1" title="Master chorus" /><b>Cho</b></span>
     </div>
-    <div class="midi-headrow"><span></span><span></span><span></span><span>instrument</span><span>oct</span><span>vol</span><span>pan</span><span>rev</span><span>cho</span><span>bri</span><span>dec</span></div>
-    <!-- per-instrument mixer: mute / solo / VU / instrument / octave / volume / pan / reverb / chorus -->
+    <div class="midi-headrow"><span></span><span></span><span></span><span></span><span>instrument</span><span>oct</span><span>vol</span><span>pan</span><span>rev</span><span>cho</span><span>bri</span><span>dec</span></div>
+    <!-- per-instrument mixer: colour / mute / solo / VU / instrument / octave / volume / pan / reverb / chorus -->
     <div class="midi-mixer" v-if="midiChannels.length">
       <div class="mrow" v-for="ch in midiChannels" :key="ch.g" :class="{ off: ch.muted }">
+        <span class="cdot" :style="{ background: colorFor(ch.name) }" :title="ch.name"></span>
         <button class="chbtn" :class="{ on: ch.muted }" @click="toggleMidiMute(ch.g)" title="Mute">M</button>
         <button class="chbtn" :class="{ on: ch.solo }" @click="toggleMidiSolo(ch.g)" title="Solo">S</button>
         <span class="vu" :title="'Output level'"><span class="vu-fill" :style="{ width: Math.round((midiLevels[ch.g] || 0) * 100) + '%' }"></span></span>
@@ -786,7 +788,9 @@ function tokenizeRow(row) {
       <!-- master bus: global seek + volume/mute over every stem -->
       <div class="stem master">
         <span class="grip ghost">🎛</span>
-        <button class="mutebtn" :class="{ muted: masterMuted }" @click="toggleMasterMuted()" :title="masterMuted ? 'Unmute all' : 'Mute all'">{{ masterMuted ? '🔇' : '🔊' }}</button>
+        <button class="chbtn" :class="{ on: masterMuted }" @click="toggleMasterMuted()" :title="masterMuted ? 'Unmute all' : 'Mute all'">M</button>
+        <span></span>
+        <span></span>
         <span class="pill master-pill">Master</span>
         <input class="stem-vol" type="range" min="0" max="1" step="0.01" :value="masterVol" @input="setMasterVolume(Number($event.target.value))" :title="Math.round(masterVol * 100) + '%'" />
         <span class="muted small vpct">{{ Math.round(masterVol * 100) }}%</span>
@@ -803,14 +807,16 @@ function tokenizeRow(row) {
         v-for="(t, i) in tracks" :key="t.id"
         @dragover.prevent @drop="onDropStem(i)">
         <span class="grip" :draggable="cw" @dragstart="dragIdx = i" @dragend="dragIdx = null" title="Drag to reorder">⠿</span>
-        <button class="mutebtn" :class="{ muted: trackMuted[t.id] }" @click="toggleTrackMuted(t.id)" :disabled="!canEditTrack(t)" :title="trackMuted[t.id] ? 'Unmute' : 'Mute'">{{ trackMuted[t.id] ? '🔇' : '🔊' }}</button>
+        <button class="chbtn" :class="{ on: trackMuted[t.id] }" @click="toggleTrackMuted(t.id)" :title="trackMuted[t.id] ? 'Unmute' : 'Mute'">M</button>
+        <button class="chbtn" :class="{ on: trackSolo[t.id] }" @click="toggleTrackSolo(t.id)" title="Solo">S</button>
+        <span class="vu" title="Output level"><span class="vu-fill" :style="{ width: Math.round((trackLevels[t.id] || 0) * 100) + '%' }"></span></span>
         <input v-if="editingTid === t.id" class="stem-name" :value="trackName[t.id]"
           @input="renameTrack(t.id, $event.target.value)"
           @keydown.enter="commitEditStem(t.id, $event.target.value)" @blur="commitEditStem(t.id, $event.target.value)"
           v-focus placeholder="Track" />
         <span v-else class="pill" :style="{ background: colorFor(trackName[t.id]) }"
           @click="startEditStem(t.id)" :title="canEditTrack(t) ? 'Click to rename' : (t.added_by ? 'Uploaded by ' + t.added_by : trackName[t.id])">{{ trackName[t.id] || 'Track' }}</span>
-        <input class="stem-vol" type="range" min="0" max="1" step="0.01" :value="trackVol[t.id]" :disabled="!canEditTrack(t)" @input="setTrackVolume(t.id, Number($event.target.value))" :title="Math.round((trackVol[t.id] ?? 1) * 100) + '%'" />
+        <input class="stem-vol" type="range" min="0" max="1" step="0.01" :value="trackVol[t.id]" @input="setTrackVolume(t.id, Number($event.target.value))" :title="Math.round((trackVol[t.id] ?? 1) * 100) + '%'" />
         <span class="muted small vpct">{{ Math.round((trackVol[t.id] ?? 1) * 100) }}%</span>
         <button class="del" @click="removeTrack(t.id)" :disabled="!canEditTrack(t)" :title="canEditTrack(t) ? 'Remove this track' : 'Only the uploader can remove this'">×</button>
       </div>
@@ -1350,7 +1356,7 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .cfgpanel .mixer { display: flex; flex-direction: column; gap: 4px; max-width: 520px; }
 .cfgpanel .stem {
   display: grid; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 6px;
-  grid-template-columns: 18px 26px 120px 1fr 38px 22px;
+  grid-template-columns: 18px 24px 24px 36px 110px 1fr 38px 22px;
 }
 .cfgpanel .stem.master { background: color-mix(in srgb, var(--accent) 9%, transparent); padding-bottom: 4px; }
 .cfgpanel .stem.drop { outline: 1px dashed var(--accent); outline-offset: -1px; }
@@ -1403,10 +1409,12 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .iconbtn:hover:not(:disabled) { background: var(--border); }
 .iconbtn.danger:hover:not(:disabled) { border-color: #e2555a; }
 .iconbtn:disabled { opacity: .4; cursor: not-allowed; }
-/* M | S | VU | instrument | octave | volume | pan | reverb | chorus */
+/* colour | M | S | VU | instrument | octave | volume | pan | reverb | chorus */
 .midi-mixer, .midi-headrow { max-width: 800px; }
 .midi-mixer { display: flex; flex-direction: column; gap: 2px; }
-.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: auto auto 30px minmax(80px, 1fr) auto 90px 26px 26px 26px 26px 26px; gap: 7px; align-items: center; }
+.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: 10px auto auto 30px minmax(70px, 1fr) auto 120px 26px 26px 26px 26px 26px; gap: 7px; align-items: center; }
+/* track-colour dot, shared look with the backing-stem colour pill */
+.cdot { width: 10px; height: 10px; border-radius: 50%; }
 .midi-mixer .mrow { padding: 2px 0; }
 .midi-mixer .minst { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 2px 4px; font-size: 12px; max-width: 100%; }
 .midi-mixer .moct { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); }
@@ -1415,8 +1423,9 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .midi-mixer .moct b { min-width: 12px; text-align: center; }
 .midi-headrow { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .3px; padding: 2px 0; }
 .midi-headrow span { text-align: center; }
-.midi-mixer .vu { display: inline-block; width: 34px; height: 8px; border-radius: 3px; background: var(--border); overflow: hidden; }
-.midi-mixer .vu .vu-fill { display: block; height: 100%; background: linear-gradient(90deg, var(--deg-1), var(--accent)); transition: width .05s linear; }
+/* VU meter — shared by the MIDI and backing-track mixers */
+.vu { display: inline-block; width: 34px; height: 8px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.vu .vu-fill { display: block; height: 100%; background: linear-gradient(90deg, var(--deg-1), var(--accent)); transition: width .05s linear; }
 .midi-mixer .mname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .midi-mixer .mrow.off .mname { opacity: .4; }
 .midi-mixer .mvol { width: 100%; }
@@ -1424,12 +1433,13 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .midi-master label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .midi-master input[type=range] { width: 110px; }
 .midi-master .mk { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); }
-.midi-mixer .chbtn {
+/* M / S channel buttons — shared by the MIDI and backing-track mixers */
+.chbtn {
   width: 24px; height: 22px; padding: 0; border-radius: 6px; cursor: pointer;
   border: 1px solid var(--border); background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 600;
 }
-.midi-mixer .chbtn:hover { color: var(--fg); }
-.midi-mixer .chbtn.on { color: var(--fg); border-color: var(--fg); background: var(--border); }
+.chbtn:hover { color: var(--fg); }
+.chbtn.on { color: var(--fg); border-color: var(--fg); background: var(--border); }
 .midi-mixer .mutebtn, .midi-mixer .solobtn {
   background: transparent; border: 1px solid var(--border); border-radius: 6px;
   padding: 2px 8px; color: var(--muted); cursor: pointer; font-size: 12px;

@@ -273,7 +273,12 @@ export function usePlayback({ props, view, meta, emit }) {
   }
   function gainFor(tid) {
     let g = trackGains.get(tid)
-    if (!g) { g = ensureCtx().createGain(); g.connect(masterGain); trackGains.set(tid, g) }
+    if (!g) {
+      g = ensureCtx().createGain(); g.connect(masterGain); trackGains.set(tid, g)
+      // tap the stem with an analyser for its VU meter (metering-only sink).
+      const an = actx.createAnalyser(); an.fftSize = 256; an.smoothingTimeConstant = 0.2
+      g.connect(an); trackAnalysers.set(tid, an); trackLevelBufs.set(tid, new Float32Array(an.fftSize))
+    }
     return g
   }
   function recomputeDur() {
@@ -355,6 +360,11 @@ export function usePlayback({ props, view, meta, emit }) {
   const trackName = reactive({})
   const trackVol = reactive({})   // linear gain 0..1
   const trackMuted = reactive({})
+  const trackSolo = reactive({})  // per-stem solo (session-local, not persisted)
+  const trackLevels = ref({})     // tid -> output level 0..1, for the VU meters
+  const trackAnalysers = new Map() // tid -> AnalyserNode
+  const trackLevelBufs = new Map() // tid -> Float32Array
+  function anyTrackSolo() { return Object.values(trackSolo).some(Boolean) }
   watch(() => props.song.backing_tracks, (ts) => {
     const list = (ts || []).slice().sort((a, b) => a.sort - b.sort)
     trackOrder.value = list.map((t) => t.id)
@@ -390,13 +400,27 @@ export function usePlayback({ props, view, meta, emit }) {
     const g = trackGains.get(tid)
     if (!g) return
     const v = trackVol[tid]
-    g.gain.value = trackMuted[tid] ? 0 : Math.max(0, v == null ? 1 : v)
+    // with ≥1 solo, only soloed stems sound (mute still wins).
+    const eff = trackMuted[tid] || (anyTrackSolo() && !trackSolo[tid])
+    g.gain.value = eff ? 0 : Math.max(0, v == null ? 1 : v)
+  }
+  function applyAllTrackAudio() { for (const tid of trackGains.keys()) applyTrackAudio(tid) }
+  // peak output level of a stem (perceptual sqrt curve), for its VU meter.
+  function trackLevel(tid) {
+    const a = trackAnalysers.get(tid)
+    if (!a) return 0
+    const buf = trackLevelBufs.get(tid)
+    a.getFloatTimeDomainData(buf)
+    let peak = 0
+    for (let i = 0; i < buf.length; i++) { const v = Math.abs(buf[i]); if (v > peak) peak = v }
+    return Math.min(1, Math.sqrt(peak) * 1.25)
   }
   function applyMaster() {
     if (masterGain) masterGain.gain.value = masterMuted.value ? 0 : Math.max(0, masterVol.value)
   }
   const persistTimers = {}
   function persistTrack(tid) {
+    if (pubTok) return // shared read-only view: live tweaks, never persisted
     clearTimeout(persistTimers[tid])
     persistTimers[tid] = setTimeout(() => {
       updateBackingTrack(props.songId, tid, {
@@ -406,6 +430,9 @@ export function usePlayback({ props, view, meta, emit }) {
   }
   function setTrackVolume(tid, v) { trackVol[tid] = v; applyTrackAudio(tid); persistTrack(tid) }
   function toggleTrackMuted(tid) { trackMuted[tid] = !trackMuted[tid]; applyTrackAudio(tid); persistTrack(tid) }
+  // solo is session-local (not persisted); toggling re-applies every stem since
+  // solo on one channel silences the others.
+  function toggleTrackSolo(tid) { trackSolo[tid] = !trackSolo[tid]; applyAllTrackAudio() }
   function renameTrack(tid, name) { trackName[tid] = name; persistTrack(tid) }
   const offset = ref(0) // seconds where bar 1 starts in the audio
   const posIdxF = ref(0) // live fractional bar index (for the position readout)
@@ -778,6 +805,10 @@ export function usePlayback({ props, view, meta, emit }) {
         if (autoscroll.value) scrollToBar(ab)
       }
     }
+    // sample per-stem VU levels for the meters
+    const lv = {}
+    for (const tid of trackGains.keys()) lv[tid] = trackLevel(tid)
+    trackLevels.value = lv
     raf = requestAnimationFrame(loopBacking)
   }
   function stopBacking() {
@@ -788,6 +819,7 @@ export function usePlayback({ props, view, meta, emit }) {
     usingBacking = false
     if (raf) cancelAnimationFrame(raf)
     stopClicks()
+    trackLevels.value = {}
     currentBar.value = 0
     masterCur.value = 0
     posAudio.value = 0
@@ -1567,6 +1599,7 @@ export function usePlayback({ props, view, meta, emit }) {
     // backing tracks
     hasBacking, tracks, offset, posText, markers, buffersReady, loading,
     trackName, trackVol, trackMuted, setTrackVolume, toggleTrackMuted, renameTrack,
+    trackSolo, toggleTrackSolo, trackLevels, colorFor,
     moveTrack, colorFor,
     masterVol, masterMuted, setMasterVolume, toggleMasterMuted,
     masterDur, masterCur, seekMaster,
