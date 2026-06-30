@@ -805,10 +805,13 @@ export function usePlayback({ props, view, meta, emit }) {
         if (autoscroll.value) scrollToBar(ab)
       }
     }
-    // sample per-stem VU levels for the meters
-    const lv = {}
-    for (const tid of trackGains.keys()) lv[tid] = trackLevel(tid)
-    trackLevels.value = lv
+    // sample per-stem VU levels only while the mixer panel is open (keeps the
+    // tab cursor smooth when it's closed).
+    if (cfgOpen.value) {
+      const lv = {}
+      for (const tid of trackGains.keys()) lv[tid] = trackLevel(tid)
+      trackLevels.value = lv
+    }
     raf = requestAnimationFrame(loopBacking)
   }
   function stopBacking() {
@@ -973,8 +976,9 @@ export function usePlayback({ props, view, meta, emit }) {
       const t1 = (bi + 1 < midiBarTimes.length) ? midiBarTimes[bi + 1] : midiDur.value
       playheadFrac.value = t1 > t0 ? Math.min(1, Math.max(0, (midiCur.value - t0) / (t1 - t0))) : 0
     }
-    // sample per-channel VU levels for the mixer meters
-    if (midiPlayer.channelLevel) {
+    // sample per-channel VU levels only while the mixer panel is open (saves
+    // per-frame work so the tab cursor stays smooth when it's closed).
+    if (cfgOpen.value && midiPlayer.channelLevel) {
       const lv = {}
       for (const g of midiPlayer.channels) lv[g] = midiPlayer.channelLevel(g)
       midiLevels.value = lv
@@ -1571,6 +1575,11 @@ export function usePlayback({ props, view, meta, emit }) {
       bpm.value = meta.value.tempo_bpm
       if (!(props.song.backing_sync && props.song.backing_sync.bpm)) trackBpm.value = meta.value.tempo_bpm
     }
+    // warm the MIDI soundfont in the background on arrival so the first play
+    // doesn't wait on its (large) download. Backing stems are already decoded by
+    // the tracks watcher on mount. Pure network — no AudioContext before a gesture.
+    if (pubTok) fetchPublicSoundfont().catch(() => { /* none / not shared */ })
+    else prefetchSoundfont()
     window.addEventListener('keydown', onKey)
   })
   onUnmounted(() => {

@@ -208,7 +208,9 @@ watch(() => lineOf(props.currentBarIdx), () => {
   background: var(--bg); padding: 0 2px; line-height: 1; font-weight: 600; }
 .fret.tied { opacity: 0.5; }
 .cursor { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); transform: translateX(-1px);
-  pointer-events: none; box-shadow: 0 0 4px var(--accent); will-change: left; }
+  pointer-events: none; box-shadow: 0 0 4px var(--accent); will-change: left;
+  /* bridge the discrete per-frame samples so motion looks continuous */
+  transition: left 0.07s linear; }
 /* dedicated rhythm lane under the grid: stems hang down, beams join groups */
 .rhythm { position: relative; height: 18px; }
 .stem { position: absolute; bottom: 2px; width: 1px; height: 14px; background: var(--muted); transform: translateX(-50%); }
