@@ -135,12 +135,8 @@ watch(() => lineOf(props.currentBarIdx), () => {
   <div class="tabview" v-if="tracks.length">
     <div class="line" v-for="(ln, li) in lines" :key="li">
       <div class="staff" :style="{ '--strings': staffStrings }">
-        <span class="tuning">
-          <b v-for="(lbl, r) in stringLabels" :key="r"
-            :style="{ top: ((r + 0.5) / staffStrings * 100) + '%' }">{{ lbl }}</b>
-        </span>
         <div
-          v-for="bar in ln" :key="bar.idx"
+          v-for="(bar, bxi) in ln" :key="bar.idx"
           class="bar" :class="{ active: bar.idx === currentBarIdx }"
           :ref="(el) => setActive(el, bar.idx)"
           @click="emit('seek', bar.idx)"
@@ -153,6 +149,12 @@ watch(() => lineOf(props.currentBarIdx), () => {
           </div>
           <div class="grid">
             <i v-for="r in staffStrings" :key="r" class="sline" :style="{ top: ((r - 0.5) / staffStrings * 100) + '%' }" />
+            <!-- string-name labels in the left gutter of the line's first bar,
+                 inside the grid so they share the exact line coordinates -->
+            <template v-if="bxi === 0">
+              <b v-for="(lbl, r) in stringLabels" :key="'sl' + r"
+                class="slabel" :style="{ top: ((r + 0.5) / staffStrings * 100) + '%' }">{{ lbl }}</b>
+            </template>
             <template v-for="layer in bar.layers" :key="layer.ti">
               <template v-for="(beat, bi) in layer.beats" :key="bi">
                 <span
@@ -187,17 +189,15 @@ watch(() => lineOf(props.currentBarIdx), () => {
 
 <style scoped>
 .tabview { display: flex; flex-direction: column; gap: 26px; padding: 8px 0; }
-.staff { display: flex; align-items: flex-start; }
-/* tuning labels are absolutely placed on each string line; margin-top skips the
-   chord lane so the column lines up with the grid (height = grid height). */
-.tuning { position: relative; width: 16px; margin-top: 16px; height: calc(var(--strings) * 16px);
-  padding-right: 6px; font-size: 11px; color: var(--muted); }
-.tuning b { position: absolute; right: 6px; transform: translateY(-50%); font-weight: 600; line-height: 1; }
+/* left padding = gutter for the string-name labels (which live inside the first
+   bar's grid at left:-16px, so they share the lines' exact coordinates) */
+.staff { display: flex; align-items: flex-start; padding-left: 18px; }
 /* chord lane above each bar */
 .chords { position: relative; height: 16px; }
 .chord { position: absolute; top: 0; transform: translateX(-1px); font-size: 12px; font-weight: 700;
   white-space: nowrap; }
-.tuning b { font-weight: 600; line-height: 1; }
+.slabel { position: absolute; left: -16px; width: 14px; text-align: right; transform: translateY(-50%);
+  font-size: 11px; font-weight: 600; line-height: 1; color: var(--muted); }
 .bar { flex: 1; cursor: pointer; }
 .bar:last-child .grid { border-right: 1px solid var(--border); }
 .bar.active .grid { background: color-mix(in srgb, var(--accent) 8%, transparent); }
