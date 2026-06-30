@@ -9,6 +9,7 @@ import { ref, computed, watch, nextTick } from 'vue'
 
 const props = defineProps({
   tracks: { type: Array, default: () => [] }, // selected track objects (with .color)
+  chordsByBar: { type: Array, default: () => [] }, // [barIdx] -> [{ name, frac }]
   currentBarIdx: { type: Number, default: 0 },
   playheadFrac: { type: Number, default: 0 },
   playing: { type: Boolean, default: false },
@@ -137,6 +138,11 @@ watch(() => lineOf(props.currentBarIdx), () => {
           @click="emit('seek', bar.idx)"
           :title="'Bar ' + (bar.idx + 1)"
         >
+          <!-- chord name(s) for this bar, placed by onset -->
+          <div class="chords">
+            <span v-for="(c, ci) in (chordsByBar[bar.idx] || [])" :key="ci"
+              class="chord" :style="{ left: (c.frac * 100) + '%' }">{{ c.name }}</span>
+          </div>
           <div class="grid">
             <i v-for="r in staffStrings" :key="r" class="sline" :style="{ top: ((r - 0.5) / staffStrings * 100) + '%' }" />
             <template v-for="layer in bar.layers" :key="layer.ti">
@@ -169,8 +175,13 @@ watch(() => lineOf(props.currentBarIdx), () => {
 <style scoped>
 .tabview { display: flex; flex-direction: column; gap: 26px; padding: 8px 0; }
 .staff { display: flex; align-items: stretch; }
-.tuning { display: flex; flex-direction: column; padding: 6px 6px 0 0; font-size: 11px; color: var(--muted);
+/* top padding (16px) lines the string labels up with the grid, below the chord lane */
+.tuning { display: flex; flex-direction: column; padding: 22px 6px 0 0; font-size: 11px; color: var(--muted);
   width: 16px; text-align: right; height: calc(var(--strings) * 16px); justify-content: space-between; }
+/* chord lane above each bar */
+.chords { position: relative; height: 16px; }
+.chord { position: absolute; top: 0; transform: translateX(-1px); font-size: 12px; font-weight: 700;
+  color: var(--accent); white-space: nowrap; }
 .tuning b { font-weight: 600; line-height: 1; }
 .bar { flex: 1; cursor: pointer; }
 .bar:last-child .grid { border-right: 1px solid var(--border); }

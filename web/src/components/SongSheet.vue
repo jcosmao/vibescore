@@ -283,6 +283,19 @@ const tabTracks = computed(() => {
     .map((t, i) => ({ ...t, color: tabColor(i) }))
     .filter((_, i) => tabSelected.value.includes(i))
 })
+// Chord name(s) per play-order bar (index matches the tab's bar.idx), each with
+// its onset fraction within the bar so TabView places it above the right beat.
+const chordsByBar = computed(() => flatBars.value.map((b) => {
+  const durs = b.durs || []
+  const total = durs.reduce((s, d) => s + d, 0)
+  let acc = 0
+  return (b.chords || []).map((name, i) => {
+    const frac = total > 0 && durs[i] != null ? acc / total
+      : (b.chords.length > 1 ? i / b.chords.length : 0)
+    if (durs[i] != null) acc += durs[i]
+    return { name, frac }
+  })
+}))
 async function toggleTab() {
   tabMode.value = !tabMode.value
   if (tabMode.value && !tabData.value && (props.songId != null || props.publicToken)) {
@@ -640,6 +653,8 @@ function tokenizeRow(row) {
         <circle cx="12" cy="13" r="8" /><path d="M12 13V9" /><path d="M9 2h6" />
       </svg>
     </button>
+    <button v-if="meta.has_tab" class="pmode toggle tabtoggle" :class="{ on: tabMode }" @click="toggleTab"
+      :title="tabMode ? 'Show chords / lyrics' : 'Show tablature'">{{ tabMode ? '♪ Chords' : '🎸 Tab' }}</button>
     <span class="tempo" title="Tempo (bpm)">
       <button class="tstep" @click="stepTempo(-1)">−</button>
       <input type="number" min="20" max="300" v-model.number="tempo" />
@@ -670,6 +685,18 @@ function tokenizeRow(row) {
         <circle cx="12" cy="12" r="9" /><path d="M9.5 9.2a2.6 2.6 0 1 1 3.6 2.4c-.9.5-1.1 1-1.1 1.9" /><circle cx="12" cy="17" r="0.6" fill="currentColor" />
       </svg>
     </button>
+    <!-- tab track picker: a second row inside the floating bar, only in tab mode -->
+    <div class="tabrow" v-if="tabMode && tabData && tabData.tracks">
+      <button
+        v-for="(t, i) in tabData.tracks" :key="i"
+        class="tag" :class="{ on: tabSelected.includes(i) }"
+        :style="{ '--c': tabColor(i) }"
+        @click="toggleTabTrack(i)" :title="t.isBass ? 'Bass' : 'Guitar'"
+      ><i class="dot" /> {{ t.name }}</button>
+      <span v-if="transposed" class="muted small">original key</span>
+      <span v-if="tabLoading" class="muted small">loading…</span>
+      <span v-if="tabErr" class="muted small taberr">{{ tabErr }}</span>
+    </div>
   </div>
 
   <!-- MIDI panel — config for 'midi' source -->
@@ -846,27 +873,8 @@ function tokenizeRow(row) {
 
   </div><!-- /transport -->
 
-  <!-- Chords/Lyrics <-> Tablature toggle (tab only exists for Guitar Pro sources) -->
-  <div class="tabbar" v-if="meta.has_tab">
-    <button class="toggle" :class="{ on: tabMode }" @click="toggleTab">
-      {{ tabMode ? '♪ Chords / Lyrics' : '🎸 Tablature' }}
-    </button>
-    <!-- track tags: click to toggle which tracks show on the staff -->
-    <span v-if="tabMode && tabData && tabData.tracks" class="tabtags">
-      <button
-        v-for="(t, i) in tabData.tracks" :key="i"
-        class="tag" :class="{ on: tabSelected.includes(i) }"
-        :style="{ '--c': tabColor(i) }"
-        @click="toggleTabTrack(i)" :title="t.isBass ? 'Bass' : 'Guitar'"
-      ><i class="dot" /> {{ t.name }}</button>
-    </span>
-    <span v-if="tabMode && transposed" class="muted small">tab shown in the original key (transpose ignored)</span>
-    <span v-if="tabLoading" class="muted small">loading tab…</span>
-    <span v-if="tabErr" class="muted small taberr">{{ tabErr }}</span>
-  </div>
-
   <TabView v-if="tabMode && tabTracks.length"
-    :tracks="tabTracks"
+    :tracks="tabTracks" :chords-by-bar="chordsByBar"
     :current-bar-idx="currentBarIdx" :playhead-frac="playheadFrac"
     :playing="playing" :autoscroll="autoscroll" @seek="onTabSeek" />
 
@@ -1013,16 +1021,16 @@ function tokenizeRow(row) {
 
 <style scoped>
 /* Chords/Lyrics <-> Tab toggle bar */
-.tabbar { display: flex; align-items: center; gap: 12px; margin: 6px 0 10px; flex-wrap: wrap; }
-.tabbar .toggle { padding: 5px 12px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; background: var(--card); }
-.tabbar .toggle.on { background: color-mix(in srgb, var(--accent) 16%, var(--card)); border-color: var(--accent); }
-.tabbar .tabtags { display: flex; gap: 6px; flex-wrap: wrap; }
-.tabbar .tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; font-size: 12px;
+/* tab track picker = a second row inside the floating bar (only in tab mode) */
+.playbar .tabtoggle.on { color: var(--fg); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--card)); }
+.tabrow { flex-basis: 100%; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 4px;
+  border-top: 1px solid var(--border); margin-top: 2px; }
+.tabrow .tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; font-size: 12px;
   border: 1px solid var(--border); border-radius: 12px; cursor: pointer; background: var(--card); color: var(--muted); }
-.tabbar .tag.on { color: var(--fg); border-color: var(--c); background: color-mix(in srgb, var(--c) 14%, var(--card)); }
-.tabbar .tag .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); opacity: 0.5; }
-.tabbar .tag.on .dot { opacity: 1; }
-.tabbar .taberr { color: #e2555a; }
+.tabrow .tag.on { color: var(--fg); border-color: var(--c); background: color-mix(in srgb, var(--c) 14%, var(--card)); }
+.tabrow .tag .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); opacity: 0.5; }
+.tabrow .tag.on .dot { opacity: 1; }
+.tabrow .taberr { color: #e2555a; }
 
 .barchords {
   display: grid;

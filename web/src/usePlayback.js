@@ -188,6 +188,7 @@ export function usePlayback({ props, view, meta, emit }) {
           absBar: sec.start_bar + bi,
           chord: ch.length ? ch[0] : last,
           chords: ch.length ? ch : (last ? [last] : []),
+          durs: bars[bi].durs || [], // per-chord beat durations (for onset placement)
           sig: bars[bi].sig || '', // per-bar time signature ("" = 4/4)
         })
       }
