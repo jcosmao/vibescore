@@ -564,8 +564,10 @@ function tokenizeRow(row) {
     :note="note"
     @save-note="(t) => emit('save-note', t)"
   />
-  <!-- recorded video memos (below the notes); folded, hidden when none + read-only -->
-  <VideoPanel v-if="songId != null" :song-id="songId" :videos="song.videos || []" :can-write="cw" />
+  <!-- recorded video memos (below the notes); folded, hidden when none + read-only.
+       Visible (play-only) in the shared view too. -->
+  <VideoPanel v-if="songId != null || publicToken" :song-id="songId" :public-token="publicToken"
+    :videos="song.videos || []" :can-write="cw" />
 
   <div class="scale" v-if="scaleChords.length">
     <h3 class="fold" :class="{ open: !scaleFolded }" @click="scaleFolded = !scaleFolded">
@@ -1232,21 +1234,19 @@ h3.fold.open .caret { transform: rotate(90deg); }
 /* the whole transport (bar + open config panels) sticks together below the
    app header, so the panel stays attached to the floating bar while scrolling. */
 .transport {
-  margin: 8px 0 34px;
+  margin: 8px 0 36px;
   position: sticky; top: var(--header-h, 63px); z-index: 9;
-  /* strong, layered shadow + ring so the bar clearly floats over the chords/tab */
-  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.4),
-    0 0 0 1px color-mix(in srgb, var(--fg) 14%, transparent);
+  /* strong DOWNWARD shadow so the bar clearly floats above the chords/tab below */
+  box-shadow: 0 26px 40px -10px rgba(0, 0, 0, 0.62), 0 12px 20px -8px rgba(0, 0, 0, 0.5);
   border-radius: 10px;
 }
 .playbar {
   display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
   padding: 8px 12px;
-  /* near-opaque, slightly distinct shade + a clear border so it reads as a
-     separate floating panel even where backdrop-filter isn't honoured */
-  background: color-mix(in srgb, var(--card) 92%, var(--fg) 8%);
-  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-  border: 1px solid color-mix(in srgb, var(--fg) 24%, var(--border)); border-radius: 10px;
+  /* frosted glass (the colour the user preferred): translucent card + blur */
+  background: color-mix(in srgb, var(--card) 82%, transparent);
+  backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px);
+  border: 1px solid var(--border); border-radius: 10px;
   font-size: 13px; color: var(--muted);
 }
 /* when a panel is open below it, the bar squares off its bottom corners */

@@ -49,6 +49,9 @@ export async function getPublicTab(token) {
   return r.json()
 }
 export function publicMidiUrl(token) { return '/api/public/song/' + encodeURIComponent(token) + '/midi' }
+export function publicVideoFileUrl(token, vid) {
+  return '/api/public/song/' + encodeURIComponent(token) + '/videos/' + encodeURIComponent(vid) + '/file'
+}
 export function publicBackingAudioUrl(token, tid) {
   return '/api/public/song/' + encodeURIComponent(token) + '/backing/' + encodeURIComponent(tid) + '/audio'
 }

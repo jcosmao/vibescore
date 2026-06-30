@@ -4,13 +4,18 @@
 // viewer can't add any. Playback is a "cinema" overlay: the clip centred over a
 // blurred, dimmed backdrop to focus on it.
 import { ref, computed, watch } from 'vue'
-import { uploadVideo, renameVideo, deleteVideo, videoFileUrl } from '../api.js'
+import { uploadVideo, renameVideo, deleteVideo, videoFileUrl, publicVideoFileUrl } from '../api.js'
 
 const props = defineProps({
   songId: { type: [String, Number], default: null },
   videos: { type: Array, default: () => [] },
   canWrite: { type: Boolean, default: false },
+  publicToken: { type: String, default: '' }, // shared read-only view: play-only via /api/public
 })
+// File URL: public token route in the shared view, authed route otherwise.
+function fileUrl(v) {
+  return props.publicToken ? publicVideoFileUrl(props.publicToken, v.id) : videoFileUrl(props.songId, v.id)
+}
 
 const vFocus = { mounted: (el) => el.focus() }
 const list = ref([])
@@ -90,7 +95,7 @@ function onKey(e) { if (e.key === 'Escape') closeCinema() }
           <span class="cinema-title">{{ active.name || 'clip' }}</span>
           <button class="cinema-close" @click="closeCinema" title="Close (Esc)">×</button>
         </div>
-        <video :src="videoFileUrl(songId, active.id)" controls autoplay playsinline></video>
+        <video :src="fileUrl(active)" controls autoplay playsinline></video>
       </div>
     </div>
   </Teleport>

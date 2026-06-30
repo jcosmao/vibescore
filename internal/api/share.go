@@ -98,12 +98,13 @@ func (s *Server) publicSong(c echo.Context) error {
 		midiMix = json.RawMessage(row.MidiMix)
 	}
 	tracks, _ := s.st.BackingTracks(row.ID)
+	videos, _ := s.st.Videos(row.ID)
 	return c.JSON(http.StatusOK, songEnvelope{
 		Song: song, Starred: row.Starred, Transpose: row.Transpose,
 		Backing: row.Backing, BackingTracks: tracks, BackingSync: backingSync,
 		ChordOverrides: overridden, Format: row.Format,
 		Category: row.Category, PatternType: row.PatternType, MidiMix: midiMix,
-		HasMidi: fileExists(s.midiPath(row.ID)), Public: true,
+		HasMidi: fileExists(s.midiPath(row.ID)), Public: true, Videos: videos,
 	})
 }
 
@@ -150,6 +151,24 @@ func (s *Server) publicBackingAudio(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "no backing track")
 	}
 	return c.File(filepath.Join(s.backingDir, t.Filename))
+}
+
+// publicVideoFile serves a song's video memo for a shared link, only if the clip
+// belongs to that song (range-enabled via c.File, so seeking works).
+func (s *Server) publicVideoFile(c echo.Context) error {
+	row, err := s.publicRow(c)
+	if err != nil {
+		return err
+	}
+	vid, err := vidParam(c)
+	if err != nil {
+		return err
+	}
+	v, err := s.st.GetVideo(vid)
+	if err != nil || v.Filename == "" || v.SongID != row.ID {
+		return echo.NewHTTPError(http.StatusNotFound, "no video")
+	}
+	return c.File(filepath.Join(s.backingDir, v.Filename))
 }
 
 // publicSoundfontInfo reports the global default soundfont (needed to render MIDI).

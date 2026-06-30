@@ -217,6 +217,7 @@ func (s *Server) Register(e *echo.Echo) {
 	pub.GET("/song/:token/tab", s.publicTab)
 	pub.GET("/song/:token/midi", s.publicMidi)
 	pub.GET("/song/:token/backing/:tid/audio", s.publicBackingAudio)
+	pub.GET("/song/:token/videos/:vid/file", s.publicVideoFile)
 	pub.GET("/soundfont", s.publicSoundfontInfo)
 	pub.GET("/soundfont/file/:name", s.publicSoundfontFile)
 
