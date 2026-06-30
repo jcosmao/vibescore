@@ -108,6 +108,15 @@ CREATE TABLE IF NOT EXISTS backing_tracks (
   added_by TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_backing_song ON backing_tracks(song_id);
+CREATE TABLE IF NOT EXISTS videos (
+  id       INTEGER PRIMARY KEY,
+  song_id  INTEGER NOT NULL,
+  name     TEXT NOT NULL DEFAULT '',
+  filename TEXT NOT NULL,
+  sort     INTEGER NOT NULL DEFAULT 0,
+  added_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_videos_song ON videos(song_id);
 
 -- Per-user MIDI mixer state, overriding the shared per-song midi_mix default.
 CREATE TABLE IF NOT EXISTS user_midi_mix (
@@ -301,6 +310,7 @@ func (s *Store) Prune(seen map[string]bool) (int, error) {
 		_, _ = s.db.Exec(`DELETE FROM annotations WHERE song_id = ?`, id)
 		_, _ = s.db.Exec(`DELETE FROM chord_overrides WHERE song_id = ?`, id)
 		_, _ = s.db.Exec(`DELETE FROM backing_tracks WHERE song_id = ?`, id)
+		_, _ = s.db.Exec(`DELETE FROM videos WHERE song_id = ?`, id)
 		if _, err := s.db.Exec(`DELETE FROM songs WHERE id = ?`, id); err != nil {
 			return 0, err
 		}
@@ -745,6 +755,83 @@ func (s *Store) DeleteBackingTrack(id int64) error {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	_, err := s.db.Exec(`DELETE FROM backing_tracks WHERE id = ?`, id)
+	return err
+}
+
+// Video is a per-song recorded clip (memo: the player playing the song). Stored
+// like backing tracks (file on the media dir, metadata here).
+type Video struct {
+	ID       int64  `json:"id"`
+	SongID   int64  `json:"song_id"`
+	Name     string `json:"name"`
+	Filename string `json:"filename"`
+	Sort     int    `json:"sort"`
+	AddedBy  string `json:"added_by"`
+}
+
+// Videos returns a song's videos ordered by sort then id.
+func (s *Store) Videos(songID int64) ([]Video, error) {
+	rows, err := s.db.Query(`SELECT id, song_id, name, filename, sort, added_by
+FROM videos WHERE song_id = ? ORDER BY sort, id`, songID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Video
+	for rows.Next() {
+		var v Video
+		if err := rows.Scan(&v.ID, &v.SongID, &v.Name, &v.Filename, &v.Sort, &v.AddedBy); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// GetVideo returns a single video by id.
+func (s *Store) GetVideo(id int64) (Video, error) {
+	var v Video
+	err := s.db.QueryRow(`SELECT id, song_id, name, filename, sort, added_by
+FROM videos WHERE id = ?`, id).Scan(&v.ID, &v.SongID, &v.Name, &v.Filename, &v.Sort, &v.AddedBy)
+	return v, err
+}
+
+// AddVideo inserts a new video (filename set later via SetVideoFilename, once the
+// id used in the on-disk name is known) and returns its id.
+func (s *Store) AddVideo(songID int64, name, filename, addedBy string) (int64, error) {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	var maxSort sql.NullInt64
+	_ = s.db.QueryRow(`SELECT MAX(sort) FROM videos WHERE song_id = ?`, songID).Scan(&maxSort)
+	res, err := s.db.Exec(`INSERT INTO videos (song_id, name, filename, sort, added_by)
+VALUES (?,?,?,?,?)`, songID, name, filename, maxSort.Int64+1, addedBy)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// SetVideoFilename updates the on-disk filename of a video.
+func (s *Store) SetVideoFilename(id int64, filename string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`UPDATE videos SET filename = ? WHERE id = ?`, filename, id)
+	return err
+}
+
+// UpdateVideoName renames a video.
+func (s *Store) UpdateVideoName(id int64, name string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`UPDATE videos SET name = ? WHERE id = ?`, name, id)
+	return err
+}
+
+// DeleteVideo removes a video row.
+func (s *Store) DeleteVideo(id int64) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM videos WHERE id = ?`, id)
 	return err
 }
 

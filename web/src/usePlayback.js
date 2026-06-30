@@ -1575,11 +1575,13 @@ export function usePlayback({ props, view, meta, emit }) {
       bpm.value = meta.value.tempo_bpm
       if (!(props.song.backing_sync && props.song.backing_sync.bpm)) trackBpm.value = meta.value.tempo_bpm
     }
-    // warm the MIDI soundfont in the background on arrival so the first play
-    // doesn't wait on its (large) download. Backing stems are already decoded by
-    // the tracks watcher on mount. Pure network — no AudioContext before a gesture.
-    if (pubTok) fetchPublicSoundfont().catch(() => { /* none / not shared */ })
-    else prefetchSoundfont()
+    // Fully warm playback on arrival so the first Play is INSTANT: build the MIDI
+    // player now (the slow part is decoding the soundfont into the worklet, not the
+    // download) and load the .mid. The AudioContext starts suspended until the
+    // first gesture — decoding works fine suspended. Backing stems are decoded
+    // separately by the tracks watcher on mount. Best-effort: if there's no .mid
+    // yet (owner never played) it'll fall back to generate-on-play.
+    ensureMidi().catch(() => { /* no midi yet / will generate on play */ })
     window.addEventListener('keydown', onKey)
   })
   onUnmounted(() => {

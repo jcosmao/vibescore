@@ -1,0 +1,131 @@
+<script setup>
+// Per-song recorded video memos (the player playing the song). Upload + name +
+// play. Folded by default; hidden entirely when there are no videos and the
+// viewer can't add any. Playback is a "cinema" overlay: the clip centred over a
+// blurred, dimmed backdrop to focus on it.
+import { ref, computed, watch } from 'vue'
+import { uploadVideo, renameVideo, deleteVideo, videoFileUrl } from '../api.js'
+
+const props = defineProps({
+  songId: { type: [String, Number], default: null },
+  videos: { type: Array, default: () => [] },
+  canWrite: { type: Boolean, default: false },
+})
+
+const vFocus = { mounted: (el) => el.focus() }
+const list = ref([])
+watch(() => props.videos, (v) => { list.value = (v || []).slice() }, { immediate: true })
+
+const open = ref(false)        // panel folded state
+const busy = ref(false)
+const err = ref('')
+const active = ref(null)       // the video shown in the cinema overlay
+const editingId = ref(null)
+
+const visible = computed(() => list.value.length > 0 || props.canWrite)
+
+async function onUpload(e) {
+  const f = e.target.files && e.target.files[0]
+  e.target.value = ''
+  if (!f || props.songId == null) return
+  busy.value = true; err.value = ''
+  try {
+    const name = f.name.replace(/\.[^.]+$/, '')
+    const v = await uploadVideo(props.songId, f, name)
+    list.value.push(v)
+    open.value = true
+  } catch (e2) { err.value = String(e2?.message || e2) } finally { busy.value = false }
+}
+async function onRename(v, name) {
+  editingId.value = null
+  if (name === v.name) return
+  v.name = name
+  try { await renameVideo(props.songId, v.id, name) } catch (e2) { err.value = String(e2?.message || e2) }
+}
+async function onDelete(v) {
+  if (!confirm('Delete video “' + (v.name || 'clip') + '”?')) return
+  try {
+    await deleteVideo(props.songId, v.id)
+    list.value = list.value.filter((x) => x.id !== v.id)
+    if (active.value && active.value.id === v.id) active.value = null
+  } catch (e2) { err.value = String(e2?.message || e2) }
+}
+function play(v) { active.value = v }
+function closeCinema() { active.value = null }
+function onKey(e) { if (e.key === 'Escape') closeCinema() }
+</script>
+
+<template>
+  <div class="vpanel" v-if="visible">
+    <button class="vhead" @click="open = !open">
+      <span class="caret" :class="{ open }">▸</span> Videos
+      <span class="count" v-if="list.length">{{ list.length }}</span>
+    </button>
+    <div class="vbody" v-if="open">
+      <p v-if="err" class="verr">{{ err }}</p>
+      <ul class="vlist" v-if="list.length">
+        <li v-for="v in list" :key="v.id">
+          <button class="vplay" @click="play(v)" title="Play">▶</button>
+          <input v-if="editingId === v.id" class="vname-edit" :value="v.name"
+            v-focus @keydown.enter="onRename(v, $event.target.value)" @blur="onRename(v, $event.target.value)" />
+          <span v-else class="vname" @click="play(v)">{{ v.name || 'clip' }}</span>
+          <span class="spacer" />
+          <button v-if="canWrite" class="vbtn" @click="editingId = v.id" title="Rename">✎</button>
+          <button v-if="canWrite" class="vbtn del" @click="onDelete(v)" title="Delete">×</button>
+        </li>
+      </ul>
+      <p v-else class="muted small">No videos yet.</p>
+      <label v-if="canWrite" class="vupload" :class="{ busy }">
+        {{ busy ? 'Uploading…' : '+ Add video' }}
+        <input type="file" accept="video/*" @change="onUpload" :disabled="busy" hidden />
+      </label>
+    </div>
+  </div>
+
+  <!-- cinema overlay -->
+  <Teleport to="body">
+    <div v-if="active" class="cinema" @click.self="closeCinema" @keydown="onKey" tabindex="-1">
+      <div class="cinema-box">
+        <div class="cinema-bar">
+          <span class="cinema-title">{{ active.name || 'clip' }}</span>
+          <button class="cinema-close" @click="closeCinema" title="Close (Esc)">×</button>
+        </div>
+        <video :src="videoFileUrl(songId, active.id)" controls autoplay playsinline></video>
+      </div>
+    </div>
+  </Teleport>
+</template>
+
+<style scoped>
+.vpanel { margin: 8px 0 0; }
+.vhead { display: flex; align-items: center; gap: 8px; background: none; border: none; cursor: pointer;
+  color: var(--fg); font-size: 14px; font-weight: 600; padding: 4px 0; }
+.caret { display: inline-block; transition: transform .15s; color: var(--muted); }
+.caret.open { transform: rotate(90deg); }
+.count { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 10px; padding: 0 6px; }
+.vbody { padding: 4px 0 0; }
+.verr { color: #e2555a; font-size: 12px; }
+.vlist { list-style: none; padding: 0; margin: 0 0 8px; display: flex; flex-direction: column; gap: 4px; }
+.vlist li { display: flex; align-items: center; gap: 8px; }
+.vplay { width: 26px; height: 24px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg);
+  color: var(--fg); cursor: pointer; }
+.vname { cursor: pointer; }
+.vname:hover { color: var(--accent); }
+.vname-edit { font-size: 13px; padding: 2px 5px; }
+.vbtn { background: none; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); cursor: pointer; padding: 1px 7px; }
+.vbtn.del:hover { color: #e2555a; border-color: #e2555a; }
+.vupload { display: inline-block; padding: 5px 12px; border: 1px dashed var(--border); border-radius: 6px;
+  cursor: pointer; font-size: 13px; color: var(--muted); }
+.vupload.busy { opacity: .6; pointer-events: none; }
+
+/* cinema overlay: dim + blur the whole page, focus the clip */
+.cinema { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, 0.6); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); padding: 4vh 4vw; }
+.cinema-box { width: min(1100px, 92vw); max-height: 92vh; display: flex; flex-direction: column;
+  border-radius: 12px; overflow: hidden; box-shadow: 0 30px 90px rgba(0, 0, 0, 0.7); background: #000; }
+.cinema-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--card); }
+.cinema-title { color: var(--fg); font-weight: 600; }
+.cinema-close { margin-left: auto; background: none; border: none; color: var(--muted); font-size: 22px; cursor: pointer; line-height: 1; }
+.cinema-close:hover { color: var(--fg); }
+.cinema video { width: 100%; max-height: calc(92vh - 44px); background: #000; display: block; }
+</style>

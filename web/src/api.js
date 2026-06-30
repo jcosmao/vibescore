@@ -155,6 +155,29 @@ export function backingTrackAudioUrl(id, tid) {
   return '/api/songs/' + encodeURIComponent(id) + '/backing/tracks/' + encodeURIComponent(tid) + '/audio'
 }
 
+// --- per-song video memos ----------------------------------------------------
+export function videoFileUrl(id, vid) {
+  return '/api/songs/' + encodeURIComponent(id) + '/videos/' + encodeURIComponent(vid) + '/file'
+}
+export async function uploadVideo(id, file, name) {
+  const fd = new FormData()
+  fd.append('file', file)
+  if (name) fd.append('name', name)
+  const r = await fetch('/api/songs/' + encodeURIComponent(id) + '/videos', { method: 'POST', body: fd })
+  if (!r.ok) throw new Error('video upload failed: ' + r.status)
+  return r.json() // { id, name, ... }
+}
+export async function renameVideo(id, vid, name) {
+  const r = await fetch('/api/songs/' + encodeURIComponent(id) + '/videos/' + encodeURIComponent(vid), {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
+  })
+  if (!r.ok && r.status !== 204) throw new Error('video rename failed: ' + r.status)
+}
+export async function deleteVideo(id, vid) {
+  const r = await fetch('/api/songs/' + encodeURIComponent(id) + '/videos/' + encodeURIComponent(vid), { method: 'DELETE' })
+  if (!r.ok && r.status !== 204) throw new Error('video delete failed: ' + r.status)
+}
+
 export async function addBackingTrack(id, file, name) {
   const fd = new FormData()
   fd.append('file', file)

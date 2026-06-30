@@ -176,6 +176,11 @@ func (s *Server) Register(e *echo.Echo) {
 	g.POST("/songs/:id/backing/tracks/reorder", s.reorderBackingTracks)
 	g.DELETE("/songs/:id/backing/tracks/:tid", s.deleteBackingTrack)
 	g.GET("/songs/:id/backing/tracks/:tid/audio", s.getBackingTrackAudio)
+	// Per-song video memos (upload/rename/delete are writer-only; file GET is open).
+	g.POST("/songs/:id/videos", s.uploadVideo)
+	g.GET("/songs/:id/videos/:vid/file", s.getVideoFile)
+	g.PATCH("/songs/:id/videos/:vid", s.renameVideo)
+	g.DELETE("/songs/:id/videos/:vid", s.deleteVideo)
 	g.POST("/songs/:id/backing/sync", s.postBackingSync)
 	g.POST("/songs/:id/midi/mix", s.postMidiMix)
 	// Per-song MIDI backing (played in the browser via the global soundfont).
@@ -309,6 +314,7 @@ type songEnvelope struct {
 	HasMidi        bool                 `json:"has_midi"`
 	ShareToken     string               `json:"share_token,omitempty"`
 	Public         bool                 `json:"public,omitempty"`
+	Videos         []store.Video        `json:"videos,omitempty"` // private memos; omitted from the public share
 }
 
 func (s *Server) getSong(c echo.Context) error {
@@ -336,12 +342,13 @@ func (s *Server) getSong(c echo.Context) error {
 		midiMix = json.RawMessage(row.MidiMix)
 	}
 	tracks, _ := s.st.BackingTracks(id)
+	videos, _ := s.st.Videos(id)
 	return c.JSON(http.StatusOK, songEnvelope{
 		Song: song, Starred: row.Starred, Transpose: row.Transpose, Note: row.Note,
 		Backing: row.Backing, BackingTracks: tracks, BackingSync: backingSync,
 		ChordOverrides: overridden, Format: row.Format, Filename: row.Filename,
 		Category: row.Category, PatternType: row.PatternType, MidiMix: midiMix,
-		HasMidi: fileExists(s.midiPath(id)), ShareToken: row.ShareToken,
+		HasMidi: fileExists(s.midiPath(id)), ShareToken: row.ShareToken, Videos: videos,
 	})
 }
 

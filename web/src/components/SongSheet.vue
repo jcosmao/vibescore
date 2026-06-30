@@ -2,6 +2,7 @@
 import { computed, reactive, ref, onMounted, onUnmounted } from 'vue'
 import ChordDiagram from './ChordDiagram.vue'
 import SongNote from './SongNote.vue'
+import VideoPanel from './VideoPanel.vue'
 import Knob from './Knob.vue'
 import TabView from './TabView.vue'
 import { chordDegree, degreeRank, degreeColorIndex, diatonicChords } from '../music.js'
@@ -563,6 +564,8 @@ function tokenizeRow(row) {
     :note="note"
     @save-note="(t) => emit('save-note', t)"
   />
+  <!-- recorded video memos (below the notes); folded, hidden when none + read-only -->
+  <VideoPanel v-if="songId != null" :song-id="songId" :videos="song.videos || []" :can-write="cw" />
 
   <div class="scale" v-if="scaleChords.length">
     <h3 class="fold" :class="{ open: !scaleFolded }" @click="scaleFolded = !scaleFolded">
@@ -1229,18 +1232,21 @@ h3.fold.open .caret { transform: rotate(90deg); }
 /* the whole transport (bar + open config panels) sticks together below the
    app header, so the panel stays attached to the floating bar while scrolling. */
 .transport {
-  margin: 8px 0 30px;
+  margin: 8px 0 34px;
   position: sticky; top: var(--header-h, 63px); z-index: 9;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  /* strong, layered shadow + ring so the bar clearly floats over the chords/tab */
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.4),
+    0 0 0 1px color-mix(in srgb, var(--fg) 14%, transparent);
   border-radius: 10px;
 }
 .playbar {
   display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
   padding: 8px 12px;
-  border: 1px solid var(--border); border-radius: 10px;
-  /* frosted glass: chords/tab scrolling underneath are blurred so the bar pops */
-  background: color-mix(in srgb, var(--card) 82%, transparent);
-  backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px);
+  /* near-opaque, slightly distinct shade + a clear border so it reads as a
+     separate floating panel even where backdrop-filter isn't honoured */
+  background: color-mix(in srgb, var(--card) 92%, var(--fg) 8%);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border: 1px solid color-mix(in srgb, var(--fg) 24%, var(--border)); border-radius: 10px;
   font-size: 13px; color: var(--muted);
 }
 /* when a panel is open below it, the bar squares off its bottom corners */
