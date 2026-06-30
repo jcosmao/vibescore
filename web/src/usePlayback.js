@@ -1343,15 +1343,17 @@ export function usePlayback({ props, view, meta, emit }) {
   async function startMidi() {
     if (usingBacking) stopBacking()
     // MIDI is the default playback for a song; generate it on first play if the
-    // .mid doesn't exist yet (needs write access + a configured MuseScore).
-    if (!hasMidi.value) {
-      if (pubTok) { midiErr.value = 'No MIDI available for this shared song.'; return } // can't generate anonymously
+    // .mid doesn't exist yet (needs a configured MuseScore). In the public share
+    // view the server generates it on demand when fetched, so skip the owner-only
+    // generate call and let ensureMidi pull it.
+    if (!hasMidi.value && !pubTok) {
       if (midiGenFailed) return // already failed this session — use the panel to retry
       await genMidi({ silent: true })
       if (!hasMidi.value) { midiGenFailed = true; return } // generation failed — midiErr is set
     }
     try {
       await ensureMidi()
+      if (pubTok) hasMidi.value = true // the server generated/served it on demand
     } catch (e) {
       midiErr.value = String(e?.message || e)
       return

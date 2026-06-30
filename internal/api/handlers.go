@@ -619,41 +619,49 @@ func (s *Server) generateMidi(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	if s.root == "" || s.backingDir == "" {
-		return echo.NewHTTPError(http.StatusServiceUnavailable, "server not configured for generation")
-	}
 	row, err := s.st.Get(id)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "song not found")
 	}
+	def := s.midiDefaults()
+	humanReq := orStr(c.QueryParam("humanizer"), def.Humanizer)
+	engine, herr := s.generateMidiFile(row, orStr(c.QueryParam("engine"), def.Engine), humanReq)
+	if herr != nil {
+		return herr
+	}
+	return c.JSON(http.StatusOK, map[string]any{"has_midi": true, "engine": engine, "humanizer": humanReq})
+}
+
+// generateMidiFile converts a song's source to its .mid (overwriting), then post-
+// processes channels/humanization. Shared by the authenticated generate endpoint
+// and the on-demand public path. Returns the engine used, or an HTTP error.
+//
+// Post-processing (best-effort; keep the raw file on any hiccup):
+//  1. SeparateChannels: move tracks that collide on one MIDI channel (e.g. two
+//     percussion parts both on ch10) onto their own MIDI port so both sound and
+//     show as independent mixer rows instead of masking each other.
+//  2. Expressive: velocity + legato humanization (when enabled).
+func (s *Server) generateMidiFile(row store.Song, engineReq, humanReq string) (string, *echo.HTTPError) {
+	if s.root == "" || s.backingDir == "" {
+		return "", echo.NewHTTPError(http.StatusServiceUnavailable, "server not configured for generation")
+	}
 	in := filepath.Join(s.root, row.RelPath)
 	if !fileExists(in) {
-		return echo.NewHTTPError(http.StatusNotFound, "source file missing")
+		return "", echo.NewHTTPError(http.StatusNotFound, "source file missing")
 	}
-
-	def := s.midiDefaults()
-	engineReq := orStr(c.QueryParam("engine"), def.Engine)
-	humanReq := orStr(c.QueryParam("humanizer"), def.Humanizer)
 	engine := s.resolveEngine(engineReq, in)
 	if engine == "" {
-		return echo.NewHTTPError(http.StatusNotImplemented, "no MIDI converter available for this file")
+		return "", echo.NewHTTPError(http.StatusNotImplemented, "no MIDI converter available for this file")
 	}
-
-	out := s.midiPath(id)
+	out := s.midiPath(row.ID)
 	_ = os.Remove(out)
-	log.Printf("midi: generating id=%d %q via %s (humanizer=%s)", id, in, engine, humanReq)
+	log.Printf("midi: generating id=%d %q via %s (humanizer=%s)", row.ID, in, engine, humanReq)
 	start := time.Now()
-	genErr := runMscore(s.mscore, in, out)
-	if genErr != nil {
+	if genErr := runMscore(s.mscore, in, out); genErr != nil {
 		_ = os.Remove(out)
-		log.Printf("midi: generate FAILED id=%d after %s: %v", id, time.Since(start), genErr)
-		return echo.NewHTTPError(http.StatusInternalServerError, "generation failed: "+genErr.Error())
+		log.Printf("midi: generate FAILED id=%d after %s: %v", row.ID, time.Since(start), genErr)
+		return "", echo.NewHTTPError(http.StatusInternalServerError, "generation failed: "+genErr.Error())
 	}
-	// Post-process the export (best-effort; keep the raw file on any hiccup):
-	//  1. SeparateChannels: move tracks that collide on one MIDI channel (e.g. two
-	//     percussion parts both on ch10) onto their own MIDI port so both sound and
-	//     show as independent mixer rows instead of masking each other.
-	//  2. Expressive: velocity + legato humanization (when enabled).
 	if raw, err := os.ReadFile(out); err == nil { // #nosec G304 -- out is midiPath(id), a numeric-id path under backingDir
 		proc := midi.SeparateChannels(raw)
 		if lvl := humanLevel(humanReq); lvl > 0 {
@@ -665,8 +673,8 @@ func (s *Server) generateMidi(c echo.Context) error {
 			_ = os.WriteFile(out, proc, 0o600) // #nosec G703 -- out is server-derived midiPath(id)
 		}
 	}
-	log.Printf("midi: generated id=%d in %s", id, time.Since(start))
-	return c.JSON(http.StatusOK, map[string]any{"has_midi": true, "engine": engine, "humanizer": humanReq})
+	log.Printf("midi: generated id=%d in %s", row.ID, time.Since(start))
+	return engine, nil
 }
 
 // humanLevel maps a humanizer mode to a Humanize level: "off" -> 0, anything

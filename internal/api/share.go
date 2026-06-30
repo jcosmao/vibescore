@@ -104,15 +104,20 @@ func (s *Server) publicTab(c echo.Context) error {
 	return s.serveTab(c, row)
 }
 
-// publicMidi serves the generated .mid for a shared song (read-only; never
-// generates — generation is a write reserved for authenticated callers).
+// publicMidi serves the generated .mid for a shared song so visitors can play it
+// with the synth. The .mid is a derived artifact (like a cache): if it doesn't
+// exist yet it's generated on demand with the default engine, then cached on disk
+// — so this stays read-only with respect to the song itself.
 func (s *Server) publicMidi(c echo.Context) error {
 	row, err := s.publicRow(c)
 	if err != nil {
 		return err
 	}
 	if !fileExists(s.midiPath(row.ID)) {
-		return echo.NewHTTPError(http.StatusNotFound, "no midi")
+		def := s.midiDefaults()
+		if _, herr := s.generateMidiFile(row, def.Engine, def.Humanizer); herr != nil {
+			return echo.NewHTTPError(http.StatusNotFound, "no midi")
+		}
 	}
 	return c.File(s.midiPath(row.ID))
 }
