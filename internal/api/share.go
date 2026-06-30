@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"log"
 	"net/http"
 	"path/filepath"
 
@@ -28,7 +29,8 @@ func (s *Server) postShare(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.st.Get(id); err != nil {
+	row, err := s.st.Get(id)
+	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "song not found")
 	}
 	tok, err := newShareToken()
@@ -37,6 +39,16 @@ func (s *Server) postShare(c echo.Context) error {
 	}
 	if err := s.st.SetShareToken(id, tok); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	// Pre-generate the .mid in the background so the first visitor of the share
+	// doesn't wait for MuseScore on demand (it's cached on the data PVC after).
+	if !fileExists(s.midiPath(id)) {
+		go func() {
+			def := s.midiDefaults()
+			if _, herr := s.generateMidiFile(row, def.Engine, def.Humanizer); herr != nil {
+				log.Printf("share: pre-generate midi id=%d failed: %v", id, herr.Message)
+			}
+		}()
 	}
 	return c.JSON(http.StatusOK, map[string]string{"share_token": tok, "url": "/share/" + tok})
 }
