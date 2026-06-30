@@ -202,6 +202,7 @@ func (s *Server) Register(e *echo.Echo) {
 	g.POST("/config", s.postConfig)
 	g.GET("/openapi.json", s.getOpenAPISpec)
 	g.GET("/docs", s.getDocs)
+	g.GET("/redoc.js", s.getRedocJS)
 	g.GET("/facets", s.getFacets)
 	g.POST("/reindex", s.postReindex)
 	g.GET("/reindex/status", s.getReindexStatus)
