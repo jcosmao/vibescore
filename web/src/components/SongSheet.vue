@@ -1229,15 +1229,18 @@ h3.fold.open .caret { transform: rotate(90deg); }
 /* the whole transport (bar + open config panels) sticks together below the
    app header, so the panel stays attached to the floating bar while scrolling. */
 .transport {
-  margin: 4px 0 18px;
+  margin: 8px 0 30px;
   position: sticky; top: var(--header-h, 63px); z-index: 9;
-  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
   border-radius: 10px;
 }
 .playbar {
   display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
   padding: 8px 12px;
-  border: 1px solid var(--border); border-radius: 10px; background: var(--card);
+  border: 1px solid var(--border); border-radius: 10px;
+  /* frosted glass: chords/tab scrolling underneath are blurred so the bar pops */
+  background: color-mix(in srgb, var(--card) 82%, transparent);
+  backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px);
   font-size: 13px; color: var(--muted);
 }
 /* when a panel is open below it, the bar squares off its bottom corners */
