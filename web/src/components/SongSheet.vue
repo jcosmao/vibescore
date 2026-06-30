@@ -29,6 +29,9 @@ const emit = defineEmits(['changed', 'save-note'])
 // (possibly fail-open) global auth state.
 const cw = computed(() => !props.publicToken && cw)
 const adm = computed(() => !props.publicToken && adm)
+// "has a playable song" — true for a normal song id AND for a public share token,
+// so the transport/mixers render in the read-only shared view (where songId null).
+const hasSong = computed(() => props.songId != null || !!props.publicToken)
 
 // Apply display transposition (semitones) to everything shown.
 const view = computed(() => transposeSong(props.song, props.song.transpose || 0))
@@ -615,7 +618,7 @@ function tokenizeRow(row) {
   </div>
 
   <!-- transport: the floating bar + its config panels stick together -->
-  <div class="transport" v-if="songId != null">
+  <div class="transport" v-if="hasSong">
   <!-- playback bar (just below the song chords) -->
   <div class="playbar">
     <button class="pmode ico" @click="restart" title="Rewind to the start">
@@ -701,7 +704,7 @@ function tokenizeRow(row) {
   </div>
 
   <!-- MIDI panel — config for 'midi' source -->
-  <div class="cfgpanel" v-if="songId != null && hasMidi && cfgOpen && source === 'midi'">
+  <div class="cfgpanel" v-if="hasSong && hasMidi && cfgOpen && source === 'midi'">
     <div class="col-title">MIDI backing</div>
     <div class="trow fields">
       <label class="sfpick" title="Soundfont used to render MIDI playback">SoundFont
@@ -769,7 +772,7 @@ function tokenizeRow(row) {
   </div>
 
   <!-- backing tracks panel (multi-stem mixer) — config for 'track' source -->
-  <div class="cfgpanel" v-if="songId != null && hasBacking && cfgOpen && source === 'track'">
+  <div class="cfgpanel" v-if="hasSong && hasBacking && cfgOpen && source === 'track'">
     <div class="col-title">Backing tracks</div>
     <!-- tempo snapshots: pitch-preserving speed variants. "Original" is always 1×. -->
     <div class="tempotabs">
@@ -858,7 +861,7 @@ function tokenizeRow(row) {
   </div>
 
   <!-- metronome panel — shared across all sources -->
-  <div class="cfgpanel metropanel" v-if="songId != null && cfgOpen">
+  <div class="cfgpanel metropanel" v-if="hasSong && cfgOpen">
     <div class="metro-body">
       <span class="col-title">Metronome</span>
       <label class="cfg-row">Volume <input type="range" min="-40" max="12" step="1" v-model.number="metroVol" /> {{ metroVol }} dB</label>

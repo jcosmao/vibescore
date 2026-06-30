@@ -27,13 +27,15 @@ const route = useRoute()
 const createTab = computed(() => route.path === '/create')
 const midiTab = computed(() => route.path === '/midi')
 const configTab = computed(() => route.path === '/config')
+// public share pages show only the song — no app menu/header
+const isShare = computed(() => route.path.startsWith('/share'))
 const patternsTab = computed(() => route.path === '/' && route.query.category === 'pattern')
 const starredTab = computed(() => route.path === '/' && route.query.starred === '1' && !patternsTab.value)
 const allTab = computed(() => route.path === '/' && route.query.starred !== '1' && !patternsTab.value)
 </script>
 
 <template>
-  <header class="app-header">
+  <header class="app-header" v-if="!isShare">
     <h1><RouterLink to="/">
       <img class="brand" :src="logoSrc" alt="VibeScore" /></RouterLink></h1>
     <nav class="nav">
