@@ -4,10 +4,14 @@ import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { prefetchSoundfont } from './api.js'
 import { auth, loadAuth } from './auth.js'
 
-onMounted(loadAuth)
+// On a public /share page the visitor is anonymous: skip the authed bootstrap
+// (/api/me, /api/soundfont/info) — those sit behind the SSO proxy and would just
+// bounce to the login redirect. The shared view warms its own public soundfont.
+const onShare = window.location.pathname.startsWith('/share')
+onMounted(() => { if (!onShare) loadAuth() })
 // Warm the MIDI soundfont in the background at app start so the first MIDI play
 // is instant (it's large; the browser HTTP cache keeps it across reloads).
-onMounted(prefetchSoundfont)
+onMounted(() => { if (!onShare) prefetchSoundfont() })
 
 // Theme (persisted). Default dark.
 const theme = ref(localStorage.getItem('theme') || 'dark')
