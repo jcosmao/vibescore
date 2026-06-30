@@ -293,7 +293,7 @@ const chordsByBar = computed(() => flatBars.value.map((b) => {
     const frac = total > 0 && durs[i] != null ? acc / total
       : (b.chords.length > 1 ? i / b.chords.length : 0)
     if (durs[i] != null) acc += durs[i]
-    return { name, frac }
+    return { name, frac, color: chordColor(name) }
   })
 }))
 async function toggleTab() {
@@ -874,7 +874,7 @@ function tokenizeRow(row) {
   </div><!-- /transport -->
 
   <TabView v-if="tabMode && tabTracks.length"
-    :tracks="tabTracks" :chords-by-bar="chordsByBar"
+    :tracks="tabTracks" :chords-by-bar="chordsByBar" :lyrics="(tabData && tabData.lyrics) || []"
     :current-bar-idx="currentBarIdx" :playhead-frac="playheadFrac"
     :playing="playing" :autoscroll="autoscroll" @seek="onTabSeek" />
 

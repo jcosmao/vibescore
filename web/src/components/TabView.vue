@@ -9,7 +9,8 @@ import { ref, computed, watch, nextTick } from 'vue'
 
 const props = defineProps({
   tracks: { type: Array, default: () => [] }, // selected track objects (with .color)
-  chordsByBar: { type: Array, default: () => [] }, // [barIdx] -> [{ name, frac }]
+  chordsByBar: { type: Array, default: () => [] }, // [barIdx] -> [{ name, frac, color }]
+  lyrics: { type: Array, default: () => [] }, // [{ bar, start, text }] sung syllables
   currentBarIdx: { type: Number, default: 0 },
   playheadFrac: { type: Number, default: 0 },
   playing: { type: Boolean, default: false },
@@ -73,6 +74,12 @@ function beamCount(dur) {
 // beat, plus beam groups (consecutive short notes within the same quarter beat).
 // Memoised per bar (recomputed only when the bars change, never per frame).
 const rhythmByBar = computed(() => bars.value.map((bar) => rhythm(bar)))
+// lyrics grouped by bar index
+const lyricsByBar = computed(() => {
+  const m = {}
+  for (const l of props.lyrics) (m[l.bar] || (m[l.bar] = [])).push(l)
+  return m
+})
 function rhythm(bar) {
   const beats = bar.layers[0] ? bar.layers[0].beats : []
   const stems = beats.map((b) => ({
@@ -129,7 +136,8 @@ watch(() => lineOf(props.currentBarIdx), () => {
     <div class="line" v-for="(ln, li) in lines" :key="li">
       <div class="staff" :style="{ '--strings': staffStrings }">
         <span class="tuning">
-          <b v-for="(lbl, r) in stringLabels" :key="r">{{ lbl }}</b>
+          <b v-for="(lbl, r) in stringLabels" :key="r"
+            :style="{ top: ((r + 0.5) / staffStrings * 100) + '%' }">{{ lbl }}</b>
         </span>
         <div
           v-for="bar in ln" :key="bar.idx"
@@ -141,7 +149,7 @@ watch(() => lineOf(props.currentBarIdx), () => {
           <!-- chord name(s) for this bar, placed by onset -->
           <div class="chords">
             <span v-for="(c, ci) in (chordsByBar[bar.idx] || [])" :key="ci"
-              class="chord" :style="{ left: (c.frac * 100) + '%' }">{{ c.name }}</span>
+              class="chord" :style="{ left: (c.frac * 100) + '%', color: c.color || 'var(--accent)' }">{{ c.name }}</span>
           </div>
           <div class="grid">
             <i v-for="r in staffStrings" :key="r" class="sline" :style="{ top: ((r - 0.5) / staffStrings * 100) + '%' }" />
@@ -165,6 +173,11 @@ watch(() => lineOf(props.currentBarIdx), () => {
             <i v-for="(bm, bi) in rhythmByBar[bar.idx].beams" :key="'b' + bi" class="beam"
               :style="{ left: bm.x0 + '%', width: (bm.x1 - bm.x0) + '%', bottom: (2 + bm.l * 3) + 'px' }" />
           </div>
+          <!-- lyric lane: sung syllables placed by onset -->
+          <div class="lyrics" v-if="lyricsByBar[bar.idx]">
+            <span v-for="(ly, li) in lyricsByBar[bar.idx]" :key="li" class="syl"
+              :style="{ left: (Math.min(98, (ly.start / bar.len) * 100)) + '%' }">{{ ly.text }}</span>
+          </div>
         </div>
       </div>
     </div>
@@ -174,14 +187,16 @@ watch(() => lineOf(props.currentBarIdx), () => {
 
 <style scoped>
 .tabview { display: flex; flex-direction: column; gap: 26px; padding: 8px 0; }
-.staff { display: flex; align-items: stretch; }
-/* top padding (16px) lines the string labels up with the grid, below the chord lane */
-.tuning { display: flex; flex-direction: column; padding: 22px 6px 0 0; font-size: 11px; color: var(--muted);
-  width: 16px; text-align: right; height: calc(var(--strings) * 16px); justify-content: space-between; }
+.staff { display: flex; align-items: flex-start; }
+/* tuning labels are absolutely placed on each string line; margin-top skips the
+   chord lane so the column lines up with the grid (height = grid height). */
+.tuning { position: relative; width: 16px; margin-top: 16px; height: calc(var(--strings) * 16px);
+  padding-right: 6px; font-size: 11px; color: var(--muted); }
+.tuning b { position: absolute; right: 6px; transform: translateY(-50%); font-weight: 600; line-height: 1; }
 /* chord lane above each bar */
 .chords { position: relative; height: 16px; }
 .chord { position: absolute; top: 0; transform: translateX(-1px); font-size: 12px; font-weight: 700;
-  color: var(--accent); white-space: nowrap; }
+  white-space: nowrap; }
 .tuning b { font-weight: 600; line-height: 1; }
 .bar { flex: 1; cursor: pointer; }
 .bar:last-child .grid { border-right: 1px solid var(--border); }
@@ -199,4 +214,7 @@ watch(() => lineOf(props.currentBarIdx), () => {
 .stem { position: absolute; bottom: 2px; width: 1px; height: 14px; background: var(--muted); transform: translateX(-50%); }
 .beam { position: absolute; height: 2px; background: var(--muted); }
 .flag { position: absolute; width: 5px; height: 1px; background: var(--muted); transform: rotate(20deg); transform-origin: left; }
+/* lyric lane: syllables placed by onset under the bar */
+.lyrics { position: relative; height: 16px; margin-top: 2px; }
+.syl { position: absolute; top: 0; transform: translateX(-1px); font-size: 12px; color: var(--fg); white-space: nowrap; }
 </style>

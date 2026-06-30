@@ -199,7 +199,99 @@ func (gpifParser) ParseTab(doc []byte) (Tab, error) {
 		}
 		return tabNoteCount(tab.Tracks[i]) > tabNoteCount(tab.Tracks[j])
 	})
+
+	tab.Lyrics = parseTabLyrics(tracks, masterBars, barFor, voiceBeats, duration, notes)
 	return tab, nil
+}
+
+// parseTabLyrics extracts sung syllables (bar + bar-relative onset + text) from
+// the track that carries lyrics, on the same master-bar timeline as the tracks,
+// so the UI can align lyrics under the tab. Mirrors ParseSong's vocal handling.
+func parseTabLyrics(
+	tracks, masterBars []*etree.Element,
+	barFor func(*etree.Element, int) *etree.Element,
+	voiceBeats func(*etree.Element) []*etree.Element,
+	duration func(string) float64,
+	notes map[string]*etree.Element,
+) []TabLyric {
+	// Find the lyric-bearing track: the one whose beats hold the most words.
+	vocalPos, best := -1, 0
+	for ti := range tracks {
+		n := 0
+		for _, mb := range masterBars {
+			for _, b := range voiceBeats(barFor(mb, ti)) {
+				if b != nil && b.FindElement(".//Lyrics") != nil {
+					n++
+				}
+			}
+		}
+		if n > best {
+			best, vocalPos = n, ti
+		}
+	}
+	if vocalPos < 0 {
+		return nil
+	}
+	// Pick the <Line> index that actually holds the words.
+	lineIdx, counts := 0, map[int]int{}
+	for _, mb := range masterBars {
+		for _, b := range voiceBeats(barFor(mb, vocalPos)) {
+			if b == nil {
+				continue
+			}
+			if ly := b.SelectElement("Lyrics"); ly != nil {
+				for i, ln := range ly.SelectElements("Line") {
+					if strings.TrimSpace(ln.Text()) != "" {
+						counts[i]++
+					}
+				}
+			}
+		}
+	}
+	bc := -1
+	for i, c := range counts {
+		if c > bc {
+			bc, lineIdx = c, i
+		}
+	}
+	beatChunk := func(b *etree.Element) string {
+		ly := b.SelectElement("Lyrics")
+		if ly == nil {
+			return ""
+		}
+		lines := ly.SelectElements("Line")
+		if lineIdx >= len(lines) {
+			return ""
+		}
+		return strings.TrimSpace(lines[lineIdx].Text())
+	}
+	tieDest := func(b *etree.Element) bool {
+		for _, nid := range fields(findtext(b, "Notes")) {
+			if nn := notes[nid]; nn != nil {
+				if tie := nn.SelectElement("Tie"); tie != nil && attr(tie, "destination") == "true" {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	var out []TabLyric
+	for bi, mb := range masterBars {
+		off := 0.0
+		for _, b := range voiceBeats(barFor(mb, vocalPos)) {
+			if b == nil {
+				continue
+			}
+			d := duration(attr(b.SelectElement("Rhythm"), "ref"))
+			if findtext(b, "Notes") != "" && !tieDest(b) {
+				if c := beatChunk(b); c != "" {
+					out = append(out, TabLyric{Bar: bi, Start: off, Text: c})
+				}
+			}
+			off += d
+		}
+	}
+	return out
 }
 
 // isMetaTrack flags GP helper tracks (e.g. "@$Chords$@", "@$Strumming$@").

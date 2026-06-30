@@ -55,10 +55,19 @@ type TabTrack struct {
 	Beats      []TabBeat `json:"beats"`
 }
 
+// TabLyric is one sung syllable placed on the master timeline (same bar numbering
+// as the tracks), so the UI can show lyrics under the tab aligned to the music.
+type TabLyric struct {
+	Bar   int     `json:"bar"`
+	Start float64 `json:"start"` // bar-relative onset in quarter notes
+	Text  string  `json:"text"`
+}
+
 // Tab is the per-song tablature document (one entry per stringed track), served
 // lazily from its own endpoint (separate from the lighter Song document).
 type Tab struct {
 	Tracks []TabTrack `json:"tracks"`
+	Lyrics []TabLyric `json:"lyrics,omitempty"`
 }
 
 // Chord is a chord-diagram entry. Frets runs low->high string; nil means muted,
