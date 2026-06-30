@@ -58,7 +58,7 @@ spec:
   routes:
   # Public read-only share — bypasses authelia (anonymous). Higher priority so
   # it wins over the authenticated catch-all.
-  - match: Host(`guitar.cosmao.info`) && (PathPrefix(`/api/public`) || PathPrefix(`/share`) || PathPrefix(`/assets`))
+  - match: Host(`guitar.cosmao.info`) && (PathPrefix(`/api/public`) || PathPrefix(`/share`) || PathPrefix(`/assets`) || PathPrefix(`/icon-`) || PathPrefix(`/logo-`))
     kind: Rule
     priority: 100
     services:
@@ -93,6 +93,7 @@ access_control:
         - '^/api/public(/.*)?$'
         - '^/share(/.*)?$'
         - '^/assets(/.*)?$'
+        - '^/(icon|logo)-[^/]*\.png$'
     - domain: guitar.cosmao.info
       policy: one_factor   # (your existing rule for the rest)
 ```
