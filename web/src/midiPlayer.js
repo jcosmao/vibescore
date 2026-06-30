@@ -93,8 +93,13 @@ export async function createAuditioner(ctx) {
   }
 }
 
-// createMidiPlayer(midiBuf, sf2Buf, ctx) -> player. Both buffers are ArrayBuffers.
-export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
+// createMidiPlayer(midiBuf, sf2Buf, ctx, output) -> player. Both buffers are
+// ArrayBuffers. `output` is the node the master chain feeds (defaults to the
+// context destination); callers pass a shared final limiter so the MIDI mix, the
+// metronome and any backing audio all sum THROUGH one brickwall before the
+// hardware, instead of each path hard-clipping the destination independently.
+export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
+  const out = output || ctx.destination
   // Parse the MIDI ourselves (sync, no worklet round-trip) for the mixer/tempo —
   // seq.getMIDI() goes through the worklet and could hang. Slice so the original
   // stays intact for loadNewSongList (which may transfer/detach it).
@@ -150,7 +155,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx) {
   tone.connect(reverb)
   reverb.connect(reverbReturn)
   reverbReturn.connect(limiter)
-  limiter.connect(ctx.destination)
+  limiter.connect(out)
 
   // Per-channel VU metering: tap each of the synth's 16 channel outputs with an
   // AnalyserNode (these are visualization-only outputs, separate from the mix
