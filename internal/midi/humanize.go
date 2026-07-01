@@ -1,6 +1,8 @@
 // Package midi holds small, dependency-free helpers for Standard MIDI Files.
 package midi
 
+import "math"
+
 // humanLevel tunes how strongly Humanize varies the velocities.
 type humanLevel struct {
 	jitter     int // peak +/- random spread
@@ -10,8 +12,11 @@ type humanLevel struct {
 }
 
 var humanLevels = map[int]humanLevel{
-	1: {jitter: 6, downAccent: 10, onAccent: 2, offAccent: -7},
-	2: {jitter: 12, downAccent: 16, onAccent: 4, offAccent: -12}, // wider dynamics
+	// Gentler than before: the systematic beat accent is what pumps (a periodic
+	// loudness swing the master bus compresses), so keep it modest — especially the
+	// off-beat dip — and let the random jitter carry most of the "human" feel.
+	1: {jitter: 5, downAccent: 6, onAccent: 2, offAccent: -3},
+	2: {jitter: 9, downAccent: 10, onAccent: 3, offAccent: -6}, // wider dynamics
 }
 
 // Humanize adds musical velocity variation to a Standard MIDI File so a flat,
@@ -134,6 +139,17 @@ func Humanize(data []byte, level int) []byte {
 		}
 	})
 
+	// Pass 1b: count simultaneous Note-Ons per tick (across all tracks). A tutti
+	// chord already sums many voices into a loud peak; boosting every voice by the
+	// full downbeat accent spikes it further and the master compressor ducks on
+	// each beat — the pump. We scale the accent DOWN as the voice count grows.
+	noteCount := map[int]int{}
+	walk(func(absTick int, status, metaType byte, payload []byte) {
+		if status&0xF0 == 0x90 && len(payload) >= 2 && payload[1] != 0 {
+			noteCount[absTick]++
+		}
+	})
+
 	activeSig := func(tick int) tsig {
 		s := sigs[0]
 		for _, c := range sigs {
@@ -166,6 +182,15 @@ func Humanize(data []byte, level int) []byte {
 			} else {
 				accent = lv.onAccent
 			}
+		}
+		// Chord-duck the accent (not the audio): solo note = full, dense chord ~1/3,
+		// so tutti downbeats don't spike the master bus into pumping.
+		if n := noteCount[absTick]; n > 1 {
+			scale := 1.0 / (1.0 + 0.6*float64(n-1))
+			if scale < 0.34 {
+				scale = 0.34
+			}
+			accent = int(math.Round(float64(accent) * scale))
 		}
 		h := hash(absTick, payload[0], status)
 		jitter := int(h%uint32(2*lv.jitter+1)) - lv.jitter // deterministic +/- jitter
