@@ -183,6 +183,10 @@ watch(() => lineOf(props.currentBarIdx), () => {
         </div>
       </div>
     </div>
+    <div class="tab-legend muted">
+      <span><i class="lg-fret">3</i> played note</span>
+      <span><i class="lg-fret tied">3</i> tied — held from the previous note, not restruck</span>
+    </div>
   </div>
   <p v-else class="muted">No track selected.</p>
 </template>
@@ -207,6 +211,12 @@ watch(() => lineOf(props.currentBarIdx), () => {
 .fret { position: absolute; transform: translate(-50%, -50%); font-size: 12px; font-variant-numeric: tabular-nums;
   background: var(--bg); padding: 0 2px; line-height: 1; font-weight: 600; }
 .fret.tied { opacity: 0.5; }
+/* legend under the staff explaining the tied-note shading */
+.tab-legend { display: flex; flex-wrap: wrap; gap: 18px; font-size: 11px; padding: 4px 0 0 18px; align-items: center; }
+.tab-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.lg-fret { font-style: normal; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
+  border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; line-height: 1.3; color: var(--fg); }
+.lg-fret.tied { opacity: 0.5; }
 .cursor { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); transform: translateX(-1px);
   pointer-events: none; box-shadow: 0 0 4px var(--accent); will-change: left;
   /* bridge the discrete per-frame samples so motion looks continuous */
