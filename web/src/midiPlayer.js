@@ -192,6 +192,16 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
   const channels = [...realSet].sort((a, b) => a - b)
   // channels only helper tracks touch — muted after load so they stay silent.
   const mutedChannels = [...helperSet].filter((g) => !realSet.has(g))
+  // GP/MuseScore track name per channel (e.g. "Lead Guitar 1", "Drums"), so the
+  // mixer can label rows by their real part instead of just the GM instrument.
+  const trackNames = {}
+  for (const t of (mid.tracks || [])) {
+    if (isHelper(t)) continue
+    const base = offsets[t.port] || 0
+    const nm = (t.name || '').trim()
+    if (!nm) continue
+    for (const ch of (t.channels || [])) { const g = base + ch; if (!trackNames[g]) trackNames[g] = nm }
+  }
   // First program-change per channel, read straight from the file, so instrument
   // names show immediately (no need to play first). status 0xC0 = programChange.
   const program = {}
@@ -299,6 +309,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
         return {
           g,
           name: channelName(g),
+          trackName: trackNames[g] || channelName(g),
           drum: (g % 16) === 9,
           muted: !!(sp && sp.isMuted),
           gain: sp && typeof sp.gain === 'number' ? sp.gain : 1,

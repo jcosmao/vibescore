@@ -1154,16 +1154,17 @@ export function usePlayback({ props, view, meta, emit }) {
       let name = r.drum ? 'Drums'
         : pt ? `${shortFont(pt.font)}: ${pt.name}`
           : (midiPlayer.gmNames[prog] || r.name)
-      // channels moved to a secondary MIDI port by channel-separation share the
-      // same instrument name; tag them with the port so the rows are distinct.
-      if (r.g >= 16) name += ` · P${Math.floor(r.g / 16) + 1}`
+      // channels moved to a secondary MIDI port by channel-separation can share a
+      // name; tag them with the port so the rows stay distinct.
+      const portTag = r.g >= 16 ? ` · P${Math.floor(r.g / 16) + 1}` : ''
+      const trackName = (r.trackName || name) + portTag
       const ov = overrideOf.value.get(r.g) || null
       return {
-        ...r, name, gain: midiVol[r.g], muted: midiMute.has(r.g), solo: midiSoloSet.has(r.g),
+        ...r, name, trackName, gain: midiVol[r.g], muted: midiMute.has(r.g), solo: midiSoloSet.has(r.g),
         reverb: rev, chorus: cho, pan, octave: oct, program: prog, bright, decay, patch: pt || null,
         override: ov ? { id: ov.id, name: ov.name, offset: ov.offset || 0 } : null,
       }
-    }).sort((a, b) => a.name.localeCompare(b.name) || a.g - b.g) // mixer rows ordered by instrument name
+    }).sort((a, b) => a.trackName.localeCompare(b.trackName) || a.g - b.g) // ordered by track name
     // keep the MP3 overrides lined up with whatever the mute/solo/tempo state is now.
     resyncOverrides()
   }

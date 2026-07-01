@@ -733,7 +733,7 @@ function tokenizeRow(row) {
       <span class="mk"><Knob :model-value="midiFx.reverb" @update:model-value="midiFx.reverb = $event" :min="0" :max="2" :default="1" title="Master reverb" /><b>Rev</b></span>
       <span class="mk"><Knob :model-value="midiFx.chorus" @update:model-value="midiFx.chorus = $event" :min="0" :max="2" :default="1" title="Master chorus" /><b>Cho</b></span>
     </div>
-    <div class="midi-headrow"><span></span><span></span><span></span><span></span><span>instrument</span><span>oct</span><span>vol</span><span>pan</span><span>rev</span><span>cho</span><span>bri</span><span>dec</span><span>audio</span></div>
+    <div class="midi-headrow"><span></span><span></span><span></span><span></span><span>track</span><span>instrument</span><span>oct</span><span>vol</span><span>pan</span><span>rev</span><span>cho</span><span>bri</span><span>dec</span><span>audio</span></div>
     <!-- per-instrument mixer: colour / mute / solo / VU / instrument / octave / volume / pan / reverb / chorus -->
     <div class="midi-mixer" v-if="midiChannels.length">
       <div class="mrow" v-for="ch in midiChannels" :key="ch.g" :class="{ off: ch.muted }">
@@ -741,7 +741,8 @@ function tokenizeRow(row) {
         <button class="chbtn" :class="{ on: ch.muted }" @click="toggleMidiMute(ch.g)" title="Mute">M</button>
         <button class="chbtn" :class="{ on: ch.solo }" @click="toggleMidiSolo(ch.g)" title="Solo">S</button>
         <span class="vu" :title="'Output level'"><span class="vu-fill" :style="{ width: Math.round((midiLevels[ch.g] || 0) * 100) + '%' }"></span></span>
-        <span v-if="ch.drum" class="mname">Drums</span>
+        <span class="mtrack" :title="ch.trackName">{{ ch.trackName }}</span>
+        <span v-if="ch.drum" class="mname">percussion</span>
         <select v-else class="minst" :value="instKey(ch)" @change="onInst(ch, $event.target.value)" title="Instrument">
           <optgroup label="General MIDI">
             <option v-for="(nm, p) in gmInstruments" :key="'gm' + p" :value="'gm:' + p">{{ nm }}</option>
@@ -1445,9 +1446,12 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .iconbtn.danger:hover:not(:disabled) { border-color: #e2555a; }
 .iconbtn:disabled { opacity: .4; cursor: not-allowed; }
 /* colour | M | S | VU | instrument | octave | volume | pan | reverb | chorus */
-.midi-mixer, .midi-headrow { max-width: 800px; }
+.midi-mixer, .midi-headrow { max-width: 880px; }
 .midi-mixer { display: flex; flex-direction: column; gap: 2px; }
-.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: 10px auto auto 30px minmax(70px, 1fr) 56px 120px 26px 26px 26px 26px 26px minmax(90px, auto); gap: 7px; align-items: center; }
+/* every column is fixed or 1fr (never content-`auto`) so empty cells on the drum
+   row don't collapse and misalign it. track + instrument share the flexible space. */
+.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: 10px 24px 24px 30px minmax(80px, 1fr) minmax(80px, 1fr) 56px 110px 26px 26px 26px 26px 26px 104px; gap: 7px; align-items: center; }
+.midi-mixer .mtrack { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 /* track-colour dot, shared look with the backing-stem colour pill */
 .cdot { width: 10px; height: 10px; border-radius: 50%; }
 .midi-mixer .mrow { padding: 2px 0; }
