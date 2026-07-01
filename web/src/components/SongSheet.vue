@@ -1442,7 +1442,7 @@ h3.fold.open .caret { transform: rotate(90deg); }
 /* colour | M | S | VU | instrument | octave | volume | pan | reverb | chorus */
 .midi-mixer, .midi-headrow { max-width: 800px; }
 .midi-mixer { display: flex; flex-direction: column; gap: 2px; }
-.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: 10px auto auto 30px minmax(70px, 1fr) auto 120px 26px 26px 26px 26px 26px minmax(90px, auto); gap: 7px; align-items: center; }
+.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: 10px auto auto 30px minmax(70px, 1fr) 56px 120px 26px 26px 26px 26px 26px minmax(90px, auto); gap: 7px; align-items: center; }
 /* track-colour dot, shared look with the backing-stem colour pill */
 .cdot { width: 10px; height: 10px; border-radius: 50%; }
 .midi-mixer .mrow { padding: 2px 0; }
