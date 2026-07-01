@@ -23,10 +23,11 @@ grid, and chords aligned above the lyrics — all colored by scale degree.
   to the bar grid, metronome, auto-scroll, a floating mini-transport that stays
   reachable while the sheet scrolls, and karaoke lyric highlighting that follows
   the bars.
-- **Per-channel MP3 overrides**: replace any MIDI mixer channel (e.g. the voice)
-  with a recorded audio stem — the synth channel mutes and the MP3 plays mixed
+- **Per-channel MP3 overrides**: bind an existing backing stem to any MIDI mixer
+  channel (e.g. the voice) — the synth channel mutes and the stem plays mixed
   into MIDI playback, kept in sync on one clock (pitch-preserving under tempo
-  changes, with a per-track offset nudge).
+  changes, with a per-track offset nudge). Unbind to return it to the backing
+  panel.
 - **Per-song, without touching the source file**: favourite, per-bar
   annotations (text + custom diagram), fingering overrides, display
   **transposition** (±11), markdown note.

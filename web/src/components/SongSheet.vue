@@ -248,8 +248,8 @@ const {
   playing, source, trackBpm, tempo, tempoBase, resetTempo, stepTempo, metronome, autoscroll, countIn, startBar, currentBar,
   cfgOpen, songCur, songDur,
   metroVol, clicks, cycleClick,
-  hasBacking, tracks, offset, posText, markers, buffersReady, loading,
-  bindOverride, removeOverride, setOverrideOffset,
+  hasBacking, tracks, backingStems, offset, posText, markers, buffersReady, loading,
+  bindOverride, unbindOverride, setOverrideOffset,
   trackName, trackVol, trackMuted, setTrackVolume, toggleTrackMuted, renameTrack,
   trackSolo, toggleTrackSolo, trackLevels,
   moveTrack, colorFor,
@@ -763,20 +763,25 @@ function tokenizeRow(row) {
         <Knob :model-value="ch.chorus ?? 0" @update:model-value="setMidiChorus(ch.g, $event)" :min="0" :max="127" :default="0" color="var(--deg-3)" title="Chorus send" />
         <Knob :model-value="ch.bright ?? 64" @update:model-value="setMidiBrightness(ch.g, $event)" :min="0" :max="127" :default="64" color="var(--deg-2)" title="Brightness — filter cutoff (open weak voices up)" />
         <Knob :model-value="ch.decay ?? 64" @update:model-value="setMidiDecay(ch.g, $event)" :min="0" :max="127" :default="64" color="var(--deg-4)" title="Decay — note release time" />
-        <!-- MP3 override: replace this channel's synth sound with a recording -->
+        <!-- MP3 override: bind an existing backing stem to replace this channel -->
         <span v-if="ch.drum" class="movr"></span>
         <span v-else class="movr">
           <template v-if="ch.override">
-            <span class="ovr-name" :title="'Audio override: ' + ch.override.name + ' — synth muted, plays this MP3 in sync'">🎵 {{ ch.override.name }}</span>
-            <span class="ovr-off" title="Nudge the MP3 vs the MIDI grid (ms)">
+            <span class="ovr-name" :title="'Audio override: ' + ch.override.name + ' — synth muted, plays this stem in sync'">🎵 {{ ch.override.name }}</span>
+            <span class="ovr-off" title="Nudge the stem vs the MIDI grid (ms)">
               <button @click="setOverrideOffset(ch.override.id, Number((ch.override.offset - 0.01).toFixed(3)))" :disabled="!cw">−</button>
               <b>{{ Math.round((ch.override.offset || 0) * 1000) }}</b>
               <button @click="setOverrideOffset(ch.override.id, Number((ch.override.offset + 0.01).toFixed(3)))" :disabled="!cw">+</button>
             </span>
-            <button class="ovr-del" @click="removeOverride(ch.override.id)" :disabled="!cw" title="Remove audio override">×</button>
+            <button class="ovr-del" @click="unbindOverride(ch.override.id)" :disabled="!cw" title="Unbind (return the stem to the backing panel)">×</button>
           </template>
-          <label v-else class="ovr-add" :class="{ disabled: !cw }" title="Override this channel with a recorded audio track (MP3)">🎵+
-            <input type="file" accept="audio/*" @change="bindOverride(ch.g, $event)" :disabled="!cw" hidden /></label>
+          <select v-else-if="backingStems.length" class="ovr-sel" :disabled="!cw"
+            title="Replace this channel with an existing backing stem"
+            @change="bindOverride(ch.g, Number($event.target.value)); $event.target.value = ''">
+            <option value="" disabled selected>🎵 stem…</option>
+            <option v-for="t in backingStems" :key="t.id" :value="t.id">{{ trackName[t.id] || t.name }}</option>
+          </select>
+          <span v-else class="ovr-none muted" title="Upload a backing stem first (backing tracks panel)">—</span>
         </span>
       </div>
       <div class="trow"><button @click="midiUnmuteAll">Unmute all</button></div>
@@ -1466,9 +1471,10 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .midi-mixer .ovr-off button { width: 16px; height: 16px; padding: 0; line-height: 1; border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 4px; cursor: pointer; }
 .midi-mixer .ovr-off button:disabled { opacity: .3; cursor: default; }
 .midi-mixer .ovr-off b { min-width: 22px; text-align: center; }
-.midi-mixer .ovr-add { cursor: pointer; color: var(--muted); border: 1px dashed var(--border); border-radius: 6px; padding: 1px 5px; white-space: nowrap; }
-.midi-mixer .ovr-add:hover { color: var(--fg); border-color: var(--accent); }
-.midi-mixer .ovr-add.disabled { opacity: .4; cursor: default; pointer-events: none; }
+.midi-mixer .ovr-sel { background: var(--bg); color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 1px 4px; font-size: 11px; max-width: 110px; cursor: pointer; }
+.midi-mixer .ovr-sel:hover { color: var(--fg); border-color: var(--accent); }
+.midi-mixer .ovr-sel:disabled { opacity: .4; cursor: default; }
+.midi-mixer .ovr-none { font-size: 11px; }
 .midi-mixer .ovr-del { border: none; background: none; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px; }
 .midi-mixer .ovr-del:hover { color: #e2555a; }
 .midi-mixer .ovr-del:disabled { opacity: .3; cursor: default; }

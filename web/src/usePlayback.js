@@ -961,24 +961,23 @@ export function usePlayback({ props, view, meta, emit }) {
     if (usingBacking) stopBacking()
     try { await deleteBackingTrack(props.songId, tid); emit('changed') } catch (err) { alert(String(err)) }
   }
-  // --- MP3 channel overrides (attach an audio stem to a MIDI channel) ---------
-  // Upload an MP3 and bind it as the override for MIDI channel g (replaces that
-  // channel's synth sound with the recording during MIDI playback).
-  async function bindOverride(g, e) {
-    const file = e.target.files && e.target.files[0]
-    e.target.value = '' // allow re-picking the same file
-    if (!file || props.songId == null) return
-    try {
-      const name = file.name.replace(/\.[^.]+$/, '')
-      const t = await addBackingTrack(props.songId, file, name)
-      await updateBackingTrack(props.songId, t.id, { midi_channel: g })
-      emit('changed') // reload so backing_tracks (and the override binding) refresh
-    } catch (err) { alert(String(err)) }
+  // --- MP3 channel overrides (bind an EXISTING backing stem to a MIDI channel) -
+  // Override reuses an already-uploaded backing stem: binding sets its
+  // midi_channel so it replaces that channel's synth sound during MIDI playback.
+  // Unbinding returns it to the standalone backing-tracks panel. No new upload.
+  function bindOverride(g, tid) {
+    const row = trackById.value[tid]
+    if (!row) return
+    row.midi_channel = g // reactive → mutes the channel + starts the MP3 if playing
+    refreshMidiChannels()
+    if (!pubTok && props.songId != null) updateBackingTrack(props.songId, tid, { midi_channel: g }).catch(() => {})
   }
-  // remove an override entirely (deletes the uploaded MP3).
-  async function removeOverride(tid) {
-    if (props.songId == null) return
-    try { await deleteBackingTrack(props.songId, tid); emit('changed') } catch (err) { alert(String(err)) }
+  function unbindOverride(tid) {
+    const row = trackById.value[tid]
+    if (!row) return
+    row.midi_channel = null // reactive → unmutes the channel, stops the MP3
+    refreshMidiChannels()
+    if (!pubTok && props.songId != null) updateBackingTrack(props.songId, tid, { midi_channel: null }).catch(() => {})
   }
   // nudge an override's alignment vs the MIDI clock (seconds); live + persisted.
   const overrideOffTimers = {}
@@ -1745,8 +1744,8 @@ export function usePlayback({ props, view, meta, emit }) {
     metroVol, clicks, cycleClick,
     // backing tracks
     hasBacking, tracks, backingStems, offset, posText, markers, buffersReady, loading,
-    // MP3 channel overrides (attached to MIDI mixer rows)
-    bindOverride, removeOverride, setOverrideOffset,
+    // MP3 channel overrides (bind an existing backing stem to a MIDI mixer row)
+    bindOverride, unbindOverride, setOverrideOffset,
     trackName, trackVol, trackMuted, setTrackVolume, toggleTrackMuted, renameTrack,
     trackSolo, toggleTrackSolo, trackLevels, colorFor,
     moveTrack, colorFor,
