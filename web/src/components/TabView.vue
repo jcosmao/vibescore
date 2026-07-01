@@ -129,6 +129,30 @@ watch(() => lineOf(props.currentBarIdx), () => {
     if (activeBarEl.value) activeBarEl.value.scrollIntoView({ block: 'center', behavior: 'smooth' })
   })
 })
+
+// --- lyric collision avoidance --------------------------------------------- //
+// Syllables are absolutely placed by their musical onset; when onsets are close
+// their (nowrap) boxes overlap. This pass keeps the onset position but nudges any
+// syllable right so it never overlaps the previous one. Onset positions are static
+// per bar, so it runs on mount + on width changes (ResizeObserver) — NOT per frame.
+function fitLyrics(el) {
+  const W = el.clientWidth || 1
+  let prevRight = -Infinity
+  for (const k of el.children) {
+    const pct = parseFloat(k.dataset.left || '0')
+    let leftPx = (pct / 100) * W
+    if (leftPx < prevRight + 3) leftPx = prevRight + 3 // min 3px gap
+    k.style.left = leftPx + 'px'
+    prevRight = leftPx + k.offsetWidth
+  }
+}
+const vLyricfit = {
+  mounted(el) { el.__sig = el.textContent; fitLyrics(el); const ro = new ResizeObserver(() => fitLyrics(el)); ro.observe(el); el.__ro = ro },
+  // the template re-renders every bar advance; only re-fit when the syllables
+  // themselves changed (track/song switch), not on playback position.
+  updated(el) { if (el.textContent !== el.__sig) { el.__sig = el.textContent; fitLyrics(el) } },
+  unmounted(el) { if (el.__ro) el.__ro.disconnect() },
+}
 </script>
 
 <template>
@@ -175,9 +199,10 @@ watch(() => lineOf(props.currentBarIdx), () => {
             <i v-for="(bm, bi) in rhythmByBar[bar.idx].beams" :key="'b' + bi" class="beam"
               :style="{ left: bm.x0 + '%', width: (bm.x1 - bm.x0) + '%', bottom: (2 + bm.l * 3) + 'px' }" />
           </div>
-          <!-- lyric lane: sung syllables placed by onset -->
-          <div class="lyrics" v-if="lyricsByBar[bar.idx]">
+          <!-- lyric lane: sung syllables placed by onset (v-lyricfit de-overlaps) -->
+          <div class="lyrics" v-if="lyricsByBar[bar.idx]" v-lyricfit>
             <span v-for="(ly, li) in lyricsByBar[bar.idx]" :key="li" class="syl"
+              :data-left="Math.min(98, (ly.start / bar.len) * 100)"
               :style="{ left: (Math.min(98, (ly.start / bar.len) * 100)) + '%' }">{{ ly.text }}</span>
           </div>
         </div>
@@ -227,6 +252,6 @@ watch(() => lineOf(props.currentBarIdx), () => {
 .beam { position: absolute; height: 2px; background: var(--muted); }
 .flag { position: absolute; width: 5px; height: 1px; background: var(--muted); transform: rotate(20deg); transform-origin: left; }
 /* lyric lane: syllables placed by onset under the bar */
-.lyrics { position: relative; height: 16px; margin-top: 2px; }
-.syl { position: absolute; top: 0; transform: translateX(-1px); font-size: 12px; color: var(--fg); white-space: nowrap; }
+.lyrics { position: relative; height: 19px; margin-top: 3px; }
+.syl { position: absolute; top: 0; transform: translateX(-1px); font-size: 14px; color: var(--fg); white-space: nowrap; }
 </style>
