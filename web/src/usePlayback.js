@@ -1149,9 +1149,12 @@ export function usePlayback({ props, view, meta, emit }) {
       // cross-font instrument override (takes precedence over the GM program)
       const pt = !r.drum ? midiPatch[r.g] : null
       if (pt) applyChannelPatch(r.g)
-      const name = r.drum ? 'Drums'
+      let name = r.drum ? 'Drums'
         : pt ? `${shortFont(pt.font)}: ${pt.name}`
           : (midiPlayer.gmNames[prog] || r.name)
+      // channels moved to a secondary MIDI port by channel-separation share the
+      // same instrument name; tag them with the port so the rows are distinct.
+      if (r.g >= 16) name += ` · P${Math.floor(r.g / 16) + 1}`
       const ov = overrideOf.value.get(r.g) || null
       return {
         ...r, name, gain: midiVol[r.g], muted: midiMute.has(r.g), solo: midiSoloSet.has(r.g),

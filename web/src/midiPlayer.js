@@ -265,13 +265,14 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     setChannelResonance(g, v) { synth.controllerChange(g, 71, Math.max(0, Math.min(127, v | 0))) },
     setChannelDecay(g, v) { synth.controllerChange(g, 72, Math.max(0, Math.min(127, v | 0))) },
     // Output level (0..1) of a channel, for a VU meter. Uses peak amplitude with a
-    // perceptual (sqrt) curve so quiet/medium notes are clearly visible and loud
-    // ones near the top — RMS was far too flat.
+    // perceptual (sqrt) curve. spessasynth exposes only 16 individual outputs, so
+    // channels on a secondary MIDI port (global index >= 16, created by channel
+    // separation) can't be metered — return 0 for them rather than reading another
+    // channel's meter via a modulo (which showed a bogus level on inert rows).
     channelLevel(g) {
-      const i = ((g % 16) + 16) % 16
-      const a = analysers[i]
+      const a = analysers[g]
       if (!a) return 0
-      const buf = levelBufs[i]
+      const buf = levelBufs[g]
       a.getFloatTimeDomainData(buf)
       let peak = 0
       for (let k = 0; k < buf.length; k++) {
