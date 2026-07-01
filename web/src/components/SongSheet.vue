@@ -821,7 +821,13 @@ function tokenizeRow(row) {
           <button @click="setMidiOctave(ch.g, (ch.octave || 0) + 1)" :disabled="ch.octave >= 2">+</button>
         </span>
         <span v-else class="moct"></span>
-        <input class="mvol" type="range" min="0" max="4" step="0.01" :value="ch.gain"
+        <!-- when the channel is overridden, the volume slider drives the AUDIO stem
+             (the synth channel is muted); otherwise it drives the synth gain. -->
+        <input v-if="ch.override" class="mvol" type="range" min="0" max="2" step="0.01"
+          :value="trackVol[ch.override.id] ?? 1"
+          @input="setTrackVolume(ch.override.id, Number($event.target.value))"
+          :title="'Audio volume ' + Math.round((trackVol[ch.override.id] ?? 1) * 100) + '%'" />
+        <input v-else class="mvol" type="range" min="0" max="4" step="0.01" :value="ch.gain"
           @input="setMidiVolume(ch.g, Number($event.target.value))" :title="Math.round(ch.gain * 100) + '%'" />
         <Knob :model-value="ch.pan ?? 0" @update:model-value="setMidiPan(ch.g, $event)" :min="-1" :max="1" :default="0" color="var(--deg-5)" title="Pan (L/R)" />
         <Knob :model-value="ch.reverb ?? 0" @update:model-value="setMidiReverb(ch.g, $event)" :min="0" :max="127" :default="40" color="var(--deg-1)" title="Reverb send" />
