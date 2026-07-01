@@ -217,17 +217,22 @@ export function usePlayback({ props, view, meta, emit }) {
     return m
   })
   const tracks = computed(() => trackOrder.value.map((id) => trackById.value[id]).filter(Boolean))
-  // A track with midi_channel set is a channel OVERRIDE: it replaces that MIDI
-  // channel during MIDI playback (mutes it, plays this MP3 in sync) rather than
-  // being a standalone whole-song stem. Standalone stems ("backing stems") keep
-  // the old behaviour and are the only ones the 'track' source / backing panel use.
-  const backingStems = computed(() => tracks.value.filter((t) => t && t.midi_channel == null))
+  // Channel OVERRIDES: a track bound to a MIDI channel replaces that channel during
+  // MIDI playback (mutes it, plays its MP3 in sync). Bindings live in LOCAL reactive
+  // state (not the props.song object, whose deep-reactivity we can't rely on), seeded
+  // once from the server's midi_channel/offset and owned locally thereafter.
+  const overrideCh = reactive({})   // tid -> MIDI channel g (bound override)
+  const overrideOff = reactive({})  // tid -> MP3-vs-MIDI nudge (seconds)
+  const seededOverride = new Set()  // tids already seeded from server data
+  const isOverrideTid = (tid) => overrideCh[tid] != null
+  // Standalone stems ("backing stems") = not bound to a channel; only these feed
+  // the 'track' source / backing panel.
+  const backingStems = computed(() => tracks.value.filter((t) => t && overrideCh[t.id] == null))
   const overrideOf = computed(() => {
     const m = new Map()
-    for (const t of tracks.value) if (t && t.midi_channel != null) m.set(t.midi_channel, t)
+    for (const t of tracks.value) if (t && overrideCh[t.id] != null) m.set(overrideCh[t.id], t)
     return m
   })
-  const isOverrideTid = (tid) => (trackById.value[tid] || {}).midi_channel != null
   const hasBacking = computed(() => backingStems.value.length > 0)
   // opening the config panel over a backing track disables auto-scroll (user is
   // editing the mix, not following along), re-enables it on close
@@ -326,6 +331,20 @@ export function usePlayback({ props, view, meta, emit }) {
       loading.value = false
     }
   }
+  // decode a single stem's audio on demand (used when binding an override, so it
+  // plays even if the initial loadBuffers hadn't reached it yet).
+  async function ensureBuffer(tid) {
+    if (buffers.has(tid)) return
+    ensureCtx()
+    try {
+      const res = await fetch(pubTok ? publicBackingAudioUrl(pubTok, tid) : backingTrackAudioUrl(props.songId, tid))
+      const buf = await actx.decodeAudioData(await res.arrayBuffer())
+      buffers.set(tid, buf)
+      gainFor(tid)
+      applyTrackAudio(tid)
+      resyncOverrides()
+    } catch { /* leave it silent rather than break playback */ }
+  }
   function pruneBuffers() {
     const live = new Set(tracks.value.map((t) => t.id))
     for (const tid of [...buffers.keys()]) if (!live.has(tid)) buffers.delete(tid)
@@ -396,7 +415,9 @@ export function usePlayback({ props, view, meta, emit }) {
     if (!overrideOf.value.size) return
     const anySolo = midiSoloSet.size > 0
     const rate = (midiTempo.value > 0 && midiBpm.value > 0) ? midiTempo.value / midiBpm.value : 1
-    const stretch = Math.abs(rate - 1) > 1e-3
+    // only pitch-stretch on a real tempo change; ignore tiny bpm-rounding deltas so
+    // normal playback uses the reliable AudioBufferSource path (guaranteed audio).
+    const stretch = Math.abs(rate - 1) > 0.02
     const pos = midiPlayer.currentTime
     const lead = 0.06 // shared start lead so the MP3 lines up with the sequencer
     const when = actx.currentTime + lead
@@ -405,7 +426,7 @@ export function usePlayback({ props, view, meta, emit }) {
       if (midiMute.has(g) || (anySolo && !midiSoloSet.has(g))) continue
       const buf = buffers.get(t.id)
       if (!buf) continue
-      const off = t.offset || 0
+      const off = overrideOff[t.id] || 0
       if (stretch) {
         const a = pos + off
         if (a >= buf.duration) continue
@@ -443,6 +464,13 @@ export function usePlayback({ props, view, meta, emit }) {
       if (trackName[t.id] == null) trackName[t.id] = t.name
       if (trackVol[t.id] == null) trackVol[t.id] = t.volume
       if (trackMuted[t.id] == null) trackMuted[t.id] = t.muted
+      // seed the override binding ONCE from server data; local state owns it after
+      // (so an unbind isn't re-seeded from a stale prop before the next full reload).
+      if (!seededOverride.has(t.id)) {
+        seededOverride.add(t.id)
+        if (t.midi_channel != null) overrideCh[t.id] = t.midi_channel
+        overrideOff[t.id] = t.offset || 0
+      }
     }
   }, { immediate: true, deep: true })
   // (re)load audio buffers whenever the set of tracks changes
@@ -969,24 +997,22 @@ export function usePlayback({ props, view, meta, emit }) {
   // midi_channel so it replaces that channel's synth sound during MIDI playback.
   // Unbinding returns it to the standalone backing-tracks panel. No new upload.
   function bindOverride(g, tid) {
-    const row = trackById.value[tid]
-    if (!row) return
-    row.midi_channel = g // reactive → mutes the channel + starts the MP3 if playing
+    if (trackById.value[tid] == null) return
+    seededOverride.add(tid)     // local state now owns this binding
+    overrideCh[tid] = g         // reactive → mutes the channel + starts the MP3 if playing
+    ensureBuffer(tid)           // decode on demand in case it wasn't loaded yet
     refreshMidiChannels()
     if (!pubTok && props.songId != null) updateBackingTrack(props.songId, tid, { midi_channel: g }).catch(() => {})
   }
   function unbindOverride(tid) {
-    const row = trackById.value[tid]
-    if (!row) return
-    row.midi_channel = null // reactive → unmutes the channel, stops the MP3
+    delete overrideCh[tid]      // reactive → unmutes the channel, stops the MP3
     refreshMidiChannels()
     if (!pubTok && props.songId != null) updateBackingTrack(props.songId, tid, { midi_channel: null }).catch(() => {})
   }
   // nudge an override's alignment vs the MIDI clock (seconds); live + persisted.
   const overrideOffTimers = {}
   function setOverrideOffset(tid, sec) {
-    const row = trackById.value[tid]
-    if (row) row.offset = sec
+    overrideOff[tid] = sec
     refreshMidiChannels() // refresh the row's displayed offset + re-anchor the MP3
     if (pubTok || props.songId == null) return
     clearTimeout(overrideOffTimers[tid])
@@ -1166,7 +1192,7 @@ export function usePlayback({ props, view, meta, emit }) {
       return {
         ...r, name, trackName, gain: midiVol[r.g], muted: midiMute.has(r.g), solo: midiSoloSet.has(r.g),
         reverb: rev, chorus: cho, pan, octave: oct, program: prog, bright, decay, patch: pt || null,
-        override: ov ? { id: ov.id, name: ov.name, offset: ov.offset || 0 } : null,
+        override: ov ? { id: ov.id, name: ov.name, offset: overrideOff[ov.id] || 0 } : null,
       }
     }).sort((a, b) => {
       // custom drag order first (if set), else alphabetical by track name
@@ -1771,7 +1797,7 @@ export function usePlayback({ props, view, meta, emit }) {
     // backing tracks
     hasBacking, tracks, backingStems, offset, posText, markers, buffersReady, loading,
     // MP3 channel overrides (bind an existing backing stem to a MIDI mixer row)
-    bindOverride, unbindOverride, setOverrideOffset,
+    bindOverride, unbindOverride, setOverrideOffset, isOverrideTid,
     trackName, trackVol, trackMuted, setTrackVolume, toggleTrackMuted, renameTrack,
     trackSolo, toggleTrackSolo, trackLevels, colorFor,
     moveTrack, colorFor,

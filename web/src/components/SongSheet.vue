@@ -249,7 +249,7 @@ const {
   cfgOpen, songCur, songDur,
   metroVol, clicks, cycleClick,
   hasBacking, tracks, backingStems, offset, posText, markers, buffersReady, loading,
-  bindOverride, unbindOverride, setOverrideOffset,
+  bindOverride, unbindOverride, setOverrideOffset, isOverrideTid,
   trackName, trackVol, trackMuted, setTrackVolume, toggleTrackMuted, renameTrack,
   trackSolo, toggleTrackSolo, trackLevels,
   moveTrack, colorFor,
@@ -846,7 +846,7 @@ function tokenizeRow(row) {
       <!-- per-stem: volume + mute (+ rename / reorder) only. Channel-override
            stems (bound to a MIDI channel) live in the MIDI mixer, not here. -->
       <template v-for="(t, i) in tracks" :key="t.id">
-      <div class="stem" v-if="t.midi_channel == null" :class="{ drop: dragIdx != null && dragIdx !== i }"
+      <div class="stem" v-if="!isOverrideTid(t.id)" :class="{ drop: dragIdx != null && dragIdx !== i }"
         @dragover.prevent @drop="onDropStem(i)">
         <span class="grip" :draggable="cw" @dragstart="dragIdx = i" @dragend="dragIdx = null" title="Drag to reorder">⠿</span>
         <button class="chbtn" :class="{ on: trackMuted[t.id] }" @click="toggleTrackMuted(t.id)" :title="trackMuted[t.id] ? 'Unmute' : 'Mute'">M</button>
