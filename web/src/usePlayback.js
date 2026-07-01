@@ -222,7 +222,6 @@ export function usePlayback({ props, view, meta, emit }) {
   // state (not the props.song object, whose deep-reactivity we can't rely on), seeded
   // once from the server's midi_channel/offset and owned locally thereafter.
   const overrideCh = reactive({})   // tid -> MIDI channel g (bound override)
-  const overrideOff = reactive({})  // tid -> MP3-vs-MIDI nudge (seconds)
   const seededOverride = new Set()  // tids already seeded from server data
   const isOverrideTid = (tid) => overrideCh[tid] != null
   // Standalone stems ("backing stems") = not bound to a channel; only these feed
@@ -409,16 +408,31 @@ export function usePlayback({ props, view, meta, emit }) {
   }
   function stopOverrides() { for (const g of [...overrideNodes.keys()]) stopOverride(g) }
   // (re)start every audible override anchored to the current MIDI position.
+  // Alignment goes THROUGH the song's backing sync map: the MP3's audio-time for
+  // the current bar is indexToTime(fractional play-order bar), so any offset /
+  // section markers / tempo the user set for the backing stems apply here too.
   function startOverrides() {
     stopOverrides()
     if (source.value !== 'midi' || !midiPlayer || !playing.value || !actx) return
     if (!overrideOf.value.size) return
     const anySolo = midiSoloSet.size > 0
     const rate = (midiTempo.value > 0 && midiBpm.value > 0) ? midiTempo.value / midiBpm.value : 1
-    // only pitch-stretch on a real tempo change; ignore tiny bpm-rounding deltas so
-    // normal playback uses the reliable AudioBufferSource path (guaranteed audio).
-    const stretch = Math.abs(rate - 1) > 0.02
+    // Use the backing sync map (offset / markers / trackBpm) to place the MP3, so
+    // overrides follow the same grid the standalone stems do. Fall back to the raw
+    // MIDI clock when there's no usable backing tempo (keeps it audible + roughly aligned).
+    const tb = trackBpm.value
+    const useSync = tb > 0 && isFinite(tb)
+    // audio advances vs the MIDI clock at (midiBpm/trackBpm) — the sync map's bar
+    // spacing differs from the MIDI tempo map. Multiply by the playback rate to get
+    // the MP3 speed that keeps it locked to the sequencer.
+    const bpmRatio = useSync ? midiBpm.value / tb : 1
+    const effRate = rate * bpmRatio
+    // only pitch-stretch on a real deviation; near-1 uses the reliable buffer path.
+    const stretch = Math.abs(effRate - 1) > 0.02
+    // audio time (seconds into the MP3) that lines up with where the MIDI is now
     const pos = midiPlayer.currentTime
+    let audioAt = useSync ? indexToTime(midiFracIndex(pos)) : pos
+    if (!isFinite(audioAt)) audioAt = pos
     const lead = 0.06 // shared start lead so the MP3 lines up with the sequencer
     const when = actx.currentTime + lead
     for (const [g, t] of overrideOf.value) {
@@ -426,17 +440,15 @@ export function usePlayback({ props, view, meta, emit }) {
       if (midiMute.has(g) || (anySolo && !midiSoloSet.has(g))) continue
       const buf = buffers.get(t.id)
       if (!buf) continue
-      const off = overrideOff[t.id] || 0
       if (stretch) {
-        const a = pos + off
-        if (a >= buf.duration) continue
+        if (audioAt >= buf.duration || audioAt < 0) continue
         const sh = new PitchShifter(actx, buf, 4096)
-        sh.tempo = rate; sh.pitch = 1
-        sh.percentagePlayed = Math.max(0, Math.min(0.999999, a / buf.duration))
+        sh.tempo = effRate; sh.pitch = 1
+        sh.percentagePlayed = Math.max(0, Math.min(0.999999, audioAt / buf.duration))
         sh.connect(gainFor(t.id))
         overrideNodes.set(g, sh)
       } else {
-        const a = pos + off + lead // MIDI advances `lead`s (rate 1) before `when`
+        const a = audioAt + lead // audio ≈ 1×wall here; MIDI advances `lead`s before `when`
         if (a >= buf.duration) continue
         const src = actx.createBufferSource()
         src.buffer = buf
@@ -469,7 +481,6 @@ export function usePlayback({ props, view, meta, emit }) {
       if (!seededOverride.has(t.id)) {
         seededOverride.add(t.id)
         if (t.midi_channel != null) overrideCh[t.id] = t.midi_channel
-        overrideOff[t.id] = t.offset || 0
       }
     }
   }, { immediate: true, deep: true })
@@ -1009,17 +1020,6 @@ export function usePlayback({ props, view, meta, emit }) {
     refreshMidiChannels()
     if (!pubTok && props.songId != null) updateBackingTrack(props.songId, tid, { midi_channel: null }).catch(() => {})
   }
-  // nudge an override's alignment vs the MIDI clock (seconds); live + persisted.
-  const overrideOffTimers = {}
-  function setOverrideOffset(tid, sec) {
-    overrideOff[tid] = sec
-    refreshMidiChannels() // refresh the row's displayed offset + re-anchor the MP3
-    if (pubTok || props.songId == null) return
-    clearTimeout(overrideOffTimers[tid])
-    overrideOffTimers[tid] = setTimeout(() => {
-      updateBackingTrack(props.songId, tid, { offset: sec }).catch(() => {})
-    }, 400)
-  }
   async function detectTempo() {
     const t0 = backingStems.value[0]
     if (!t0) return
@@ -1075,6 +1075,21 @@ export function usePlayback({ props, view, meta, emit }) {
     }
     const idx = Math.min(fb.length - 1, Math.max(0, Math.floor(t / secPerBar() + 1e-3)))
     return fb[idx].absBar
+  }
+  // fractional play-order bar index at MIDI song-time t (for mapping to audio time
+  // via the backing sync map indexToTime, so overrides follow the same grid).
+  function midiFracIndex(t) {
+    const bt = midiBarTimes
+    if (!bt.length) return 0
+    for (let k = 0; k < bt.length; k++) {
+      const t0 = bt[k]
+      const t1 = (k + 1 < bt.length) ? bt[k + 1] : midiDur.value
+      if (t < t1 || k === bt.length - 1) {
+        const f = t1 > t0 ? (t - t0) / (t1 - t0) : 0
+        return k + Math.max(0, Math.min(1, f))
+      }
+    }
+    return 0
   }
   function startMidiClock() { if (!midiRaf) midiRaf = requestAnimationFrame(midiClock) }
   function stopMidiClock() { if (midiRaf) { cancelAnimationFrame(midiRaf); midiRaf = null } }
@@ -1192,7 +1207,7 @@ export function usePlayback({ props, view, meta, emit }) {
       return {
         ...r, name, trackName, gain: midiVol[r.g], muted: midiMute.has(r.g), solo: midiSoloSet.has(r.g),
         reverb: rev, chorus: cho, pan, octave: oct, program: prog, bright, decay, patch: pt || null,
-        override: ov ? { id: ov.id, name: ov.name, offset: overrideOff[ov.id] || 0 } : null,
+        override: ov ? { id: ov.id, name: ov.name } : null,
       }
     }).sort((a, b) => {
       // custom drag order first (if set), else alphabetical by track name
@@ -1797,7 +1812,7 @@ export function usePlayback({ props, view, meta, emit }) {
     // backing tracks
     hasBacking, tracks, backingStems, offset, posText, markers, buffersReady, loading,
     // MP3 channel overrides (bind an existing backing stem to a MIDI mixer row)
-    bindOverride, unbindOverride, setOverrideOffset, isOverrideTid,
+    bindOverride, unbindOverride, isOverrideTid,
     trackName, trackVol, trackMuted, setTrackVolume, toggleTrackMuted, renameTrack,
     trackSolo, toggleTrackSolo, trackLevels, colorFor,
     moveTrack, colorFor,
