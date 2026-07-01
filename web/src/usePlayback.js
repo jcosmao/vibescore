@@ -224,15 +224,17 @@ export function usePlayback({ props, view, meta, emit }) {
   const overrideCh = reactive({})   // tid -> MIDI channel g (bound override)
   const seededOverride = new Set()  // tids already seeded from server data
   const isOverrideTid = (tid) => overrideCh[tid] != null
-  // Standalone stems ("backing stems") = not bound to a channel; only these feed
-  // the 'track' source / backing panel.
-  const backingStems = computed(() => tracks.value.filter((t) => t && overrideCh[t.id] == null))
+  // A bound track stays a FIRST-CLASS backing stem (plays + shows in 'track' mode);
+  // binding only ADDS a MIDI-channel role. So backing stems = all tracks. Tracks not
+  // yet bound to any channel are the candidates for a new override.
+  const backingStems = tracks
+  const overrideCandidates = computed(() => tracks.value.filter((t) => t && overrideCh[t.id] == null))
   const overrideOf = computed(() => {
     const m = new Map()
     for (const t of tracks.value) if (t && overrideCh[t.id] != null) m.set(overrideCh[t.id], t)
     return m
   })
-  const hasBacking = computed(() => backingStems.value.length > 0)
+  const hasBacking = computed(() => tracks.value.length > 0)
   // opening the config panel over a backing track disables auto-scroll (user is
   // editing the mix, not following along), re-enables it on close
   watch(cfgOpen, (open) => { if (source.value === 'track') autoscroll.value = !open })
@@ -510,12 +512,9 @@ export function usePlayback({ props, view, meta, emit }) {
     const g = trackGains.get(tid)
     if (!g) return
     const v = trackVol[tid]
-    // Override stems ignore the backing-panel solo (they belong to MIDI playback,
-    // whose audibility is decided per MIDI channel in applyMidiMix); only their own
-    // volume + mute ride here. Standalone stems obey the backing solo as before.
-    const eff = isOverrideTid(tid)
-      ? trackMuted[tid]
-      : trackMuted[tid] || (anyTrackSolo() && !trackSolo[tid])
+    // with ≥1 solo, only soloed stems sound (mute still wins). Applies to every
+    // stem incl. ones also bound as a MIDI override — they stay normal in track mode.
+    const eff = trackMuted[tid] || (anyTrackSolo() && !trackSolo[tid])
     g.gain.value = eff ? 0 : Math.max(0, v == null ? 1 : v)
   }
   function applyAllTrackAudio() { for (const tid of trackGains.keys()) applyTrackAudio(tid) }
@@ -1858,7 +1857,7 @@ export function usePlayback({ props, view, meta, emit }) {
     // metronome
     metroVol, clicks, cycleClick,
     // backing tracks
-    hasBacking, tracks, backingStems, offset, posText, markers, buffersReady, loading,
+    hasBacking, tracks, backingStems, overrideCandidates, offset, posText, markers, buffersReady, loading,
     // MP3 channel overrides (bind an existing backing stem to a MIDI mixer row)
     bindOverride, unbindOverride, isOverrideTid,
     trackName, trackVol, trackMuted, setTrackVolume, toggleTrackMuted, renameTrack,

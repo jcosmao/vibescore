@@ -249,7 +249,7 @@ const {
   cfgOpen, songCur, songDur,
   songVol, setSongVol, songMuted, toggleSongMuted, seekSong,
   metroVol, clicks, cycleClick,
-  hasBacking, tracks, backingStems, offset, posText, markers, buffersReady, loading,
+  hasBacking, tracks, backingStems, overrideCandidates, offset, posText, markers, buffersReady, loading,
   bindOverride, unbindOverride, isOverrideTid,
   trackName, trackVol, trackMuted, setTrackVolume, toggleTrackMuted, renameTrack,
   trackSolo, toggleTrackSolo, trackLevels,
@@ -825,8 +825,8 @@ function tokenizeRow(row) {
             🎵 <span class="ovr-name">{{ ch.override.name }}</span>
             <button class="ovr-del" @click="unbindOverride(ch.override.id)" :disabled="!cw" title="Remove audio override">×</button>
           </span>
-          <button v-else class="ovr-add" :disabled="!cw || !backingStems.length"
-            :title="backingStems.length ? 'Replace this channel with an audio track' : 'Upload an audio track first (backing tracks panel)'"
+          <button v-else class="ovr-add" :disabled="!cw || !overrideCandidates.length"
+            :title="overrideCandidates.length ? 'Replace this channel with an audio track' : 'Upload an audio track first (backing tracks panel)'"
             @click="openOverridePicker(ch.g)">+</button>
         </span>
       </div>
@@ -849,10 +849,9 @@ function tokenizeRow(row) {
     <div class="tpanel-body">
     <div class="tpanel-main">
     <div class="mixer">
-      <!-- per-stem: volume + mute (+ rename / reorder) only. Channel-override
-           stems (bound to a MIDI channel) live in the MIDI mixer, not here. -->
-      <template v-for="(t, i) in tracks" :key="t.id">
-      <div class="stem" v-if="!isOverrideTid(t.id)" :class="{ drop: dragIdx != null && dragIdx !== i }"
+      <!-- every stem lives here; a stem also bound as a MIDI override stays intact
+           (it plays in track mode too) and just gets a 🎹 hint. -->
+      <div class="stem" v-for="(t, i) in tracks" :key="t.id" :class="{ drop: dragIdx != null && dragIdx !== i }"
         @dragover.prevent @drop="onDropStem(i)">
         <span class="grip" :draggable="cw" @dragstart="dragIdx = i" @dragend="dragIdx = null" title="Drag to reorder">⠿</span>
         <button class="chbtn" :class="{ on: trackMuted[t.id] }" @click="toggleTrackMuted(t.id)" :title="trackMuted[t.id] ? 'Unmute' : 'Mute'">M</button>
@@ -863,12 +862,11 @@ function tokenizeRow(row) {
           @keydown.enter="commitEditStem(t.id, $event.target.value)" @blur="commitEditStem(t.id, $event.target.value)"
           v-focus placeholder="Track" />
         <span v-else class="pill" :style="{ background: colorFor(trackName[t.id]) }"
-          @click="startEditStem(t.id)" :title="canEditTrack(t) ? 'Click to rename' : (t.added_by ? 'Uploaded by ' + t.added_by : trackName[t.id])">{{ trackName[t.id] || 'Track' }}</span>
+          @click="startEditStem(t.id)" :title="canEditTrack(t) ? 'Click to rename' : (t.added_by ? 'Uploaded by ' + t.added_by : trackName[t.id])">{{ trackName[t.id] || 'Track' }}<span v-if="isOverrideTid(t.id)" class="ovr-hint" title="Also replaces a MIDI channel">🎹</span></span>
         <input class="stem-vol" type="range" min="0" max="1" step="0.01" :value="trackVol[t.id]" @input="setTrackVolume(t.id, Number($event.target.value))" :title="Math.round((trackVol[t.id] ?? 1) * 100) + '%'" />
         <span class="muted small vpct">{{ Math.round((trackVol[t.id] ?? 1) * 100) }}%</span>
         <button class="del" @click="removeTrack(t.id)" :disabled="!canEditTrack(t)" :title="canEditTrack(t) ? 'Remove this track' : 'Only the uploader can remove this'">×</button>
       </div>
-      </template>
     </div>
     <div class="trow" v-if="source === 'track'"><span class="muted">{{ playing ? '▶' : '⏸' }} {{ posText }}</span></div>
     <div class="trow fields">
@@ -1062,13 +1060,13 @@ function tokenizeRow(row) {
           <button class="ovr-modal-x" @click="closeOverridePicker" title="Close">×</button>
         </div>
         <ul class="ovr-modal-list">
-          <li v-for="t in backingStems" :key="t.id">
+          <li v-for="t in overrideCandidates" :key="t.id">
             <button @click="pickOverride(t.id)">
               <span class="dot" :style="{ background: colorFor(trackName[t.id] || t.name) }"></span>
               🎵 {{ trackName[t.id] || t.name }}
             </button>
           </li>
-          <li v-if="!backingStems.length" class="ovr-modal-empty">No audio tracks. Add one in the backing tracks panel.</li>
+          <li v-if="!overrideCandidates.length" class="ovr-modal-empty">No free audio tracks. Add one in the backing tracks panel.</li>
         </ul>
       </div>
     </div>
@@ -1106,6 +1104,8 @@ function tokenizeRow(row) {
 .metrorow .beat.m0 { opacity: 0.4; }
 .metrorow .beat.m1 { color: var(--fg); border-color: var(--fg); }
 .metrorow .beat.m2 { color: var(--accent); border-color: var(--accent); font-weight: 700; }
+/* hint that a backing stem is also bound as a MIDI channel override */
+.cfgpanel .stem .ovr-hint { margin-left: 5px; font-size: 10px; opacity: 0.85; }
 .tabrow .tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; font-size: 12px;
   border: 1px solid var(--border); border-radius: 12px; cursor: pointer; background: var(--card); color: var(--muted); }
 .tabrow .tag.on { color: var(--fg); border-color: var(--c); background: color-mix(in srgb, var(--c) 14%, var(--card)); }
