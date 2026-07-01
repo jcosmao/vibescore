@@ -260,7 +260,7 @@ const {
   theoTime, fmtTime,
   hasMidi, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
   midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
-  setMidiVolume, setMidiReverb, setMidiChorus, setMidiPan, setMidiOctave, setMidiProgram, gmInstruments, refreshMidiChannels,
+  setMidiVolume, setMidiReverb, setMidiChorus, setMidiPan, setMidiOctave, setMidiProgram, gmInstruments, refreshMidiChannels, moveMidiChannel,
   setMidiBrightness, setMidiDecay,
   soundfontList, soundfontSel, soundfontBusy, loadSoundfonts, switchSoundfont,
   soundfontCatalog, setChannelInstrument, shortFont,
@@ -431,6 +431,9 @@ function startEditStem(tid) {
 }
 function commitEditStem(tid, name) { renameTrack(tid, name); editingTid.value = null }
 function onDropStem(toIdx) { if (dragIdx.value != null) moveTrack(dragIdx.value, toIdx); dragIdx.value = null }
+// MIDI mixer row drag-reorder (mirrors the backing stems).
+const midiDragIdx = ref(null)
+function onMidiDrop(toIdx) { if (midiDragIdx.value != null) moveMidiChannel(midiDragIdx.value, toIdx); midiDragIdx.value = null }
 // prompt for a new tempo snapshot: accept either "80" / "80%" (percent of
 // original) or "90bpm" (absolute target tempo). Pitch is preserved either way.
 function parseTempoInput(str, base) {
@@ -736,12 +739,13 @@ function tokenizeRow(row) {
     <div class="midi-headrow"><span></span><span></span><span></span><span></span><span>track</span><span>instrument</span><span>oct</span><span>vol</span><span>pan</span><span>rev</span><span>cho</span><span>bri</span><span>dec</span><span>audio</span></div>
     <!-- per-instrument mixer: colour / mute / solo / VU / instrument / octave / volume / pan / reverb / chorus -->
     <div class="midi-mixer" v-if="midiChannels.length">
-      <div class="mrow" v-for="ch in midiChannels" :key="ch.g" :class="{ off: ch.muted }">
-        <span class="cdot" :style="{ background: colorFor(ch.name) }" :title="ch.name"></span>
+      <div class="mrow" v-for="(ch, i) in midiChannels" :key="ch.g" :class="{ off: ch.muted, drop: midiDragIdx != null && midiDragIdx !== i }"
+        @dragover.prevent @drop="onMidiDrop(i)">
+        <span class="grip" draggable="true" @dragstart="midiDragIdx = i" @dragend="midiDragIdx = null" title="Drag to reorder">⠿</span>
         <button class="chbtn" :class="{ on: ch.muted }" @click="toggleMidiMute(ch.g)" title="Mute">M</button>
         <button class="chbtn" :class="{ on: ch.solo }" @click="toggleMidiSolo(ch.g)" title="Solo">S</button>
         <span class="vu" :title="'Output level'"><span class="vu-fill" :style="{ width: Math.round((midiLevels[ch.g] || 0) * 100) + '%' }"></span></span>
-        <span class="mtrack" :title="ch.trackName">{{ ch.trackName }}</span>
+        <span class="pill mtrack" :style="{ background: colorFor(ch.trackName) }" :title="ch.trackName">{{ ch.trackName }}</span>
         <span v-if="ch.drum" class="mname">percussion</span>
         <select v-else class="minst" :value="instKey(ch)" @change="onInst(ch, $event.target.value)" title="Instrument">
           <optgroup label="General MIDI">
@@ -1450,8 +1454,13 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .midi-mixer { display: flex; flex-direction: column; gap: 2px; }
 /* every column is fixed or 1fr (never content-`auto`) so empty cells on the drum
    row don't collapse and misalign it. track + instrument share the flexible space. */
-.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: 10px 24px 24px 30px minmax(80px, 1fr) minmax(80px, 1fr) 56px 110px 26px 26px 26px 26px 26px 104px; gap: 7px; align-items: center; }
-.midi-mixer .mtrack { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: 18px 24px 24px 30px minmax(80px, 1fr) minmax(80px, 1fr) 56px minmax(90px, 1fr) 26px 26px 26px 26px 26px 104px; gap: 7px; align-items: center; }
+/* colored track-name pill + drag grip, like the backing stems */
+.midi-mixer .grip { cursor: grab; color: var(--muted); user-select: none; text-align: center; font-size: 13px; }
+.midi-mixer .grip:active { cursor: grabbing; }
+.midi-mixer .mrow.drop { outline: 1px dashed var(--accent); outline-offset: -1px; }
+.midi-mixer .pill { padding: 2px 8px; border-radius: 10px; color: #fff; font-size: 12px; line-height: 1.4;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* track-colour dot, shared look with the backing-stem colour pill */
 .cdot { width: 10px; height: 10px; border-radius: 50%; }
 .midi-mixer .mrow { padding: 2px 0; }

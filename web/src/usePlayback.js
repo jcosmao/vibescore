@@ -1098,6 +1098,7 @@ export function usePlayback({ props, view, meta, emit }) {
   // mute is per channel; solo too. With ≥1 solo, only soloed channels sound.
   const midiMute = new Set()
   const midiSoloSet = new Set()
+  const midiOrder = ref([]) // custom row order (array of channel g); [] = by name
   const midiRev = {}    // g -> reverb send 0..127
   const midiChorusCh = {} // g -> chorus send 0..127
   const midiVol = {}    // g -> channel gain
@@ -1164,7 +1165,13 @@ export function usePlayback({ props, view, meta, emit }) {
         reverb: rev, chorus: cho, pan, octave: oct, program: prog, bright, decay, patch: pt || null,
         override: ov ? { id: ov.id, name: ov.name, offset: ov.offset || 0 } : null,
       }
-    }).sort((a, b) => a.trackName.localeCompare(b.trackName) || a.g - b.g) // ordered by track name
+    }).sort((a, b) => {
+      // custom drag order first (if set), else alphabetical by track name
+      const ia = midiOrder.value.indexOf(a.g)
+      const ib = midiOrder.value.indexOf(b.g)
+      if (ia !== -1 || ib !== -1) return (ia === -1 ? 1e9 : ia) - (ib === -1 ? 1e9 : ib)
+      return a.trackName.localeCompare(b.trackName) || a.g - b.g
+    })
     // keep the MP3 overrides lined up with whatever the mute/solo/tempo state is now.
     resyncOverrides()
   }
@@ -1188,7 +1195,17 @@ export function usePlayback({ props, view, meta, emit }) {
         dc: midiDecay[g] != null ? midiDecay[g] : MIDI_DECAY_DEF,
       }
     }
-    return { master: { ...midiFx }, ch }
+    return { master: { ...midiFx }, ch, order: midiOrder.value }
+  }
+  // reorder mixer rows (drag) by their displayed index; persisted in midi_mix.
+  function moveMidiChannel(fromIdx, toIdx) {
+    const rows = midiChannels.value
+    if (fromIdx < 0 || toIdx < 0 || fromIdx >= rows.length || toIdx >= rows.length || fromIdx === toIdx) return
+    const order = rows.map((r) => r.g)
+    const [x] = order.splice(fromIdx, 1)
+    order.splice(toIdx, 0, x)
+    midiOrder.value = order
+    applyMidiMix(); persistMidiMix()
   }
   function applyMidiMixData(d) {
     // reset everything to defaults first, so nothing leaks between songs
@@ -1197,7 +1214,9 @@ export function usePlayback({ props, view, meta, emit }) {
       for (const k of Object.keys(m)) delete m[k]
     }
     Object.assign(midiFx, MIDI_FX_DEFAULTS)
+    midiOrder.value = []
     if (!d) return
+    if (Array.isArray(d.order)) midiOrder.value = d.order.slice()
     if (d.master && typeof d.master === 'object') Object.assign(midiFx, d.master)
     for (const k of Object.keys(d.ch || {})) {
       const g = Number(k); const c = d.ch[k] || {}
@@ -1762,7 +1781,7 @@ export function usePlayback({ props, view, meta, emit }) {
     // MIDI backing
     hasMidi, midiCur, midiDur, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
     midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
-    setMidiVolume, setMidiReverb, setMidiChorus, setMidiPan, setMidiOctave, setMidiProgram, refreshMidiChannels,
+    setMidiVolume, setMidiReverb, setMidiChorus, setMidiPan, setMidiOctave, setMidiProgram, refreshMidiChannels, moveMidiChannel,
     setMidiBrightness, setMidiDecay,
     soundfontList, soundfontSel, soundfontBusy, loadSoundfonts, switchSoundfont,
     soundfontCatalog, loadCatalog, setChannelInstrument, shortFont,
