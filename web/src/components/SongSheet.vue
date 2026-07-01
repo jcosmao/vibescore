@@ -302,6 +302,9 @@ const chordsByBar = computed(() => flatBars.value.map((b) => {
     return { name, frac, color: chordColor(name) }
   })
 }))
+// section name per play-order bar (empty except on a section's first bar), for
+// the structure tags the tab draws above bars (Intro / Verse / Chorus / Solo…).
+const sectionsByBar = computed(() => flatBars.value.map((b) => b.section || ''))
 async function toggleTab() {
   tabMode.value = !tabMode.value
   if (tabMode.value && !tabData.value && (props.songId != null || props.publicToken)) {
@@ -917,6 +920,7 @@ function tokenizeRow(row) {
 
   <TabView v-if="tabMode && tabTracks.length"
     :tracks="tabTracks" :chords-by-bar="chordsByBar" :lyrics="(tabData && tabData.lyrics) || []"
+    :sections-by-bar="sectionsByBar"
     :current-bar-idx="currentBarIdx" :playhead-frac="playheadFrac"
     :playing="playing" :autoscroll="autoscroll" @seek="onTabSeek" />
 

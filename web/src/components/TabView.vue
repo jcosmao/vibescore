@@ -10,6 +10,7 @@ import { ref, computed, watch, nextTick } from 'vue'
 const props = defineProps({
   tracks: { type: Array, default: () => [] }, // selected track objects (with .color)
   chordsByBar: { type: Array, default: () => [] }, // [barIdx] -> [{ name, frac, color }]
+  sectionsByBar: { type: Array, default: () => [] }, // [barIdx] -> section name ("" = none)
   lyrics: { type: Array, default: () => [] }, // [{ bar, start, text }] sung syllables
   currentBarIdx: { type: Number, default: 0 },
   playheadFrac: { type: Number, default: 0 },
@@ -110,6 +111,8 @@ function rhythm(bar) {
 }
 
 const lineOf = (barIdx) => Math.floor(barIdx / props.barsPerLine)
+// whether the song exposes any structure tags at all (else the lane is hidden)
+const hasSections = computed(() => props.sectionsByBar.some(Boolean))
 
 // --- cursor (imperative) + autoscroll -------------------------------------- //
 // The cursor is positioned by directly setting its style each frame, so the (large)
@@ -166,6 +169,9 @@ const vLyricfit = {
           @click="emit('seek', bar.idx)"
           :title="'Bar ' + (bar.idx + 1)"
         >
+          <!-- structure lane: a tag (Intro / Verse / Chorus / Solo…) on a section's
+               first bar. Always rendered (fixed height) so bars stay aligned. -->
+          <div v-if="hasSections" class="seclane"><span v-if="sectionsByBar[bar.idx]" class="section-tag">{{ sectionsByBar[bar.idx] }}</span></div>
           <!-- chord name(s) for this bar, placed by onset -->
           <div class="chords">
             <span v-for="(c, ci) in (chordsByBar[bar.idx] || [])" :key="ci"
@@ -222,6 +228,13 @@ const vLyricfit = {
    bar's grid at left:-16px, so they share the lines' exact coordinates) */
 .staff { display: flex; align-items: flex-start; padding-left: 18px; }
 /* chord lane above each bar */
+/* structure lane: fixed height on every bar so the staffs stay aligned; only a
+   section's first bar shows a coloured tag (Intro / Verse / Chorus / Solo…). */
+.seclane { position: relative; height: 17px; }
+.section-tag { display: inline-block; font-size: 11px; font-weight: 700; line-height: 1.2;
+  padding: 0 6px; border-radius: 3px; white-space: nowrap; letter-spacing: .2px;
+  color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); }
 .chords { position: relative; height: 16px; }
 .chord { position: absolute; top: 0; transform: translateX(-1px); font-size: 12px; font-weight: 700;
   white-space: nowrap; }

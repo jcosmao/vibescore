@@ -186,6 +186,9 @@ export function usePlayback({ props, view, meta, emit }) {
         // an empty bar sustains the last chord.
         out.push({
           absBar: sec.start_bar + bi,
+          // section name on the section's first bar (Intro/Verse/Chorus/Solo…) so
+          // the tab / grid can tag structure boundaries.
+          section: bi === 0 ? (sec.name || '') : '',
           chord: ch.length ? ch[0] : last,
           chords: ch.length ? ch : (last ? [last] : []),
           durs: bars[bi].durs || [], // per-chord beat durations (for onset placement)
