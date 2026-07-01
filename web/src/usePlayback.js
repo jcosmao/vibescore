@@ -1300,8 +1300,16 @@ export function usePlayback({ props, view, meta, emit }) {
   function stepTempo(d) { tempo.value = tempo.value + d }
 
   // Build the spessasynth player once (fetches the global sf2 + this song's .mid).
+  // Guarded by a shared promise so concurrent callers (a background warm + a Play
+  // click) await the SAME build instead of racing two AudioContexts.
+  let midiBuildPromise = null
   async function ensureMidi() {
     if (midiPlayer) return
+    if (midiBuildPromise) return midiBuildPromise
+    midiBuildPromise = buildMidiPlayer()
+    try { await midiBuildPromise } finally { midiBuildPromise = null }
+  }
+  async function buildMidiPlayer() {
     midiErr.value = ''
     midiLoading.value = true
     try {
@@ -1575,13 +1583,20 @@ export function usePlayback({ props, view, meta, emit }) {
       bpm.value = meta.value.tempo_bpm
       if (!(props.song.backing_sync && props.song.backing_sync.bpm)) trackBpm.value = meta.value.tempo_bpm
     }
-    // Fully warm playback on arrival so the first Play is INSTANT: build the MIDI
-    // player now (the slow part is decoding the soundfont into the worklet, not the
-    // download) and load the .mid. The AudioContext starts suspended until the
-    // first gesture — decoding works fine suspended. Backing stems are decoded
-    // separately by the tracks watcher on mount. Best-effort: if there's no .mid
-    // yet (owner never played) it'll fall back to generate-on-play.
-    ensureMidi().catch(() => { /* no midi yet / will generate on play */ })
+    // Warm playback for a near-instant first Play, in two safe steps:
+    //  1) now: prefetch the (large) soundfont BYTES — pure network, no AudioContext
+    //     (a context created before a user gesture is suspended, and the worklet's
+    //     isReady never resolves while suspended, which would hang the build).
+    //  2) on the first user gesture anywhere: build the full player (context can
+    //     resume then), so by the time Play is clicked it's ready. One-shot.
+    if (pubTok) fetchPublicSoundfont().catch(() => { /* none / not shared */ })
+    else prefetchSoundfont()
+    const warmEvents = ['pointerdown', 'keydown', 'touchstart']
+    const warm = () => {
+      warmEvents.forEach((e) => window.removeEventListener(e, warm))
+      ensureMidi().catch(() => { /* no midi yet / will generate on play */ })
+    }
+    warmEvents.forEach((e) => window.addEventListener(e, warm, { passive: true }))
     window.addEventListener('keydown', onKey)
   })
   onUnmounted(() => {
