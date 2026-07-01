@@ -690,10 +690,19 @@ func (s *Server) generateMidiFile(row store.Song, engineReq, humanReq string) (s
 		return "", echo.NewHTTPError(http.StatusNotImplemented, "no MIDI converter available for this file")
 	}
 	out := s.midiPath(row.ID)
-	_ = os.Remove(out)
 	log.Printf("midi: generating id=%d %q via %s (humanizer=%s)", row.ID, in, engine, humanReq)
 	start := time.Now()
-	if genErr := runMscore(s.mscore, in, out); genErr != nil {
+	// MuseScore 4 is flaky (crashpad/Chromium init races can abort a run that
+	// would otherwise succeed), so retry once before giving up.
+	var genErr error
+	for attempt := 1; attempt <= 2; attempt++ {
+		_ = os.Remove(out)
+		if genErr = runMscore(s.mscore, in, out); genErr == nil {
+			break
+		}
+		log.Printf("midi: generate attempt %d/2 failed id=%d: %v", attempt, row.ID, genErr)
+	}
+	if genErr != nil {
 		_ = os.Remove(out)
 		log.Printf("midi: generate FAILED id=%d after %s: %v", row.ID, time.Since(start), genErr)
 		return "", echo.NewHTTPError(http.StatusInternalServerError, "generation failed: "+genErr.Error())
@@ -812,13 +821,46 @@ func isMIDIFile(path string) bool {
 // writes the file correctly but then hangs on shutdown, so instead of waiting
 // for the process to exit we poll the output: once it's a valid, size-stable
 // MIDI we kill the process and succeed. Fails only if no valid file appears.
+// mscoreNoise are boilerplate lines the MuseScore AppImage prints on every run
+// (found-library listings, pipewire fallback, the locale switch notice). They
+// aren't errors and drown the real signal, so we strip them from diagnostics.
+var mscoreNoise = []string{
+	"/lib/", "findlib:", "AppRun: Using fallback", "libpipewire",
+	"Detected locale", "Qt depends on a UTF-8", "reconfigure your locale",
+	"for more information", "character encoding",
+}
+
+func cleanMscoreLog(s string) string {
+	var keep []string
+	for _, ln := range strings.Split(s, "\n") {
+		t := strings.TrimSpace(ln)
+		if t == "" {
+			continue
+		}
+		noise := false
+		for _, n := range mscoreNoise {
+			if strings.Contains(t, n) {
+				noise = true
+				break
+			}
+		}
+		if !noise {
+			keep = append(keep, t)
+		}
+	}
+	return strings.Join(keep, "; ")
+}
+
 func runMscore(bin, in, out string) error {
 	cmd := exec.Command(bin, "-o", out, in) // #nosec G204 -- no shell; bin is the trusted --mscore server config, in/out are server-derived paths
 	var logbuf bytes.Buffer                 // capture stdout+stderr for diagnosis
 	cmd.Stdout = &logbuf
 	cmd.Stderr = &logbuf
 	tail := func() string {
-		s := logbuf.String()
+		s := cleanMscoreLog(logbuf.String())
+		if s == "" {
+			s = "no diagnostic output"
+		}
 		if len(s) > 800 {
 			s = s[len(s)-800:]
 		}
