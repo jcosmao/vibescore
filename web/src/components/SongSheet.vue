@@ -705,18 +705,6 @@ function tokenizeRow(row) {
         <circle cx="12" cy="12" r="9" /><path d="M9.5 9.2a2.6 2.6 0 1 1 3.6 2.4c-.9.5-1.1 1-1.1 1.9" /><circle cx="12" cy="17" r="0.6" fill="currentColor" />
       </svg>
     </button>
-    <!-- tab track picker: a second row inside the floating bar, only in tab mode -->
-    <div class="tabrow" v-if="tabMode && tabData && tabData.tracks">
-      <button
-        v-for="(t, i) in tabData.tracks" :key="i"
-        class="tag" :class="{ on: tabSelected.includes(i) }"
-        :style="{ '--c': tabColor(i) }"
-        @click="toggleTabTrack(i)" :title="t.isBass ? 'Bass' : 'Guitar'"
-      ><i class="dot" /> {{ t.name }}</button>
-      <span v-if="transposed" class="muted small">original key</span>
-      <span v-if="tabLoading" class="muted small">loading…</span>
-      <span v-if="tabErr" class="muted small taberr">{{ tabErr }}</span>
-    </div>
     <!-- second line: master volume & seekable progress (2/3) + tempo setup & snapshots (1/3) -->
     <div class="masterrow">
       <div class="mr-play">
@@ -765,6 +753,18 @@ function tokenizeRow(row) {
         <button v-for="(m, i) in clicks" :key="i" class="beat" :class="'m' + m"
           @click="cycleClick(i)" :title="['off', 'click', 'accent'][m]">{{ i + 1 }}</button>
       </span>
+    </div>
+    <!-- tab track picker: last line of the floating bar, only in tab mode -->
+    <div class="tabrow" v-if="tabMode && tabData && tabData.tracks">
+      <button
+        v-for="(t, i) in tabData.tracks" :key="i"
+        class="tag" :class="{ on: tabSelected.includes(i) }"
+        :style="{ '--c': tabColor(i) }"
+        @click="toggleTabTrack(i)" :title="t.isBass ? 'Bass' : 'Guitar'"
+      ><i class="dot" /> {{ t.name }}</button>
+      <span v-if="transposed" class="muted small">original key</span>
+      <span v-if="tabLoading" class="muted small">loading…</span>
+      <span v-if="tabErr" class="muted small taberr">{{ tabErr }}</span>
     </div>
   </div>
 
