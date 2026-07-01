@@ -247,6 +247,7 @@ const sectionCells = computed(() => (view.value.sections || []).map((s) => barCe
 const {
   playing, source, trackBpm, tempo, tempoBase, resetTempo, stepTempo, metronome, autoscroll, countIn, startBar, currentBar,
   cfgOpen, songCur, songDur,
+  songVol, setSongVol, songMuted, toggleSongMuted, seekSong,
   metroVol, clicks, cycleClick,
   hasBacking, tracks, backingStems, offset, posText, markers, buffersReady, loading,
   bindOverride, unbindOverride, isOverrideTid,
@@ -691,7 +692,7 @@ function tokenizeRow(row) {
     <span class="muted" v-if="hasLoop">Loop: bar {{ loopStart }}–{{ loopEnd }} <button class="linkbtn" @click="clearLoop" title="Clear loop">clear</button></span>
     <span class="spacer" />
     <button class="pmode ico" :class="{ on: cfgOpen }" @click="cfgOpen = !cfgOpen"
-      :title="source === 'track' ? 'Backing track settings' : 'Metronome settings'">
+      :title="source === 'track' ? 'Backing track settings' : 'MIDI settings'">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z" />
         <circle cx="12" cy="12" r="3" />
@@ -722,6 +723,34 @@ function tokenizeRow(row) {
       <span v-if="tabLoading" class="muted small">loading…</span>
       <span v-if="tabErr" class="muted small taberr">{{ tabErr }}</span>
     </div>
+    <!-- master volume + song progress (seekable): second line of the floating bar -->
+    <div class="masterrow">
+      <button class="mrbtn" :class="{ on: songMuted }" @click="toggleSongMuted"
+        :title="songMuted ? 'Unmute' : 'Mute'" aria-label="Mute">
+        <svg v-if="songMuted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><line x1="22" y1="9" x2="16" y2="15" /><line x1="16" y1="9" x2="22" y2="15" />
+        </svg>
+        <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" /><path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+        </svg>
+      </button>
+      <input class="mrvol" type="range" min="0" max="2" step="0.01" :value="songVol"
+        @input="setSongVol(Number($event.target.value))" :title="'Master volume ' + Math.round(songVol * 100) + '%'" />
+      <input class="mrseek" type="range" min="0" :max="songDur || 0" step="0.01" :value="songCur"
+        @input="seekSong(Number($event.target.value))" :disabled="!songDur" title="Seek" />
+      <span class="mrtime muted small">{{ fmtTime(songCur) }} / {{ fmtTime(songDur) }}</span>
+    </div>
+    <!-- metronome config: third line of the floating bar, only while enabled -->
+    <div class="metrorow" v-if="metronome">
+      <span class="mrlabel muted small">Metronome</span>
+      <label class="mrmetvol muted small" title="Metronome volume">
+        <input type="range" min="-40" max="12" step="1" v-model.number="metroVol" /> {{ metroVol }} dB
+      </label>
+      <span class="beatrow" title="Click a beat: off → click → accent">
+        <button v-for="(m, i) in clicks" :key="i" class="beat" :class="'m' + m"
+          @click="cycleClick(i)" :title="['off', 'click', 'accent'][m]">{{ i + 1 }}</button>
+      </span>
+    </div>
   </div>
 
   <!-- MIDI panel — config for 'midi' source -->
@@ -738,11 +767,8 @@ function tokenizeRow(row) {
       <span v-if="midiLoading || soundfontBusy" class="muted">Loading soundfont…</span>
       <span v-if="midiErr" class="midi-err">{{ midiErr }}</span>
     </div>
-    <!-- master: output volume (slider) + reverb/chorus depth (knobs) -->
+    <!-- master EQ/FX (output volume lives on the floating bar's second line) -->
     <div class="midi-master">
-      <label title="Master output volume (before the limiter)">Vol
-        <input type="range" min="0" max="2" step="0.01" :value="midiFx.gain"
-          @input="midiFx.gain = Number($event.target.value)" /></label>
       <span class="mk"><Knob :model-value="midiFx.bass" @update:model-value="midiFx.bass = $event" :min="0" :max="127" :default="64" color="var(--deg-4)" title="Master bass — low-shelf cut/boost" /><b>Bass</b></span>
       <span class="mk"><Knob :model-value="midiFx.tone" @update:model-value="midiFx.tone = $event" :min="0" :max="127" :default="64" color="var(--deg-2)" title="Master tone — left darker, right brighter" /><b>Tone</b></span>
       <span class="mk"><Knob :model-value="midiFx.reverb" @update:model-value="midiFx.reverb = $event" :min="0" :max="2" :default="1" title="Master reverb" /><b>Rev</b></span>
@@ -822,23 +848,6 @@ function tokenizeRow(row) {
     <div class="tpanel-body">
     <div class="tpanel-main">
     <div class="mixer">
-      <!-- master bus: global seek + volume/mute over every stem -->
-      <div class="stem master">
-        <span class="grip ghost">🎛</span>
-        <button class="chbtn" :class="{ on: masterMuted }" @click="toggleMasterMuted()" :title="masterMuted ? 'Unmute all' : 'Mute all'">M</button>
-        <span></span>
-        <span></span>
-        <span class="pill master-pill">Master</span>
-        <input class="stem-vol" type="range" min="0" max="1" step="0.01" :value="masterVol" @input="setMasterVolume(Number($event.target.value))" :title="Math.round(masterVol * 100) + '%'" />
-        <span class="muted small vpct">{{ Math.round(masterVol * 100) }}%</span>
-        <span class="del ghost"></span>
-        <!-- the only seek: scrubs all stems together -->
-        <div class="seekrow">
-          <input class="seek" type="range" min="0" :max="masterDur || 0" step="0.01" :value="masterCur"
-            @input="seekMaster(Number($event.target.value))" :disabled="!masterDur" />
-          <span class="muted small seektime">{{ fmtTime(masterCur) }} / {{ fmtTime(masterDur) }}</span>
-        </div>
-      </div>
       <!-- per-stem: volume + mute (+ rename / reorder) only. Channel-override
            stems (bound to a MIDI channel) live in the MIDI mixer, not here. -->
       <template v-for="(t, i) in tracks" :key="t.id">
@@ -894,26 +903,6 @@ function tokenizeRow(row) {
       </div>
     </div>
     </div>
-  </div>
-
-  <!-- metronome panel — shared across all sources -->
-  <div class="cfgpanel metropanel" v-if="hasSong && cfgOpen">
-    <div class="metro-body">
-      <span class="col-title">Metronome</span>
-      <label class="cfg-row">Volume <input type="range" min="-40" max="12" step="1" v-model.number="metroVol" /> {{ metroVol }} dB</label>
-      <div class="beats">
-        <span class="pname">Clicks</span>
-        <span class="beatrow">
-          <button
-            v-for="(m, i) in clicks" :key="i"
-            class="beat" :class="'m' + m"
-            @click="cycleClick(i)"
-            :title="['off', 'click', 'accent'][m]"
-          >{{ i + 1 }}</button>
-        </span>
-      </div>
-    </div>
-    <p class="muted small">click a beat: off → click → accent</p>
   </div>
 
   </div><!-- /transport -->
@@ -1092,6 +1081,27 @@ function tokenizeRow(row) {
 .playbar .tabtoggle.on { color: var(--fg); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--card)); }
 .tabrow { flex-basis: 100%; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 4px;
   border-top: 1px solid var(--border); margin-top: 2px; }
+/* master volume + progress: second line of the floating bar */
+.masterrow { flex-basis: 100%; display: flex; align-items: center; gap: 10px; padding-top: 6px;
+  border-top: 1px solid var(--border); margin-top: 4px; }
+.masterrow .mrbtn { flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 26px; border: 1px solid var(--border); border-radius: 6px; background: var(--card);
+  color: var(--fg); cursor: pointer; }
+.masterrow .mrbtn svg { width: 16px; height: 16px; }
+.masterrow .mrbtn.on { color: #e2555a; border-color: #e2555a; }
+.masterrow .mrvol { flex: none; width: 96px; }
+.masterrow .mrseek { flex: 1 1 auto; min-width: 120px; accent-color: var(--accent); }
+.masterrow .mrtime { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* metronome config: third line of the floating bar (only while enabled) */
+.metrorow { flex-basis: 100%; display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding-top: 6px; border-top: 1px solid var(--border); margin-top: 4px; }
+.metrorow .mrmetvol { display: inline-flex; align-items: center; gap: 6px; }
+.metrorow .mrmetvol input { width: 110px; }
+.metrorow .beatrow { display: flex; gap: 5px; flex-wrap: wrap; }
+.metrorow .beat { width: 26px; height: 26px; padding: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.metrorow .beat.m0 { opacity: 0.4; }
+.metrorow .beat.m1 { color: var(--fg); border-color: var(--fg); }
+.metrorow .beat.m2 { color: var(--accent); border-color: var(--accent); font-weight: 700; }
 .tabrow .tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; font-size: 12px;
   border: 1px solid var(--border); border-radius: 12px; cursor: pointer; background: var(--card); color: var(--muted); }
 .tabrow .tag.on { color: var(--fg); border-color: var(--c); background: color-mix(in srgb, var(--c) 14%, var(--card)); }
@@ -1392,8 +1402,6 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .transport > .cfgpanel:last-child { border-radius: 0 0 10px 10px; }
 .cfgpanel .col-title { color: var(--fg); font-weight: 600; }
 /* shared metronome panel: volume + click pattern on one row */
-.metropanel .metro-body { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
-.metropanel .metro-body .col-title { margin-right: 4px; }
 /* tempo snapshot tabs */
 .tempotabs { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .ttab {

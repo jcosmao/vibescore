@@ -590,6 +590,43 @@ export function usePlayback({ props, view, meta, emit }) {
   }
   function seekMaster(v) { seekTo(v) }
 
+  // --- unified master (volume + mute + seek) for the floating transport bar -----
+  // Both sources have a master output; expose one control that dispatches to the
+  // MIDI master gain or the backing master bus depending on the active source.
+  let midiPrevGain = 0.8
+  const songVol = computed(() => (source.value === 'midi' ? midiFx.gain : masterVol.value))
+  function setSongVol(v) {
+    const vv = Math.max(0, v)
+    if (source.value === 'midi') midiFx.gain = vv
+    else setMasterVolume(vv)
+  }
+  const songMuted = computed(() => (source.value === 'midi' ? midiFx.gain === 0 : masterMuted.value))
+  function toggleSongMuted() {
+    if (source.value === 'midi') {
+      if (midiFx.gain > 0) { midiPrevGain = midiFx.gain; midiFx.gain = 0 }
+      else midiFx.gain = midiPrevGain || 0.8
+    } else toggleMasterMuted()
+  }
+  // seek the active source to song-time t (seconds). Live while playing; when the
+  // MIDI is paused/unbuilt, it moves the start bar so the next play begins there.
+  function seekSong(t) {
+    if (source.value === 'midi') {
+      const tt = Math.max(0, Math.min(midiDur.value || t, t))
+      if (midiPlayer && playing.value) {
+        midiPlayer.seq.currentTime = tt
+        midiCur.value = midiPlayer.currentTime
+        resyncClicks(); resyncOverrides()
+      } else {
+        const ab = midiBarFromTime(tt)
+        startBar.value = ab; currentBar.value = ab
+        currentBarIdx.value = Math.max(0, idxOfBar(ab))
+        midiCur.value = tt
+      }
+    } else if (source.value === 'track' && hasBacking.value) {
+      seekTo(t)
+    }
+  }
+
   // load saved sync (offset, trackBpm, markers)
   {
     const s = props.song.backing_sync
@@ -1754,7 +1791,9 @@ export function usePlayback({ props, view, meta, emit }) {
   }
   function onKey(e) {
     const el = document.activeElement
-    if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return
+    if (el && /^(INPUT|TEXTAREA|SELECT|VIDEO)$/.test(el.tagName)) return
+    // a video "cinema" overlay owns the keyboard while open (its own play/space)
+    if (document.querySelector('.cinema')) return
     switch (e.code) {
       case 'Space': e.preventDefault(); togglePlay(); break
       case 'ArrowRight': e.preventDefault(); navBar(1); break
@@ -1807,6 +1846,8 @@ export function usePlayback({ props, view, meta, emit }) {
     cfgOpen,
     // unified transport time (file position for MIDI, audio clock for track)
     songCur, songDur,
+    // unified master (volume/mute/seek) for the floating-bar second line
+    songVol, setSongVol, songMuted, toggleSongMuted, seekSong,
     // metronome
     metroVol, clicks, cycleClick,
     // backing tracks

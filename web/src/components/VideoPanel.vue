@@ -18,6 +18,8 @@ function fileUrl(v) {
 }
 
 const vFocus = { mounted: (el) => el.focus() }
+// focus the cinema <video> so the spacebar toggles ITS playback (not the song's)
+const vVfocus = { mounted: (el) => setTimeout(() => el.focus(), 0) }
 const list = ref([])
 watch(() => props.videos, (v) => { list.value = (v || []).slice() }, { immediate: true })
 
@@ -71,7 +73,7 @@ function onKey(e) { if (e.key === 'Escape') closeCinema() }
       <ul class="vlist" v-if="list.length">
         <li v-for="v in list" :key="v.id">
           <button class="vplay" @click="play(v)" title="Play" aria-label="Play">
-            <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.87l11-6.5a1 1 0 0 0 0-1.74l-11-6.5A1 1 0 0 0 8 5.5z" fill="currentColor"/></svg>
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.87l11-6.5a1 1 0 0 0 0-1.74l-11-6.5A1 1 0 0 0 8 5.5z" fill="#f5c518"/></svg>
           </button>
           <input v-if="editingId === v.id" class="vname-edit" :value="v.name"
             v-focus @keydown.enter="onRename(v, $event.target.value)" @blur="onRename(v, $event.target.value)" />
@@ -97,7 +99,7 @@ function onKey(e) { if (e.key === 'Escape') closeCinema() }
           <span class="cinema-title">{{ active.name || 'clip' }}</span>
           <button class="cinema-close" @click="closeCinema" title="Close (Esc)">×</button>
         </div>
-        <video :src="fileUrl(active)" controls autoplay playsinline></video>
+        <video :src="fileUrl(active)" controls autoplay playsinline v-vfocus></video>
       </div>
     </div>
   </Teleport>
@@ -115,10 +117,10 @@ function onKey(e) { if (e.key === 'Escape') closeCinema() }
 .vlist { list-style: none; padding: 0; margin: 0 0 8px; display: flex; flex-direction: column; gap: 4px; }
 .vlist li { display: flex; align-items: center; gap: 8px; }
 .vplay { display: inline-flex; align-items: center; justify-content: center; flex: none;
-  width: 26px; height: 26px; border: none; border-radius: 50%; background: var(--accent);
-  color: #fff; cursor: pointer; padding-left: 2px; transition: transform .1s, filter .1s; }
-.vplay:hover { transform: scale(1.08); filter: brightness(1.08); }
-.vplay:active { transform: scale(0.96); }
+  width: 28px; height: 28px; border: none; border-radius: 50%; background: none;
+  cursor: pointer; transition: transform .1s, filter .1s; }
+.vplay:hover { transform: scale(1.12); filter: drop-shadow(0 0 3px rgba(245, 197, 24, 0.6)); }
+.vplay:active { transform: scale(0.95); }
 .vplay svg { display: block; }
 .vname { cursor: pointer; }
 .vname:hover { color: var(--accent); }
