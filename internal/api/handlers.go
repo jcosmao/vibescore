@@ -496,6 +496,10 @@ func (s *Server) updateBackingTrack(c echo.Context) error {
 		Name   *string  `json:"name"`
 		Volume *float64 `json:"volume"`
 		Muted  *bool    `json:"muted"`
+		// midi_channel: absent = leave as-is, null = unbind override, int = bind
+		// the track as that channel's override.
+		MidiChannel json.RawMessage `json:"midi_channel"`
+		Offset      *float64        `json:"offset"`
 	}
 	if err := c.Bind(&body); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
@@ -512,6 +516,24 @@ func (s *Server) updateBackingTrack(c echo.Context) error {
 	}
 	if err := s.st.UpdateBackingTrack(tid, name, vol, muted); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	if len(body.MidiChannel) > 0 {
+		var ch *int
+		if string(body.MidiChannel) != "null" {
+			var v int
+			if err := json.Unmarshal(body.MidiChannel, &v); err != nil {
+				return echo.NewHTTPError(http.StatusBadRequest, "invalid midi_channel")
+			}
+			ch = &v
+		}
+		if err := s.st.SetBackingTrackChannel(tid, ch); err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+		}
+	}
+	if body.Offset != nil {
+		if err := s.st.SetBackingTrackOffset(tid, *body.Offset); err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+		}
 	}
 	return c.NoContent(http.StatusNoContent)
 }

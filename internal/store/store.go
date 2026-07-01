@@ -105,7 +105,9 @@ CREATE TABLE IF NOT EXISTS backing_tracks (
   volume   REAL NOT NULL DEFAULT 1,
   muted    INTEGER NOT NULL DEFAULT 0,
   sort     INTEGER NOT NULL DEFAULT 0,
-  added_by TEXT NOT NULL DEFAULT ''
+  added_by TEXT NOT NULL DEFAULT '',
+  midi_channel INTEGER,
+  offset   REAL NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_backing_song ON backing_tracks(song_id);
 CREATE TABLE IF NOT EXISTS videos (
@@ -176,6 +178,11 @@ func Open(path string) (*Store, error) {
 	_, _ = db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_songs_share_token ON songs(share_token) WHERE share_token IS NOT NULL`)
 	// Ownership of backing tracks (empty for tracks added before multi-user).
 	_, _ = db.Exec(`ALTER TABLE backing_tracks ADD COLUMN added_by TEXT NOT NULL DEFAULT ''`)
+	// Channel override: when midi_channel is set, the track replaces that MIDI
+	// channel during MIDI playback (mutes it, plays this MP3 in sync) instead of
+	// being a standalone whole-song stem. offset nudges the MP3 vs the MIDI clock.
+	_, _ = db.Exec(`ALTER TABLE backing_tracks ADD COLUMN midi_channel INTEGER`)
+	_, _ = db.Exec(`ALTER TABLE backing_tracks ADD COLUMN offset REAL NOT NULL DEFAULT 0`)
 	// Seed the multi-track table from the legacy single backing column, so songs
 	// indexed before multi-track support keep their existing backing as track 1.
 	_, _ = db.Exec(`INSERT INTO backing_tracks (song_id, name, filename, volume, muted, sort)
@@ -670,11 +677,30 @@ type BackingTrack struct {
 	Muted    bool    `json:"muted"`
 	Sort     int     `json:"sort"`
 	AddedBy  string  `json:"added_by"` // SSO user who uploaded it ("" = legacy/local)
+	// MidiChannel, when non-nil, makes this track a channel override: it replaces
+	// that MIDI channel during MIDI playback instead of being a standalone stem.
+	MidiChannel *int    `json:"midi_channel"`
+	Offset      float64 `json:"offset"` // seconds to nudge the MP3 vs the MIDI clock
 }
+
+// scanBackingTrack scans a row into t, mapping a NULL midi_channel to nil.
+func scanBackingTrack(sc interface{ Scan(...any) error }, t *BackingTrack) error {
+	var ch sql.NullInt64
+	if err := sc.Scan(&t.ID, &t.SongID, &t.Name, &t.Filename, &t.Volume, &t.Muted, &t.Sort, &t.AddedBy, &ch, &t.Offset); err != nil {
+		return err
+	}
+	if ch.Valid {
+		v := int(ch.Int64)
+		t.MidiChannel = &v
+	}
+	return nil
+}
+
+const backingCols = `id, song_id, name, filename, volume, muted, sort, added_by, midi_channel, offset`
 
 // BackingTracks returns a song's backing tracks ordered by sort then id.
 func (s *Store) BackingTracks(songID int64) ([]BackingTrack, error) {
-	rows, err := s.db.Query(`SELECT id, song_id, name, filename, volume, muted, sort, added_by
+	rows, err := s.db.Query(`SELECT `+backingCols+`
 FROM backing_tracks WHERE song_id = ? ORDER BY sort, id`, songID)
 	if err != nil {
 		return nil, err
@@ -683,7 +709,7 @@ FROM backing_tracks WHERE song_id = ? ORDER BY sort, id`, songID)
 	var out []BackingTrack
 	for rows.Next() {
 		var t BackingTrack
-		if err := rows.Scan(&t.ID, &t.SongID, &t.Name, &t.Filename, &t.Volume, &t.Muted, &t.Sort, &t.AddedBy); err != nil {
+		if err := scanBackingTrack(rows, &t); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -694,8 +720,8 @@ FROM backing_tracks WHERE song_id = ? ORDER BY sort, id`, songID)
 // GetBackingTrack returns a single backing track by id.
 func (s *Store) GetBackingTrack(id int64) (BackingTrack, error) {
 	var t BackingTrack
-	err := s.db.QueryRow(`SELECT id, song_id, name, filename, volume, muted, sort, added_by
-FROM backing_tracks WHERE id = ?`, id).Scan(&t.ID, &t.SongID, &t.Name, &t.Filename, &t.Volume, &t.Muted, &t.Sort, &t.AddedBy)
+	err := scanBackingTrack(s.db.QueryRow(`SELECT `+backingCols+`
+FROM backing_tracks WHERE id = ?`, id), &t)
 	return t, err
 }
 
@@ -729,6 +755,27 @@ func (s *Store) UpdateBackingTrack(id int64, name string, volume float64, muted 
 	defer s.wmu.Unlock()
 	_, err := s.db.Exec(`UPDATE backing_tracks SET name = ?, volume = ?, muted = ? WHERE id = ?`,
 		name, volume, muted, id)
+	return err
+}
+
+// SetBackingTrackChannel binds (ch non-nil) or unbinds (nil) a track as the
+// override for a MIDI channel.
+func (s *Store) SetBackingTrackChannel(id int64, ch *int) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	var v any
+	if ch != nil {
+		v = *ch
+	}
+	_, err := s.db.Exec(`UPDATE backing_tracks SET midi_channel = ? WHERE id = ?`, v, id)
+	return err
+}
+
+// SetBackingTrackOffset sets a track's MP3-vs-MIDI nudge in seconds.
+func (s *Store) SetBackingTrackOffset(id int64, offset float64) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`UPDATE backing_tracks SET offset = ? WHERE id = ?`, offset, id)
 	return err
 }
 

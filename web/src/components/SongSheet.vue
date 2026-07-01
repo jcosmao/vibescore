@@ -249,6 +249,7 @@ const {
   cfgOpen, songCur, songDur,
   metroVol, clicks, cycleClick,
   hasBacking, tracks, offset, posText, markers, buffersReady, loading,
+  bindOverride, removeOverride, setOverrideOffset,
   trackName, trackVol, trackMuted, setTrackVolume, toggleTrackMuted, renameTrack,
   trackSolo, toggleTrackSolo, trackLevels,
   moveTrack, colorFor,
@@ -732,7 +733,7 @@ function tokenizeRow(row) {
       <span class="mk"><Knob :model-value="midiFx.reverb" @update:model-value="midiFx.reverb = $event" :min="0" :max="2" :default="1" title="Master reverb" /><b>Rev</b></span>
       <span class="mk"><Knob :model-value="midiFx.chorus" @update:model-value="midiFx.chorus = $event" :min="0" :max="2" :default="1" title="Master chorus" /><b>Cho</b></span>
     </div>
-    <div class="midi-headrow"><span></span><span></span><span></span><span></span><span>instrument</span><span>oct</span><span>vol</span><span>pan</span><span>rev</span><span>cho</span><span>bri</span><span>dec</span></div>
+    <div class="midi-headrow"><span></span><span></span><span></span><span></span><span>instrument</span><span>oct</span><span>vol</span><span>pan</span><span>rev</span><span>cho</span><span>bri</span><span>dec</span><span>audio</span></div>
     <!-- per-instrument mixer: colour / mute / solo / VU / instrument / octave / volume / pan / reverb / chorus -->
     <div class="midi-mixer" v-if="midiChannels.length">
       <div class="mrow" v-for="ch in midiChannels" :key="ch.g" :class="{ off: ch.muted }">
@@ -762,6 +763,21 @@ function tokenizeRow(row) {
         <Knob :model-value="ch.chorus ?? 0" @update:model-value="setMidiChorus(ch.g, $event)" :min="0" :max="127" :default="0" color="var(--deg-3)" title="Chorus send" />
         <Knob :model-value="ch.bright ?? 64" @update:model-value="setMidiBrightness(ch.g, $event)" :min="0" :max="127" :default="64" color="var(--deg-2)" title="Brightness — filter cutoff (open weak voices up)" />
         <Knob :model-value="ch.decay ?? 64" @update:model-value="setMidiDecay(ch.g, $event)" :min="0" :max="127" :default="64" color="var(--deg-4)" title="Decay — note release time" />
+        <!-- MP3 override: replace this channel's synth sound with a recording -->
+        <span v-if="ch.drum" class="movr"></span>
+        <span v-else class="movr">
+          <template v-if="ch.override">
+            <span class="ovr-name" :title="'Audio override: ' + ch.override.name + ' — synth muted, plays this MP3 in sync'">🎵 {{ ch.override.name }}</span>
+            <span class="ovr-off" title="Nudge the MP3 vs the MIDI grid (ms)">
+              <button @click="setOverrideOffset(ch.override.id, Number((ch.override.offset - 0.01).toFixed(3)))" :disabled="!cw">−</button>
+              <b>{{ Math.round((ch.override.offset || 0) * 1000) }}</b>
+              <button @click="setOverrideOffset(ch.override.id, Number((ch.override.offset + 0.01).toFixed(3)))" :disabled="!cw">+</button>
+            </span>
+            <button class="ovr-del" @click="removeOverride(ch.override.id)" :disabled="!cw" title="Remove audio override">×</button>
+          </template>
+          <label v-else class="ovr-add" :class="{ disabled: !cw }" title="Override this channel with a recorded audio track (MP3)">🎵+
+            <input type="file" accept="audio/*" @change="bindOverride(ch.g, $event)" :disabled="!cw" hidden /></label>
+        </span>
       </div>
       <div class="trow"><button @click="midiUnmuteAll">Unmute all</button></div>
     </div>
@@ -810,9 +826,10 @@ function tokenizeRow(row) {
           <span class="muted small seektime">{{ fmtTime(masterCur) }} / {{ fmtTime(masterDur) }}</span>
         </div>
       </div>
-      <!-- per-stem: volume + mute (+ rename / reorder) only -->
-      <div class="stem" :class="{ drop: dragIdx != null && dragIdx !== i }"
-        v-for="(t, i) in tracks" :key="t.id"
+      <!-- per-stem: volume + mute (+ rename / reorder) only. Channel-override
+           stems (bound to a MIDI channel) live in the MIDI mixer, not here. -->
+      <template v-for="(t, i) in tracks" :key="t.id">
+      <div class="stem" v-if="t.midi_channel == null" :class="{ drop: dragIdx != null && dragIdx !== i }"
         @dragover.prevent @drop="onDropStem(i)">
         <span class="grip" :draggable="cw" @dragstart="dragIdx = i" @dragend="dragIdx = null" title="Drag to reorder">⠿</span>
         <button class="chbtn" :class="{ on: trackMuted[t.id] }" @click="toggleTrackMuted(t.id)" :title="trackMuted[t.id] ? 'Unmute' : 'Mute'">M</button>
@@ -828,6 +845,7 @@ function tokenizeRow(row) {
         <span class="muted small vpct">{{ Math.round((trackVol[t.id] ?? 1) * 100) }}%</span>
         <button class="del" @click="removeTrack(t.id)" :disabled="!canEditTrack(t)" :title="canEditTrack(t) ? 'Remove this track' : 'Only the uploader can remove this'">×</button>
       </div>
+      </template>
     </div>
     <div class="trow" v-if="source === 'track'"><span class="muted">{{ playing ? '▶' : '⏸' }} {{ posText }}</span></div>
     <div class="trow fields">
@@ -1424,7 +1442,7 @@ h3.fold.open .caret { transform: rotate(90deg); }
 /* colour | M | S | VU | instrument | octave | volume | pan | reverb | chorus */
 .midi-mixer, .midi-headrow { max-width: 800px; }
 .midi-mixer { display: flex; flex-direction: column; gap: 2px; }
-.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: 10px auto auto 30px minmax(70px, 1fr) auto 120px 26px 26px 26px 26px 26px; gap: 7px; align-items: center; }
+.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: 10px auto auto 30px minmax(70px, 1fr) auto 120px 26px 26px 26px 26px 26px minmax(90px, auto); gap: 7px; align-items: center; }
 /* track-colour dot, shared look with the backing-stem colour pill */
 .cdot { width: 10px; height: 10px; border-radius: 50%; }
 .midi-mixer .mrow { padding: 2px 0; }
@@ -1441,6 +1459,19 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .midi-mixer .mname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .midi-mixer .mrow.off .mname { opacity: .4; }
 .midi-mixer .mvol { width: 100%; }
+/* MP3 channel override control (per MIDI mixer row) */
+.midi-mixer .movr { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; min-width: 0; }
+.midi-mixer .ovr-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px; color: var(--accent); }
+.midi-mixer .ovr-off { display: inline-flex; align-items: center; gap: 2px; color: var(--muted); }
+.midi-mixer .ovr-off button { width: 16px; height: 16px; padding: 0; line-height: 1; border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 4px; cursor: pointer; }
+.midi-mixer .ovr-off button:disabled { opacity: .3; cursor: default; }
+.midi-mixer .ovr-off b { min-width: 22px; text-align: center; }
+.midi-mixer .ovr-add { cursor: pointer; color: var(--muted); border: 1px dashed var(--border); border-radius: 6px; padding: 1px 5px; white-space: nowrap; }
+.midi-mixer .ovr-add:hover { color: var(--fg); border-color: var(--accent); }
+.midi-mixer .ovr-add.disabled { opacity: .4; cursor: default; pointer-events: none; }
+.midi-mixer .ovr-del { border: none; background: none; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px; }
+.midi-mixer .ovr-del:hover { color: #e2555a; }
+.midi-mixer .ovr-del:disabled { opacity: .3; cursor: default; }
 .midi-master { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; margin: 4px 0 8px; max-width: 560px; }
 .midi-master label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .midi-master input[type=range] { width: 110px; }
