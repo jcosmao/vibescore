@@ -175,14 +175,23 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
   seq.loadNewSongList([{ binary: midiBuf }])
   seq.pause() // don't auto-start; wait for an explicit play()
 
-  // Channels actually used by the file (across all ports), for the mixer.
+  // Channels actually used by the file (across all ports), for the mixer. GP
+  // helper tracks (named "@$Chords$@", "@$Strumming$@") are comping/strum guides,
+  // not real instruments — drop them from the mixer and mute their channels so
+  // they neither show as rows nor sound. A channel shared with a real track is
+  // kept (only channels used exclusively by helper tracks are dropped).
   const offsets = mid.portChannelOffsetMap || []
-  const usedSet = new Set()
+  const isHelper = (t) => typeof t.name === 'string' && t.name.startsWith('@$')
+  const realSet = new Set()
+  const helperSet = new Set()
   for (const t of (mid.tracks || [])) {
     const base = offsets[t.port] || 0
-    for (const ch of (t.channels || [])) usedSet.add(base + ch)
+    const target = isHelper(t) ? helperSet : realSet
+    for (const ch of (t.channels || [])) target.add(base + ch)
   }
-  const channels = [...usedSet].sort((a, b) => a - b)
+  const channels = [...realSet].sort((a, b) => a - b)
+  // channels only helper tracks touch — muted after load so they stay silent.
+  const mutedChannels = [...helperSet].filter((g) => !realSet.has(g))
   // First program-change per channel, read straight from the file, so instrument
   // names show immediately (no need to play first). status 0xC0 = programChange.
   const program = {}
@@ -236,6 +245,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     synth,
     seq,
     channels,
+    mutedChannels, // helper-track channels to keep muted (not shown in the mixer)
     midiBpm,
     ppq: mid.timeDivision,
     // tick -> seconds on the file's own timeline (accounts for tempo changes).

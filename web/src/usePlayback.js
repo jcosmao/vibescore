@@ -1113,6 +1113,9 @@ export function usePlayback({ props, view, meta, emit }) {
   function autoPan(i, n) { return n <= 1 ? 0 : -0.6 + 1.2 * (i / (n - 1)) }
   function applyMidiMix() {
     if (!midiPlayer) return
+    // keep GP helper-track channels (@$Chords$@ / @$Strumming$@) silent — they're
+    // excluded from the mixer rows but still exist in the synth.
+    for (const g of (midiPlayer.mutedChannels || [])) midiPlayer.setMute(g, true)
     const anySolo = midiSoloSet.size > 0
     const rows = midiPlayer.channelInfo()
     const melodic = rows.filter((r) => !r.drum)
