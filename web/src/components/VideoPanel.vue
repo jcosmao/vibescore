@@ -70,7 +70,9 @@ function onKey(e) { if (e.key === 'Escape') closeCinema() }
       <p v-if="err" class="verr">{{ err }}</p>
       <ul class="vlist" v-if="list.length">
         <li v-for="v in list" :key="v.id">
-          <button class="vplay" @click="play(v)" title="Play">▶</button>
+          <button class="vplay" @click="play(v)" title="Play" aria-label="Play">
+            <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.87l11-6.5a1 1 0 0 0 0-1.74l-11-6.5A1 1 0 0 0 8 5.5z" fill="currentColor"/></svg>
+          </button>
           <input v-if="editingId === v.id" class="vname-edit" :value="v.name"
             v-focus @keydown.enter="onRename(v, $event.target.value)" @blur="onRename(v, $event.target.value)" />
           <span v-else class="vname" @click="play(v)">{{ v.name || 'clip' }}</span>
@@ -112,8 +114,12 @@ function onKey(e) { if (e.key === 'Escape') closeCinema() }
 .verr { color: #e2555a; font-size: 12px; }
 .vlist { list-style: none; padding: 0; margin: 0 0 8px; display: flex; flex-direction: column; gap: 4px; }
 .vlist li { display: flex; align-items: center; gap: 8px; }
-.vplay { width: 26px; height: 24px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg);
-  color: var(--fg); cursor: pointer; }
+.vplay { display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 26px; height: 26px; border: none; border-radius: 50%; background: var(--accent);
+  color: #fff; cursor: pointer; padding-left: 2px; transition: transform .1s, filter .1s; }
+.vplay:hover { transform: scale(1.08); filter: brightness(1.08); }
+.vplay:active { transform: scale(0.96); }
+.vplay svg { display: block; }
 .vname { cursor: pointer; }
 .vname:hover { color: var(--accent); }
 .vname-edit { font-size: 13px; padding: 2px 5px; }
