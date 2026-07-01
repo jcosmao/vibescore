@@ -119,10 +119,22 @@ type LyricChord struct {
 	Chord string `json:"chord"`
 }
 
-// Lyrics is a section's lyric block plus the chord changes anchored inside it.
+// LyricSyl anchors a syllable (by its character offset in the section's lyric
+// text) to the absolute bar it is actually SUNG in. Unlike LyricChord.Pos (a
+// chord anchored near a syllable), this is the real per-syllable timing, so the
+// karaoke highlight lands on the right bar even when a section's only phrase sits
+// late (chord-derived bars would light it from the section start).
+type LyricSyl struct {
+	Pos int `json:"pos"`
+	Bar int `json:"bar"`
+}
+
+// Lyrics is a section's lyric block plus the chord changes anchored inside it,
+// and the per-syllable bar map used to drive the karaoke highlight.
 type Lyrics struct {
 	Text   string       `json:"text"`
 	Chords []LyricChord `json:"chords"`
+	Syls   []LyricSyl   `json:"syls,omitempty"`
 }
 
 // Section is one structural part of the song (Intro, Verse, Chorus, ...).

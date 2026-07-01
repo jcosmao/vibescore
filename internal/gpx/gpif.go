@@ -610,7 +610,17 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 				ji = n - 1
 			}
 		}
-		sections[bd.idx].Lyrics = &Lyrics{Text: txt, Chords: cleaned}
+		// Per-syllable bars (section-relative char offset -> real sung bar), from the
+		// authoritative per-beat map. The karaoke highlight uses these directly, so a
+		// late single phrase lights its actual bar rather than the section start.
+		var syls []LyricSyl
+		for _, v := range vals {
+			if a <= v.off && v.off < b {
+				syls = append(syls, LyricSyl{Pos: v.off - a, Bar: v.bar + 1}) // 0-based master bar -> 1-based grid bar
+			}
+		}
+		sort.Slice(syls, func(i, j int) bool { return syls[i].Pos < syls[j].Pos })
+		sections[bd.idx].Lyrics = &Lyrics{Text: txt, Chords: cleaned, Syls: syls}
 	}
 
 	// ---- signatures & tempo ----

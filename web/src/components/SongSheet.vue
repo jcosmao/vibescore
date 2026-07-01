@@ -488,13 +488,20 @@ function lyricLines(sec) {
   const barOfChord = []
   for (const b of (sec.bars || [])) for (const _ of (b.chords || [])) barOfChord.push(b.bar)
   const posBar = {}
-  // Keep the FIRST bar for a given char position: several chords can share a
-  // pos (e.g. an intro whose repeated lyric carries no positional info, so every
-  // chord lands at pos 0). Overwriting would tag the text with the last/late bar
-  // and shift the highlight forward.
-  ;(lyrics.chords || []).forEach((c, i) => {
-    if (i < barOfChord.length && posBar[c.pos] == null) posBar[c.pos] = barOfChord[i]
-  })
+  // Prefer the real per-syllable bars (lyrics.syls): the karaoke highlight then
+  // lands on the bar each syllable is actually SUNG in. Chord-derived bars (below)
+  // are only a fallback for old data — they mis-fire when a section's single phrase
+  // sits late (the early chords anchor to it and light the section start instead).
+  if (lyrics.syls && lyrics.syls.length) {
+    for (const s of lyrics.syls) if (posBar[s.pos] == null) posBar[s.pos] = s.bar
+  } else {
+    // lyrics.chords are the section's bar-grid chords in order, so pairing them
+    // with the bars that emit those chords gives each chord offset its bar. Keep
+    // the FIRST bar for a given char position (several chords can share a pos).
+    ;(lyrics.chords || []).forEach((c, i) => {
+      if (i < barOfChord.length && posBar[c.pos] == null) posBar[c.pos] = barOfChord[i]
+    })
+  }
   const out = []
   let offset = 0
   let curBar = sec.start_bar // carries across lines where a group has no chord
