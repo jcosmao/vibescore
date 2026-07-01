@@ -665,11 +665,17 @@ export function usePlayback({ props, view, meta, emit }) {
       speed.value = nv
     }
   }
+  // apply a speed factor (1 = original) to the MIDI tempo too, so snapshots are
+  // GLOBAL: one preset drives both the backing stems and the MIDI playback.
+  function applyMidiSpeedFactor(s) {
+    if (midiBpm.value > 0) midiTempo.value = Math.round(midiBpm.value * s)
+  }
   function selectVariant(id) {
     const v = variantById(id)
     if (!v) return
     activeVariant.value = id
-    setSpeed(v.speed)
+    setSpeed(v.speed)            // backing stems (pitch-preserving)
+    applyMidiSpeedFactor(v.speed) // MIDI tempo (also re-anchors overrides via its watch)
   }
   function addVariant(name, spd) {
     const s = Math.max(0.25, Math.min(2, spd || 1))
@@ -1560,7 +1566,8 @@ export function usePlayback({ props, view, meta, emit }) {
       // Default the playback tempo to the SONG's tempo (the .mid is generated from
       // the .gp, so they should match); playback rate then maps it onto the file's
       // own embedded tempo. Falls back to the file tempo if the song has none.
-      if (!midiTempo.value) midiTempo.value = Math.round(midiBpm.value) // keep the .mid's own tempo
+      // honour an active tempo snapshot when the player is (re)built
+      if (!midiTempo.value) midiTempo.value = Math.round(midiBpm.value * (speed.value || 1))
       buildMidiBarTimes()
       // load any cross-font instruments this song uses (resets the synth), then
       // (re)apply the full mix so nothing is left on the reset defaults.

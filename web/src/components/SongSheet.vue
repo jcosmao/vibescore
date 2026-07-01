@@ -452,7 +452,7 @@ function parseTempoInput(str, base) {
   return p > 0 ? p / 100 : 0
 }
 function newVariant() {
-  const base = trackBpm.value || 120
+  const base = tempoBase.value || trackBpm.value || 120
   const inp = prompt(`New tempo snapshot — % of original (e.g. 80) or a tempo (e.g. 90bpm).\nOriginal ≈ ${base} bpm:`, '80')
   if (inp == null) return
   const s = parseTempoInput(inp, base)
@@ -723,22 +723,34 @@ function tokenizeRow(row) {
       <span v-if="tabLoading" class="muted small">loading…</span>
       <span v-if="tabErr" class="muted small taberr">{{ tabErr }}</span>
     </div>
-    <!-- master volume + song progress (seekable): second line of the floating bar -->
+    <!-- second line: tempo snapshots (1/3) + master volume & seekable progress (2/3) -->
     <div class="masterrow">
-      <button class="mrbtn" :class="{ on: songMuted }" @click="toggleSongMuted"
-        :title="songMuted ? 'Unmute' : 'Mute'" aria-label="Mute">
-        <svg v-if="songMuted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><line x1="22" y1="9" x2="16" y2="15" /><line x1="16" y1="9" x2="22" y2="15" />
-        </svg>
-        <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" /><path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-        </svg>
-      </button>
-      <input class="mrvol" type="range" min="0" max="2" step="0.01" :value="songVol"
-        @input="setSongVol(Number($event.target.value))" :title="'Master volume ' + Math.round(songVol * 100) + '%'" />
-      <input class="mrseek" type="range" min="0" :max="songDur || 0" step="0.01" :value="songCur"
-        @input="seekSong(Number($event.target.value))" :disabled="!songDur" title="Seek" />
-      <span class="mrtime muted small">{{ fmtTime(songCur) }} / {{ fmtTime(songDur) }}</span>
+      <!-- tempo snapshots: global, pitch-preserving speed presets. Original = 1×. -->
+      <div class="mr-tempo tempotabs">
+        <button v-for="t in tabs" :key="t.id" class="ttab" :class="{ on: activeVariant === t.id }"
+          @click="selectVariant(t.id)" :title="`${Math.round(t.speed * 100)}% (pitch preserved)`">
+          {{ t.name }}
+          <span v-if="t.id !== 'original' && activeVariant === t.id" class="tdel"
+            @click.stop="removeVariant(t.id)" :class="{ disabled: !cw }" title="Delete snapshot">×</span>
+        </button>
+        <button class="ttab add" @click="newVariant" :disabled="!cw" title="New tempo snapshot">+</button>
+      </div>
+      <div class="mr-play">
+        <button class="mrbtn" :class="{ on: songMuted }" @click="toggleSongMuted"
+          :title="songMuted ? 'Unmute' : 'Mute'" aria-label="Mute">
+          <svg v-if="songMuted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><line x1="22" y1="9" x2="16" y2="15" /><line x1="16" y1="9" x2="22" y2="15" />
+          </svg>
+          <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" /><path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+          </svg>
+        </button>
+        <input class="mrvol" type="range" min="0" max="2" step="0.01" :value="songVol"
+          @input="setSongVol(Number($event.target.value))" :title="'Master volume ' + Math.round(songVol * 100) + '%'" />
+        <input class="mrseek" type="range" min="0" :max="songDur || 0" step="0.01" :value="songCur"
+          @input="seekSong(Number($event.target.value))" :disabled="!songDur" title="Seek" />
+        <span class="mrtime muted small">{{ fmtTime(songCur) }} / {{ fmtTime(songDur) }}</span>
+      </div>
     </div>
     <!-- metronome config: third line of the floating bar, only while enabled -->
     <div class="metrorow" v-if="metronome">
@@ -834,17 +846,6 @@ function tokenizeRow(row) {
   <!-- backing tracks panel (multi-stem mixer) — config for 'track' source -->
   <div class="cfgpanel" v-if="hasSong && hasBacking && cfgOpen && source === 'track'">
     <div class="col-title">Backing tracks</div>
-    <!-- tempo snapshots: pitch-preserving speed variants. "Original" is always 1×. -->
-    <div class="tempotabs">
-      <button v-for="t in tabs" :key="t.id" class="ttab" :class="{ on: activeVariant === t.id }"
-        @click="selectVariant(t.id)" :title="`${Math.round(t.speed * 100)}% · ${Math.round(t.speed * trackBpm)} bpm (pitch preserved)`">
-        {{ t.name }}
-        <span v-if="t.id !== 'original' && activeVariant === t.id" class="tdel"
-          @click.stop="removeVariant(t.id)" :class="{ disabled: !cw }" title="Delete snapshot">×</span>
-      </button>
-      <button class="ttab add" @click="newVariant" :disabled="!cw" title="New tempo snapshot">+</button>
-      <span class="muted small spdpct">{{ Math.round(speed * 100) }}% · {{ Math.round(speed * trackBpm) }} bpm</span>
-    </div>
     <div class="tpanel-body">
     <div class="tpanel-main">
     <div class="mixer">
@@ -1082,8 +1083,11 @@ function tokenizeRow(row) {
 .tabrow { flex-basis: 100%; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 4px;
   border-top: 1px solid var(--border); margin-top: 2px; }
 /* master volume + progress: second line of the floating bar */
-.masterrow { flex-basis: 100%; display: flex; align-items: center; gap: 10px; padding-top: 6px;
+.masterrow { flex-basis: 100%; display: flex; align-items: center; gap: 14px; padding-top: 6px;
   border-top: 1px solid var(--border); margin-top: 4px; }
+.masterrow .mr-tempo { flex: 1 1 0; min-width: 0; overflow-x: auto; flex-wrap: nowrap; }  /* 1/3: tempo snapshots */
+.masterrow .mr-tempo .ttab { flex: none; }
+.masterrow .mr-play { flex: 2 1 0; min-width: 0; display: flex; align-items: center; gap: 10px; } /* 2/3 */
 .masterrow .mrbtn { flex: none; display: inline-flex; align-items: center; justify-content: center;
   width: 28px; height: 26px; border: 1px solid var(--border); border-radius: 6px; background: var(--card);
   color: var(--fg); cursor: pointer; }
