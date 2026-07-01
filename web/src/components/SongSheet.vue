@@ -645,9 +645,12 @@ function tokenizeRow(row) {
       </svg>
       <span v-else>{{ playing ? '⏸ Pause' : '▶ Play' }}</span>
     </button>
-    <button class="pmode toggle" v-if="hasBacking" :class="{ on: source === 'track' }"
-      @click="source = source === 'track' ? 'midi' : 'track'"
-      title="Backing track (off = generated MIDI)">Backing track</button>
+    <span class="segtoggle" title="Playback source">
+      <button :class="{ on: source === 'midi' }" @click="source = 'midi'">MIDI</button>
+      <button :class="{ on: source === 'track' }" :disabled="!hasBacking"
+        :title="hasBacking ? 'Backing track' : 'No backing track for this song'"
+        @click="source = 'track'">Track</button>
+    </span>
     <button class="pmode ico tgl" :class="{ on: metronome }" @click="metronome = !metronome" title="Metronome">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M8 21h8l-2.2-15.5A1.5 1.5 0 0 0 12.3 4h-.6a1.5 1.5 0 0 0-1.5 1.5L8 21Z" /><path d="M6.5 16h11" /><path d="m12 14 4-7" />
@@ -669,17 +672,18 @@ function tokenizeRow(row) {
         <circle cx="12" cy="13" r="8" /><path d="M12 13V9" /><path d="M9 2h6" />
       </svg>
     </button>
-    <button v-if="meta.has_tab" class="pmode toggle tabtoggle" :class="{ on: tabMode }" @click="toggleTab"
-      :title="tabMode ? 'Show chords / lyrics' : 'Show tablature'">{{ tabMode ? '♪ Chords' : '🎸 Tab' }}</button>
+    <span v-if="meta.has_tab" class="segtoggle" title="View">
+      <button :class="{ on: !tabMode }" @click="tabMode && toggleTab()">♪ Chords</button>
+      <button :class="{ on: tabMode }" @click="!tabMode && toggleTab()">🎸 Tab</button>
+    </span>
     <span class="tempo" title="Tempo (bpm)">
       <button class="tstep" @click="stepTempo(-1)">−</button>
       <input type="number" min="20" max="300" v-model.number="tempo" />
       <button class="tstep" @click="stepTempo(1)">+</button>
       <button class="treset" v-if="tempo !== tempoBase" @click="resetTempo" :title="`Reset to ${tempoBase} bpm`">↺</button>
     </span>
-    <span class="ptime">bar {{ currentBar || startBar || 1 }} · {{ fmtTime(songCur) }} / {{ fmtTime(songDur) }}</span>
+    <span class="ptime"><b class="tc-bar">{{ currentBar || startBar || 1 }}</b><span class="tc-time">{{ fmtTime(songCur) }}</span><span class="tc-dur">/ {{ fmtTime(songDur) }}</span></span>
     <span class="muted" v-if="hasLoop">Loop: bar {{ loopStart }}–{{ loopEnd }} <button class="linkbtn" @click="clearLoop" title="Clear loop">clear</button></span>
-    <span class="muted" v-else>Start: bar {{ startBar || 1 }} <span class="hint">(click a bar · drag to loop)</span></span>
     <span class="spacer" />
     <button class="pmode ico" :class="{ on: cfgOpen }" @click="cfgOpen = !cfgOpen"
       :title="source === 'track' ? 'Backing track settings' : 'Metronome settings'">
@@ -1301,11 +1305,26 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .playbar .tempo .treset { background: transparent; border: none; color: var(--muted); cursor: pointer; padding: 2px; font-size: 14px; }
 .playbar .tempo .treset:hover { color: var(--fg); }
 /* live transport readout (current bar + elapsed / total time) */
+/* Ardour-style timecode: green monospace in a dark inset box */
 .playbar .ptime {
-  font-variant-numeric: tabular-nums; color: var(--fg);
-  padding: 4px 10px; border: 1px solid var(--border); border-radius: 7px;
-  white-space: nowrap;
+  display: inline-flex; align-items: baseline; gap: 8px; white-space: nowrap;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  padding: 4px 10px; border-radius: 6px;
+  background: #0a0f0a; border: 1px solid #14311c;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6);
+  color: #38e07b; text-shadow: 0 0 6px rgba(56, 224, 123, 0.45);
 }
+.playbar .ptime .tc-bar { font-weight: 700; color: #7ef0a8; }
+.playbar .ptime .tc-bar::before { content: "▌"; opacity: 0.5; margin-right: 3px; }
+.playbar .ptime .tc-dur { color: #1f8f4e; }
+/* segmented MIDI|Track and Chords|Tab toggle */
+.playbar .segtoggle { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+.playbar .segtoggle button { border: none; border-radius: 0; padding: 5px 11px; color: var(--muted); background: transparent; }
+.playbar .segtoggle button + button { border-left: 1px solid var(--border); }
+.playbar .segtoggle button.on { background: var(--accent); color: #1a1a1a; font-weight: 600; }
+.playbar .segtoggle button:disabled { color: var(--muted); opacity: 0.4; cursor: not-allowed; }
+.playbar .segtoggle button:not(.on):not(:disabled):hover { background: var(--border); }
 /* sober ghost buttons */
 .playbar button {
   background: transparent; border: 1px solid transparent; border-radius: 7px;
