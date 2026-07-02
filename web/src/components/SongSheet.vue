@@ -699,12 +699,12 @@ function tokenizeRow(row) {
         <circle cx="12" cy="12" r="3" />
       </svg>
     </button>
-    <label v-if="!hasBacking" class="loadtrack ico" :class="{ disabled: !cw }" :title="cw ? 'Load backing track' : 'Read-only access'">
+    <label v-if="!hasBacking" class="loadtrack ico" :class="{ disabled: !cw }" :title="cw ? 'Load backing track (audio) or MIDI (.mid)' : 'Read-only access'">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
         <line x1="4" y1="10" x2="4" y2="14" /><line x1="9" y1="5" x2="9" y2="19" />
         <line x1="14" y1="8" x2="14" y2="16" /><line x1="19" y1="3" x2="19" y2="21" />
       </svg>
-      <input type="file" accept="audio/*" multiple @change="onLoadTrack" :disabled="!cw" hidden />
+      <input type="file" accept="audio/*,.mid,.midi,audio/midi" multiple @change="onLoadTrack" :disabled="!cw" hidden />
     </label>
     <button class="pmode ico help"
       title="Shortcuts&#10;Space  play / pause&#10;← →   bar&#10;↑ ↓   section&#10;Home  start&#10;M     metronome">
@@ -893,7 +893,7 @@ function tokenizeRow(row) {
       <label>Tempo <input class="txtfield" type="text" inputmode="numeric" v-model="trackBpmText" :disabled="!cw" /> bpm</label>
       <button @click="detectTempo" :disabled="!cw"
         title="Estimate the track's tempo (BPM) from the audio and fill the Tempo field. The tempo maps audio time to the bar grid + drives the metronome, so the bars line up with what you hear.">Detect BPM</button>
-      <label class="loadtrack repl" :class="{ disabled: !cw }">+ Add track<input type="file" accept="audio/*" multiple @change="onLoadTrack" :disabled="!cw" hidden /></label>
+      <label class="loadtrack repl" :class="{ disabled: !cw }">+ Add track / MIDI<input type="file" accept="audio/*,.mid,.midi,audio/midi" multiple @change="onLoadTrack" :disabled="!cw" hidden /></label>
     </div>
     </div>
     <div class="markers">

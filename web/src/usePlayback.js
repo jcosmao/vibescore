@@ -1033,11 +1033,21 @@ export function usePlayback({ props, view, meta, emit }) {
     const files = e.target.files ? Array.from(e.target.files) : []
     e.target.value = '' // allow re-picking the same file
     if (!files.length) return
+    // one loader for both kinds: a .mid becomes the song's MIDI backing, audio
+    // files become backing-track stems.
+    const isMidi = (f) => /\.midi?$/i.test(f.name) || f.type === 'audio/midi' || f.type === 'audio/x-midi'
+    const mids = files.filter(isMidi)
+    const audio = files.filter((f) => !isMidi(f))
     try {
-      for (const file of files) {
-        const name = file.name.replace(/\.[^.]+$/, '')
-        await addBackingTrack(props.songId, file, name)
+      for (const file of audio) {
+        await addBackingTrack(props.songId, file, file.name.replace(/\.[^.]+$/, ''))
       }
+      for (const file of mids) { // one MIDI per song — the last wins
+        await uploadMidi(props.songId, file)
+        if (midiPlayer) { midiPlayer.destroy(); midiPlayer = null }
+        hasMidi.value = true
+      }
+      if (mids.length && !audio.length) source.value = 'midi'
       emit('changed') // reload to pick up the new track(s)
     } catch (err) { alert(String(err)) }
   }
