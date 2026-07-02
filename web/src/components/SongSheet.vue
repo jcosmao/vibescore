@@ -776,8 +776,11 @@ function tokenizeRow(row) {
   </div>
 
   <!-- MIDI panel — config for 'midi' source -->
-  <div class="cfgpanel" v-if="hasSong && hasMidi && cfgOpen && source === 'midi'">
+  <div class="cfgpanel" v-if="hasSong && cfgOpen && source === 'midi'">
     <div class="col-title">MIDI backing</div>
+    <p v-if="!hasMidi && !midiLoading" class="muted small">
+      No MIDI yet — Regenerate below, or upload one with “Replace .mid”.
+    </p>
     <div class="trow fields">
       <label class="sfpick" title="Soundfont used to render MIDI playback">SoundFont
         <select v-if="soundfontList.length" :value="soundfontSel"
