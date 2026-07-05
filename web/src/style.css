@@ -5,9 +5,9 @@
   --accent: #e0a020;
   --card: #1e2128;
   --border: #2a2e36;
-  /* native controls (range tracks, scrollbars, pickers) render dark: the
-     unfilled part of a slider becomes a very dark gray instead of white */
+  /* native controls (scrollbars, pickers, selects) render dark */
   color-scheme: dark;
+  --track: #24262c; /* unused part of a slider track */
   /* app-header height — sticky elements (playbar) park just below it */
   --header-h: 63px;
   /* scale-degree colours I..VII (tuned for the dark background) */
@@ -30,6 +30,7 @@
   --card: #fdfbf6;
   --border: #ddd5c3;
   color-scheme: light;
+  --track: #d8d2c2;
   /* saturated degree colours tuned for the light paper */
   --deg-0: #c8860a;
   --deg-1: #2f9e44;
@@ -133,12 +134,35 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 
 /* charte: all sliders + progress bars use the accent (yellow), theme-aware */
-/* sliders: golden fill up to the thumb; the unused track stays the native
-   very-dark gray (color-scheme: dark above). Firefox gets it explicitly. */
-input[type='range'], progress { accent-color: var(--accent); }
-input[type='range']::-moz-range-progress { background: var(--accent); }
-input[type='range']::-moz-range-track { background: #24262c; }
-:root[data-theme='light'] input[type='range']::-moz-range-track { background: #cfc9ba; }
+/* Sliders: fully custom (native rendering varies wildly — Chromium's
+   color-scheme-aware slider draws a chunky full-height band). Thin rounded
+   track: golden fill up to the thumb, very dark gray for the unused part.
+   The fill % lives in --p, kept in sync by the tiny painter in main.js
+   (Firefox also has ::-moz-range-progress natively, gradient still fine). */
+progress { accent-color: var(--accent); }
+input[type='range'] {
+  -webkit-appearance: none; appearance: none;
+  height: 18px; margin: 0; padding: 0;
+  background: transparent; cursor: pointer;
+}
+input[type='range']::-webkit-slider-runnable-track {
+  height: 5px; border-radius: 3px;
+  background: linear-gradient(to right, var(--accent) var(--p, 50%), var(--track) var(--p, 50%));
+}
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 13px; height: 13px; margin-top: -4px; border-radius: 50%;
+  background: var(--fg); border: none;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+input[type='range']::-moz-range-track { height: 5px; border-radius: 3px; background: var(--track); }
+input[type='range']::-moz-range-progress { height: 5px; border-radius: 3px; background: var(--accent); }
+input[type='range']::-moz-range-thumb {
+  width: 13px; height: 13px; border-radius: 50%;
+  background: var(--fg); border: none;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+input[type='range']:disabled { opacity: 0.45; cursor: default; }
 
 /* tempo dual-range slider */
 .tempo-filter { gap: 10px; }

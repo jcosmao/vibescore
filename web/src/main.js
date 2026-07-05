@@ -22,3 +22,23 @@ const router = createRouter({
 })
 
 createApp(App).use(router).mount('#app')
+
+// Slider fill painter: style.css renders range inputs with a custom track
+// whose golden fill stops at --p percent. Keep --p in sync with the value:
+// instantly on user input, and via a light periodic sweep for programmatic
+// changes (initial mount, mute toggles, live seek fallback).
+function paintRange(el) {
+  const min = parseFloat(el.min) || 0
+  const max = el.max === '' ? 100 : parseFloat(el.max) || 0
+  const v = parseFloat(el.value) || 0
+  const p = max > min ? Math.max(0, Math.min(100, ((v - min) / (max - min)) * 100)) : 0
+  const next = p.toFixed(1) + '%'
+  if (el.style.getPropertyValue('--p') !== next) el.style.setProperty('--p', next)
+}
+document.addEventListener('input', (e) => {
+  const t = e.target
+  if (t && t.type === 'range') paintRange(t)
+}, true)
+setInterval(() => {
+  for (const el of document.querySelectorAll('input[type=range]')) paintRange(el)
+}, 150)
