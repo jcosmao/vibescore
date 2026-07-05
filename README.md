@@ -27,7 +27,9 @@ grid, and chords aligned above the lyrics — all colored by scale degree.
 - **In-browser MIDI synth** (SpessaSynth): upload **.sf2 / .sf3 / .dls** sound
   banks (SFZ isn't supported by the synth — convert to sf2 with Polyphone),
   switch the global default, and pick any preset of any uploaded bank per
-  mixer channel via a fuzzy-search modal.
+  mixer channel via a fuzzy-search modal. Each channel also has a **pedal
+  insert** (FX button): a boost/crunch drive stage (drive / tone / level)
+  patched into that channel's audio path only.
 - **Per-channel MP3 overrides**: bind an existing backing stem to any MIDI mixer
   channel (e.g. the voice) — the synth channel mutes and the stem plays mixed
   into MIDI playback, kept in sync on one clock (pitch-preserving under tempo

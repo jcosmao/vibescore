@@ -187,6 +187,44 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     })
   } catch { /* metering optional */ }
 
+  // --- per-channel pedal (boost/crunch insert) -------------------------------
+  // The worklet puts each channel's audio on its own output ((g % 16) + 1);
+  // connect() above wired all 17 outputs into busGain, so the mix is their sum.
+  // Engaging a pedal re-routes that ONE output through a drive chain
+  // (pre-gain -> tanh waveshaper -> lowpass tone -> level) back into busGain —
+  // a real insert, the dry channel leaves the mix. NOTE: outputs wrap modulo
+  // 16, so a pedal on channel g also processes a port-2 sibling (g ± 16).
+  const pedals = new Map() // output index -> { pre, shaper, tone, level, on }
+  function driveCurve(amount) { // 0..1 -> tanh knee, harder with more drive
+    const n = 1024
+    const c = new Float32Array(n)
+    const k = 2 + amount * 18
+    const norm = Math.tanh(k)
+    for (let i = 0; i < n; i++) {
+      const x = (i / (n - 1)) * 2 - 1
+      c[i] = Math.tanh(k * x) / norm
+    }
+    return c
+  }
+  function pedalFor(idx) {
+    let p = pedals.get(idx)
+    if (!p) {
+      const pre = ctx.createGain()
+      const shaper = ctx.createWaveShaper()
+      shaper.oversample = '4x'
+      const tone = ctx.createBiquadFilter()
+      tone.type = 'lowpass'
+      tone.Q.value = 0.6
+      const level = ctx.createGain()
+      pre.connect(shaper)
+      shaper.connect(tone)
+      tone.connect(level)
+      p = { pre, shaper, tone, level, on: false }
+      pedals.set(idx, p)
+    }
+    return p
+  }
+
   const seq = new Sequencer(synth, { skipToFirstNoteOn: false })
   seq.loadNewSongList([{ binary: midiBuf }])
   seq.pause() // don't auto-start; wait for an explicit play()
@@ -305,6 +343,35 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     // Brightness = low-pass filter cutoff (CC74) and "harmonic content"/resonance
     // (CC71). 64 = neutral; lower darkens, higher opens up. Useful to make weak
     // voice/pad patches cut through. Decay (CC72 release) lengthens note tails.
+    // Pedal insert on a channel: cfg = { on, drive 0..100, tone 0..100,
+    // level 0..100 (50 = unity) } — null/off restores the dry routing.
+    setChannelPedal(g, cfg) {
+      const idx = (g % 16) + 1
+      const p = pedalFor(idx)
+      const on = !!(cfg && cfg.on)
+      if (on) {
+        const drive = Math.max(0, Math.min(1, (cfg.drive == null ? 50 : cfg.drive) / 100))
+        p.pre.gain.value = 1 + drive * 14
+        p.shaper.curve = driveCurve(drive)
+        const t = Math.max(0, Math.min(1, (cfg.tone == null ? 60 : cfg.tone) / 100))
+        p.tone.frequency.value = 700 * Math.pow(12, t) // 700 Hz .. ~8.4 kHz
+        p.level.gain.value = Math.max(0, (cfg.level == null ? 50 : cfg.level) / 50) // 50 = unity
+      }
+      if (on !== p.on) {
+        try {
+          if (on) {
+            synth.worklet.disconnect(busGain, idx)
+            synth.worklet.connect(p.pre, idx)
+            p.level.connect(busGain)
+          } else {
+            p.level.disconnect(busGain)
+            synth.worklet.disconnect(p.pre, idx)
+            synth.worklet.connect(busGain, idx)
+          }
+          p.on = on
+        } catch { /* routing left as-is if the graph rejects it */ }
+      }
+    },
     setChannelBrightness(g, v) { synth.controllerChange(g, 74, Math.max(0, Math.min(127, v | 0))) },
     setChannelResonance(g, v) { synth.controllerChange(g, 71, Math.max(0, Math.min(127, v | 0))) },
     setChannelDecay(g, v) { synth.controllerChange(g, 72, Math.max(0, Math.min(127, v | 0))) },
@@ -396,6 +463,11 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       try { synth.destroy() } catch { /* ignore */ }
       for (const n of [busGain, bass, tone, glue, reverb, reverbReturn, limiter]) {
         try { n.disconnect() } catch { /* ignore */ }
+      }
+      for (const p of pedals.values()) {
+        for (const n of [p.pre, p.shaper, p.tone, p.level]) {
+          try { n.disconnect() } catch { /* ignore */ }
+        }
       }
     },
   }

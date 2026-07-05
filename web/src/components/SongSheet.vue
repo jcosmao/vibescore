@@ -265,7 +265,7 @@ const {
   hasMidi, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
   midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
   setMidiVolume, setMidiReverb, setMidiChorus, setMidiPan, setMidiOctave, setMidiProgram, gmInstruments, refreshMidiChannels, moveMidiChannel,
-  setMidiBrightness, setMidiDecay,
+  setMidiBrightness, setMidiDecay, setMidiPedal,
   soundfontList, soundfontSel, soundfontBusy, loadSoundfonts, switchSoundfont,
   soundfontCatalog, setChannelInstrument, shortFont,
   midiFx,
@@ -538,6 +538,10 @@ const overridePickCh = ref(null)
 function openOverridePicker(g) { overridePickCh.value = g }
 function closeOverridePicker() { overridePickCh.value = null }
 function pickOverride(tid) { bindOverride(overridePickCh.value, tid); closeOverridePicker() }
+// pedal insert (boost/crunch) per channel: FX button opens a settings row
+const pedalOpenG = ref(null)
+function pedalCfg(ch) { return ch.pedal || { on: false, drive: 50, tone: 60, level: 50 } }
+function patchPedal(ch, part) { setMidiPedal(ch.g, { ...pedalCfg(ch), ...part }) }
 // MIDI mixer row drag-reorder (mirrors the backing stems).
 const midiDragIdx = ref(null)
 function onMidiDrop(toIdx) { if (midiDragIdx.value != null) moveMidiChannel(midiDragIdx.value, toIdx); midiDragIdx.value = null }
@@ -951,10 +955,11 @@ function tokenizeRow(row) {
       <span class="mk"><Knob :model-value="midiFx.reverb" @update:model-value="midiFx.reverb = $event" :min="0" :max="2" :default="1" title="Master reverb" /><b>Rev</b></span>
       <span class="mk"><Knob :model-value="midiFx.chorus" @update:model-value="midiFx.chorus = $event" :min="0" :max="2" :default="1" title="Master chorus" /><b>Cho</b></span>
     </div>
-    <div class="midi-headrow"><span></span><span></span><span></span><span></span><span>track</span><span>instrument</span><span>oct</span><span>vol</span><span>pan</span><span>rev</span><span>cho</span><span>bri</span><span>dec</span><span>audio</span></div>
+    <div class="midi-headrow"><span></span><span></span><span></span><span></span><span>track</span><span>instrument</span><span>oct</span><span>vol</span><span>pan</span><span>rev</span><span>cho</span><span>bri</span><span>dec</span><span>fx</span><span>audio</span></div>
     <!-- per-instrument mixer: colour / mute / solo / VU / instrument / octave / volume / pan / reverb / chorus -->
     <div class="midi-mixer" v-if="midiChannels.length">
-      <div class="mrow" v-for="(ch, i) in midiChannels" :key="ch.g" :class="{ off: ch.muted, drop: midiDragIdx != null && midiDragIdx !== i }"
+      <template v-for="(ch, i) in midiChannels" :key="ch.g">
+      <div class="mrow" :class="{ off: ch.muted, drop: midiDragIdx != null && midiDragIdx !== i }"
         @dragover.prevent @drop="onMidiDrop(i)">
         <span class="grip" draggable="true" @dragstart="midiDragIdx = i" @dragend="midiDragIdx = null" title="Drag to reorder">⠿</span>
         <button class="chbtn" :class="{ on: ch.muted }" @click="toggleMidiMute(ch.g)" title="Mute">M</button>
@@ -983,6 +988,10 @@ function tokenizeRow(row) {
         <Knob :model-value="ch.chorus ?? 0" @update:model-value="setMidiChorus(ch.g, $event)" :min="0" :max="127" :default="0" color="var(--deg-3)" title="Chorus send" />
         <Knob :model-value="ch.bright ?? 64" @update:model-value="setMidiBrightness(ch.g, $event)" :min="0" :max="127" :default="64" color="var(--deg-2)" title="Brightness — filter cutoff (open weak voices up)" />
         <Knob :model-value="ch.decay ?? 64" @update:model-value="setMidiDecay(ch.g, $event)" :min="0" :max="127" :default="64" color="var(--deg-4)" title="Decay — note release time" />
+        <!-- pedal insert (boost/crunch): toggle the settings row -->
+        <button class="chbtn fxbtn" :class="{ on: ch.pedal && ch.pedal.on, open: pedalOpenG === ch.g }"
+          @click="pedalOpenG = pedalOpenG === ch.g ? null : ch.g"
+          :title="'Pedal — boost/crunch insert' + (ch.pedal && ch.pedal.on ? ' (on)' : '')">FX</button>
         <!-- MP3 override: bind an existing backing stem to replace this channel -->
         <span v-if="ch.drum" class="movr"></span>
         <span v-else class="movr">
@@ -995,6 +1004,19 @@ function tokenizeRow(row) {
             @click="openOverridePicker(ch.g)">+</button>
         </span>
       </div>
+      <!-- pedal settings row (opened by the FX button) -->
+      <div class="fxrow" v-if="pedalOpenG === ch.g">
+        <button class="toggle" :class="{ on: pedalCfg(ch).on }" @click="patchPedal(ch, { on: !pedalCfg(ch).on })">
+          {{ pedalCfg(ch).on ? 'On' : 'Off' }}</button>
+        <span class="fxk"><Knob :model-value="pedalCfg(ch).drive" @update:model-value="patchPedal(ch, { drive: $event })"
+          :min="0" :max="100" :default="50" color="var(--deg-4)" title="Drive — saturation amount" /><b>Drive</b></span>
+        <span class="fxk"><Knob :model-value="pedalCfg(ch).tone" @update:model-value="patchPedal(ch, { tone: $event })"
+          :min="0" :max="100" :default="60" color="var(--deg-2)" title="Tone — lowpass (left = darker)" /><b>Tone</b></span>
+        <span class="fxk"><Knob :model-value="pedalCfg(ch).level" @update:model-value="patchPedal(ch, { level: $event })"
+          :min="0" :max="100" :default="50" color="var(--deg-1)" title="Level — output volume (50 = unity)" /><b>Level</b></span>
+        <span class="muted small">boost/crunch insert on “{{ ch.trackName }}”</span>
+      </div>
+      </template>
       <div class="trow"><button @click="midiUnmuteAll">Unmute all</button></div>
     </div>
     <div class="trow fields">
@@ -1744,7 +1766,14 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .midi-mixer { display: flex; flex-direction: column; gap: 2px; }
 /* every column is fixed or 1fr (never content-`auto`) so empty cells on the drum
    row don't collapse and misalign it. track + instrument share the flexible space. */
-.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: 18px 24px 24px 30px minmax(80px, 1fr) minmax(80px, 1fr) 56px minmax(90px, 1fr) 26px 26px 26px 26px 26px 104px; gap: 7px; align-items: center; }
+.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: 18px 24px 24px 30px minmax(80px, 1fr) minmax(80px, 1fr) 56px minmax(90px, 1fr) 26px 26px 26px 26px 26px 26px 104px; gap: 7px; align-items: center; }
+/* pedal FX button + its settings row */
+.midi-mixer .fxbtn { font-size: 10px; letter-spacing: .3px; }
+.midi-mixer .fxbtn.open { border-color: var(--accent); }
+.midi-mixer .fxrow { display: flex; align-items: center; gap: 14px; padding: 6px 10px; margin: 0 0 2px 42px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
+.midi-mixer .fxrow .fxk { display: inline-flex; align-items: center; gap: 6px; }
+.midi-mixer .fxrow .fxk b { font-size: 11px; color: var(--muted); font-weight: 600; }
 /* colored track-name pill + drag grip, like the backing stems */
 .midi-mixer .grip { cursor: grab; color: var(--muted); user-select: none; text-align: center; font-size: 13px; }
 .midi-mixer .grip:active { cursor: grabbing; }

@@ -1427,6 +1427,7 @@ export function usePlayback({ props, view, meta, emit }) {
   const midiPatch = {}  // g -> { font, bank, program, name } — instrument from ANY font
   const midiBright = {} // g -> brightness / filter cutoff CC74 (0..127, 64 = neutral)
   const midiDecay = {}  // g -> release time CC72 (0..127, 64 = neutral)
+  const midiPedal = {}  // g -> { on, drive, tone, level } — boost/crunch insert
   const MIDI_BRIGHT_DEF = 64
   const MIDI_DECAY_DEF = 64
   // default stereo position: spread melodic instruments across the field.
@@ -1458,6 +1459,8 @@ export function usePlayback({ props, view, meta, emit }) {
       midiBright[r.g] = bright; midiDecay[r.g] = decay
       midiPlayer.setChannelBrightness(r.g, bright)
       midiPlayer.setChannelDecay(r.g, decay)
+      // pedal insert (boost/crunch) — re-applied so the routing survives rebuilds
+      midiPlayer.setChannelPedal(r.g, midiPedal[r.g] || null)
       // pan (auto-spread default), octave shift, instrument override
       let pan = midiPan[r.g]
       if (pan == null) pan = r.drum ? 0 : autoPan(melodic.findIndex((m) => m.g === r.g), melodic.length)
@@ -1482,6 +1485,7 @@ export function usePlayback({ props, view, meta, emit }) {
       return {
         ...r, name, trackName, gain: midiVol[r.g], muted: midiMute.has(r.g), solo: midiSoloSet.has(r.g),
         reverb: rev, chorus: cho, pan, octave: oct, program: prog, bright, decay, patch: pt || null,
+        pedal: midiPedal[r.g] || null,
         override: ov ? { id: ov.id, name: ov.name } : null,
       }
     }).sort((a, b) => {
@@ -1512,6 +1516,7 @@ export function usePlayback({ props, view, meta, emit }) {
         op: midiPatch[g] ? { f: midiPatch[g].font, b: midiPatch[g].bank, p: midiPatch[g].program, n: midiPatch[g].name } : undefined,
         br: midiBright[g] != null ? midiBright[g] : MIDI_BRIGHT_DEF,
         dc: midiDecay[g] != null ? midiDecay[g] : MIDI_DECAY_DEF,
+        fxp: midiPedal[g] ? { o: midiPedal[g].on ? 1 : 0, d: midiPedal[g].drive, t: midiPedal[g].tone, l: midiPedal[g].level } : undefined,
       }
     }
     return { master: { ...midiFx }, ch, order: midiOrder.value }
@@ -1529,7 +1534,7 @@ export function usePlayback({ props, view, meta, emit }) {
   function applyMidiMixData(d) {
     // reset everything to defaults first, so nothing leaks between songs
     midiMute.clear(); midiSoloSet.clear()
-    for (const m of [midiRev, midiChorusCh, midiVol, midiPan, midiOct, midiProg, midiPatch, midiBright, midiDecay]) {
+    for (const m of [midiRev, midiChorusCh, midiVol, midiPan, midiOct, midiProg, midiPatch, midiBright, midiDecay, midiPedal]) {
       for (const k of Object.keys(m)) delete m[k]
     }
     Object.assign(midiFx, MIDI_FX_DEFAULTS)
@@ -1550,6 +1555,7 @@ export function usePlayback({ props, view, meta, emit }) {
       if (c.op && c.op.f) midiPatch[g] = { font: c.op.f, bank: c.op.b || 0, program: c.op.p || 0, name: c.op.n || '' }
       if (c.br != null) midiBright[g] = c.br
       if (c.dc != null) midiDecay[g] = c.dc
+      if (c.fxp) midiPedal[g] = { on: !!c.fxp.o, drive: c.fxp.d ?? 50, tone: c.fxp.t ?? 60, level: c.fxp.l ?? 50 }
     }
   }
   let midiMixTimer = null
@@ -1614,6 +1620,15 @@ export function usePlayback({ props, view, meta, emit }) {
     midiPlayer.setChannelDecay(g, val)
     const row = midiChannels.value.find((r) => r.g === g)
     if (row) row.decay = val
+    persistMidiMix()
+  }
+  function setMidiPedal(g, cfg) {
+    if (!midiPlayer) return
+    if (cfg) midiPedal[g] = { on: !!cfg.on, drive: cfg.drive ?? 50, tone: cfg.tone ?? 60, level: cfg.level ?? 50 }
+    else delete midiPedal[g]
+    midiPlayer.setChannelPedal(g, midiPedal[g] || null)
+    const row = midiChannels.value.find((r) => r.g === g)
+    if (row) row.pedal = midiPedal[g] || null
     persistMidiMix()
   }
   function setMidiPan(g, v) {
@@ -2124,7 +2139,7 @@ export function usePlayback({ props, view, meta, emit }) {
     hasMidi, midiCur, midiDur, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
     midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
     setMidiVolume, setMidiReverb, setMidiChorus, setMidiPan, setMidiOctave, setMidiProgram, refreshMidiChannels, moveMidiChannel,
-    setMidiBrightness, setMidiDecay,
+    setMidiBrightness, setMidiDecay, setMidiPedal,
     soundfontList, soundfontSel, soundfontBusy, loadSoundfonts, switchSoundfont,
     soundfontCatalog, loadCatalog, setChannelInstrument, shortFont,
     playheadFrac, currentBarIdx, flatBars,
