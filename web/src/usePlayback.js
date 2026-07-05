@@ -134,6 +134,7 @@ export function usePlayback({ props, view, meta, emit }) {
   // ensureMidi loads the song's saved values.
   const midiFx = reactive({ ...MIDI_FX_DEFAULTS })
   watch(midiFx, () => {
+    if (ovrBus) ovrBus.gain.value = midiFx.gain // MP3 overrides ride the MIDI master
     if (midiPlayer) {
       midiPlayer.setMasterGain(midiFx.gain)
       midiPlayer.setMasterReverb(midiFx.reverb)
@@ -325,6 +326,7 @@ export function usePlayback({ props, view, meta, emit }) {
         const res = await fetch(pubTok ? publicBackingAudioUrl(pubTok, t.id) : backingTrackAudioUrl(props.songId, t.id))
         const buf = await actx.decodeAudioData(await res.arrayBuffer())
         buffers.set(t.id, buf)
+        ovrMakeup.set(t.id, computeMakeup(buf))
         gainFor(t.id)
         applyTrackAudio(t.id)
       }))
@@ -348,6 +350,7 @@ export function usePlayback({ props, view, meta, emit }) {
       const res = await fetch(pubTok ? publicBackingAudioUrl(pubTok, tid) : backingTrackAudioUrl(props.songId, tid))
       const buf = await actx.decodeAudioData(await res.arrayBuffer())
       buffers.set(tid, buf)
+      ovrMakeup.set(tid, computeMakeup(buf))
       gainFor(tid)
       applyTrackAudio(tid)
       resyncOverrides()
@@ -355,8 +358,9 @@ export function usePlayback({ props, view, meta, emit }) {
   }
   function pruneBuffers() {
     const live = new Set(tracks.value.map((t) => t.id))
-    for (const tid of [...buffers.keys()]) if (!live.has(tid)) buffers.delete(tid)
+    for (const tid of [...buffers.keys()]) if (!live.has(tid)) { buffers.delete(tid); ovrMakeup.delete(tid) }
     for (const tid of [...trackGains.keys()]) if (!live.has(tid)) { trackGains.get(tid).disconnect(); trackGains.delete(tid) }
+    for (const tid of [...ovrGains.keys()]) if (!live.has(tid)) { ovrGains.get(tid).disconnect(); ovrGains.delete(tid) }
     recomputeDur()
   }
   // current playback position in seconds
@@ -407,6 +411,51 @@ export function usePlayback({ props, view, meta, emit }) {
   // (the synth channel is muted in applyMidiMix) on the SAME actx clock. The MIDI
   // sequencer is the master clock; every seek / tempo change re-anchors the MP3.
   const overrideNodes = new Map() // g -> AudioBufferSourceNode | PitchShifter
+  // Overrides get their OWN bus (not the backing masterGain): it rides the MIDI
+  // master volume so song mute/volume applies to the MP3 like to the synth, and
+  // each stem gets a loudness MAKEUP gain — stem exports are usually mixed well
+  // below the synth's mastered level, so at unity they're inaudible next to it.
+  let ovrBus = null
+  const ovrGains = new Map()  // tid -> GainNode (override role; trackVol × makeup)
+  const ovrMakeup = new Map() // tid -> auto loudness makeup (≥1, computed at decode)
+  function ensureOvrBus() {
+    if (!ovrBus) {
+      ovrBus = ensureCtx().createGain()
+      ovrBus.gain.value = midiFx.gain
+      ovrBus.connect(masterLimiter)
+    }
+    return ovrBus
+  }
+  function ovrGainValue(tid) {
+    const v = trackVol[tid] == null ? 1 : trackVol[tid]
+    return Math.max(0, v) * (ovrMakeup.get(tid) || 1)
+  }
+  function ovrGainFor(tid) {
+    let g = ovrGains.get(tid)
+    if (!g) { g = ensureCtx().createGain(); g.connect(ensureOvrBus()); ovrGains.set(tid, g) }
+    g.gain.value = ovrGainValue(tid)
+    return g
+  }
+  // Loudness makeup for an override stem: RMS over 300 ms windows, skip the
+  // near-silent ones (a vocal stem is mostly gaps), take the loud (90th pct)
+  // level and aim it at -15 dBFS. Clamped to [1, 6] — never attenuates (the
+  // volume slider does that); the shared brickwall catches any hot sum.
+  function computeMakeup(buf) {
+    const d = buf.getChannelData(0)
+    const win = Math.max(1, Math.floor(buf.sampleRate * 0.3))
+    const levels = []
+    for (let a = 0; a + win <= d.length; a += win) {
+      let sq = 0
+      for (let i = a; i < a + win; i += 4) sq += d[i] * d[i] // stride 4: cheap + close enough
+      const rms = Math.sqrt(sq / (win / 4))
+      if (rms > 1e-4) levels.push(rms)
+    }
+    if (!levels.length) return 1
+    levels.sort((x, y) => x - y)
+    const loud = levels[Math.min(levels.length - 1, Math.floor(levels.length * 0.9))]
+    const target = Math.pow(10, -15 / 20)
+    return Math.min(6, Math.max(1, target / loud))
+  }
   function stopOverride(g) {
     const n = overrideNodes.get(g)
     if (n) {
@@ -454,7 +503,7 @@ export function usePlayback({ props, view, meta, emit }) {
         const sh = new PitchShifter(actx, buf, 4096)
         sh.tempo = effRate; sh.pitch = 1
         sh.percentagePlayed = Math.max(0, Math.min(0.999999, audioAt / buf.duration))
-        sh.connect(gainFor(t.id))
+        sh.connect(ovrGainFor(t.id))
         overrideNodes.set(g, sh)
         // shifter starts eating the buffer immediately at `effRate`
         ovAnchor = { ctxT: actx.currentTime, audioAt, rate: effRate }
@@ -463,7 +512,7 @@ export function usePlayback({ props, view, meta, emit }) {
         if (a >= buf.duration) continue
         const src = actx.createBufferSource()
         src.buffer = buf
-        src.connect(gainFor(t.id))
+        src.connect(ovrGainFor(t.id))
         src.start(when, Math.max(0, a))
         overrideNodes.set(g, src)
         // buffer source plays at exactly 1× from position `a` at ctx time `when`
@@ -520,6 +569,10 @@ export function usePlayback({ props, view, meta, emit }) {
     if (props.songId != null) reorderBackingTracks(props.songId, o).catch(() => {})
   }
   function applyTrackAudio(tid) {
+    // the override-role node follows the volume slider live too (its mute is
+    // the MIDI row's mute, not the backing stem's)
+    const og = ovrGains.get(tid)
+    if (og) og.gain.value = ovrGainValue(tid)
     const g = trackGains.get(tid)
     if (!g) return
     const v = trackVol[tid]
@@ -1943,7 +1996,7 @@ export function usePlayback({ props, view, meta, emit }) {
     if (raf) cancelAnimationFrame(raf)
     stopClicks()
     stopSources()
-    if (actx) { actx.close().catch(() => {}); actx = null; masterGain = null; masterLimiter = null; safetyClip = null }
+    if (actx) { actx.close().catch(() => {}); actx = null; masterGain = null; masterLimiter = null; safetyClip = null; ovrBus = null; ovrGains.clear() }
     window.removeEventListener('keydown', onKey)
   })
 

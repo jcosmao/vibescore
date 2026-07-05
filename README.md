@@ -27,7 +27,9 @@ grid, and chords aligned above the lyrics — all colored by scale degree.
   channel (e.g. the voice) — the synth channel mutes and the stem plays mixed
   into MIDI playback, kept in sync on one clock (pitch-preserving under tempo
   changes, with a per-track offset nudge). Unbind to return it to the backing
-  panel.
+  panel. Overrides ride the MIDI master volume and get an automatic loudness
+  makeup (quiet stem exports are boosted to compete with the synth's mastered
+  level; the row's volume slider stacks on top).
 - **Global tempo map**: the backing-sync grid (offset / tempo / section markers)
   is the song's one timeline — MIDI playback is rate-warped bar by bar to follow
   it, so synth channels and MP3 overrides stay locked together. A **waveform
