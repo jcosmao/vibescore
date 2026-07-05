@@ -1310,8 +1310,9 @@ function tokenizeRow(row) {
 .barchords {
   display: grid;
   gap: 8px;
-  flex: 1 1 420px;
-  max-width: 520px;
+  /* grid gets the larger share of the row (2:1 growth vs the lyrics) */
+  flex: 2 1 480px;
+  max-width: 720px;
   min-width: 0;
 }
 .bar {

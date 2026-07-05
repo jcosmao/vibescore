@@ -241,7 +241,7 @@ input[type='range']:disabled { opacity: 0.45; cursor: default; }
 .section { margin: 22px 0; }
 .section:first-child { margin-top: 0; }
 .secrow { display: flex; gap: 36px; align-items: flex-start; flex-wrap: wrap; }
-.secrow .lyrics { flex: 1 1 340px; min-width: 0; }
+.secrow .lyrics { flex: 1 1 300px; min-width: 0; }
 .section h2 {
   color: var(--accent); font-size: 15px; letter-spacing: .5px; text-transform: uppercase;
   margin: 0 0 6px; border-bottom: 1px solid var(--border); padding-bottom: 4px;
