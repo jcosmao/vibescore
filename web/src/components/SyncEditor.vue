@@ -1,12 +1,16 @@
 <script setup>
-// SyncEditor — Audacity-style spectrogram of a backing stem with the song's
-// whole known structure overlaid: bar lines, beats, section names and chords,
-// all placed by the sync map (offset / tempo / markers). Dragging a bar line
-// writes that bar's marker (building the tempo map visually); shift-dragging
-// slides the whole grid (the offset). The map is global to the song, so the
-// MIDI playback and the MP3 channel overrides follow the same grid.
+// SyncEditor — Audacity-style waveform (or spectrogram) of a backing stem with
+// the song's whole known structure overlaid: bar lines, beats, section names
+// and chords, all placed by the sync map (offset / tempo / markers). Dragging a
+// bar line writes that bar's marker (building the tempo map visually);
+// shift-dragging slides the whole grid (the offset).
+//
+// Edits are a local DRAFT: the grid you drag lives in this component and only
+// touches the song's sync map when Save is pressed (Cancel reverts to the
+// saved map). The map is global to the song, so on Save the MIDI playback and
+// the MP3 channel overrides re-align to the same grid.
 import { ref, watch, computed, onMounted, onUnmounted, nextTick } from 'vue'
-import { monoData, renderSpectrogram } from '../spectro.js'
+import { monoData, renderSpectrogram, drawWaveform } from '../spectro.js'
 
 const props = defineProps({
   tracks: { type: Array, required: true },        // backing stems [{id, name}]
@@ -15,17 +19,17 @@ const props = defineProps({
   flatBars: { type: Array, required: true },      // [{absBar, section, chords, sig}]
   markers: { type: Object, required: true },      // absBar -> grid time (audio + offset)
   offset: { type: Number, required: true },
-  indexToTime: { type: Function, required: true }, // fractional bar idx -> audio s
-  timeToIndex: { type: Function, required: true },
+  trackBpm: { type: Number, required: true },     // grid tempo (bar spacing between anchors)
+  beatsPerBar: { type: Number, required: true },
   audioPos: { type: Number, default: 0 },          // playhead on the audio timeline
   playing: { type: Boolean, default: false },
   editable: { type: Boolean, default: true },
   fmtTime: { type: Function, required: true },
 })
-const emit = defineEmits(['seek', 'set-marker', 'clear-marker', 'set-offset'])
+const emit = defineEmits(['seek', 'save'])
 
 const wrap = ref(null)      // sizing container
-const specCv = ref(null)    // spectrogram layer
+const specCv = ref(null)    // waveform/spectrogram layer
 const gridCv = ref(null)    // grid/labels/playhead layer
 
 const selTid = ref(null)    // which stem is displayed
@@ -33,6 +37,65 @@ const trackSel = computed(() => props.tracks.find((t) => t && t.id === selTid.va
 watch(() => props.tracks.map((t) => t.id).join(','), () => {
   if (!props.tracks.some((t) => t.id === selTid.value)) selTid.value = props.tracks[0] ? props.tracks[0].id : null
 }, { immediate: true })
+
+// display mode: waveform (default) or spectrogram, remembered across sessions
+const mode = ref(localStorage.getItem('syncEditMode') === 'spec' ? 'spec' : 'wave')
+watch(mode, (m) => { localStorage.setItem('syncEditMode', m); requestRender(0) })
+
+// --- draft sync map --------------------------------------------------------
+// Local copy of markers + offset; every drag edits the draft. Save emits it to
+// the parent (which owns persistence + playback re-sync), Cancel re-seeds.
+const draftMarkers = ref({})
+const draftOffset = ref(0)
+const dirty = ref(false)
+function seedDraft() {
+  draftMarkers.value = { ...props.markers }
+  draftOffset.value = props.offset
+  dirty.value = false
+}
+// follow outside edits (⏺ buttons, offset field) as long as we have no draft
+watch(() => [JSON.stringify(props.markers), props.offset], () => { if (!dirty.value) seedDraft() }, { immediate: true })
+function save() {
+  emit('save', { markers: { ...draftMarkers.value }, offset: draftOffset.value })
+  dirty.value = false
+}
+function cancel() { seedDraft(); drawGrid() }
+
+// Draft grid mapping — same piecewise-linear model as usePlayback's
+// indexToTime: markers are anchors in the GRID domain (audio time + offset),
+// bar 1 pinned at 0 unless a marker overrides it, constant tempo elsewhere.
+function idxOfBar(absBar) { return props.flatBars.findIndex((b) => b.absBar === absBar) }
+function anchors() {
+  const m = draftMarkers.value
+  const a = []
+  let hasBar0 = false
+  for (const bar of Object.keys(m)) {
+    const i = idxOfBar(Number(bar))
+    if (i >= 0) { a.push({ time: m[bar], idx: i }); if (i === 0) hasBar0 = true }
+  }
+  if (!hasBar0) a.push({ time: 0, idx: 0 })
+  a.sort((x, y) => x.time - y.time)
+  return a
+}
+function barDur() { return (60 / Math.max(1, props.trackBpm)) * Math.max(1, props.beatsPerBar) }
+function idxToTime(idx) {
+  const a = anchors()
+  const bd = barDur()
+  let raw
+  if (idx <= a[0].idx) raw = a[0].time - (a[0].idx - idx) * bd
+  else {
+    raw = a[a.length - 1].time + (idx - a[a.length - 1].idx) * bd
+    for (let i = 0; i < a.length - 1; i++) {
+      if (idx <= a[i + 1].idx) {
+        const s = a[i]
+        const e = a[i + 1]
+        raw = s.time + ((idx - s.idx) / Math.max(0.0001, e.idx - s.idx)) * (e.time - s.time)
+        break
+      }
+    }
+  }
+  return raw - draftOffset.value
+}
 
 // view window: t0 = left edge (audio seconds), pps = pixels per second
 const t0 = ref(0)
@@ -43,7 +106,7 @@ let mono = null             // cached mixdown of the displayed buffer
 let monoRate = 44100
 let monoTid = null
 
-const BANDS = 34            // label strip height (sections + chords) above the spectro
+const BANDS = 34            // label strip height (sections + chords) above the audio view
 function cssW() { return wrap.value ? wrap.value.clientWidth : 0 }
 function specH() { return Math.max(40, (wrap.value ? wrap.value.clientHeight : 200) - BANDS) }
 function xOf(t) { return (t - t0.value) * pps.value }
@@ -72,7 +135,7 @@ async function loadTrack() {
 }
 watch(trackSel, () => { monoTid = null; loadTrack() })
 
-// --- spectrogram layer: rendered for [rT0, rT1] into the canvas, re-rendered
+// --- audio layer: rendered for [rT0, rT1] into the canvas, re-rendered
 // (debounced) when the view leaves that window or the zoom changes. -----------
 let rT0 = 0, rT1 = 0, rPps = 0
 let renderTimer = null
@@ -97,9 +160,15 @@ async function doRender() {
   cv.width = width
   cv.height = height
   positionSpec()
-  // render in slices so a wide window never freezes the UI; a newer render
-  // (gen bump) cancels the stale one mid-way.
   const ctx = cv.getContext('2d')
+  if (mode.value === 'wave') {
+    // one cheap pass — no need for progressive slices
+    drawWaveform(ctx, mono, monoRate, { t0: rT0, t1: rT1, width, height })
+    busy.value = false
+    return
+  }
+  // spectrogram: render in slices so a wide window never freezes the UI; a
+  // newer render (gen bump) cancels the stale one mid-way.
   const slice = 320
   busy.value = true
   for (let x = 0; x < width; x += slice) {
@@ -114,7 +183,7 @@ async function doRender() {
   }
   busy.value = false
 }
-// the spectro canvas is wider than the viewport: slide it via CSS so panning is
+// the audio canvas is wider than the viewport: slide it via CSS so panning is
 // free (no re-render) until the view leaves the rendered window.
 function positionSpec() {
   const cv = specCv.value
@@ -165,12 +234,12 @@ function drawGrid() {
   const tEnd = t0.value + w / pps.value
   ctx.textBaseline = 'middle'
   for (let i = 0; i < fb.length; i++) {
-    const bt = props.indexToTime(i)
-    const btNext = props.indexToTime(i + 1)
+    const bt = idxToTime(i)
+    const btNext = idxToTime(i + 1)
     if (btNext < t0.value || bt > tEnd) continue
     const x = xOf(bt)
     const bw = (btNext - bt) * pps.value
-    const marked = props.markers[fb[i].absBar] != null
+    const marked = draftMarkers.value[fb[i].absBar] != null
     // bar line: stronger when it starts a section or holds a marker
     ctx.strokeStyle = marked ? accent : fb[i].section ? fg : muted
     ctx.globalAlpha = marked ? 0.95 : fb[i].section ? 0.7 : 0.4
@@ -244,7 +313,7 @@ function barLineAt(x) {
   let best = null
   let bestD = 7
   for (let i = 0; i < fb.length; i++) {
-    const d = Math.abs(xOf(props.indexToTime(i)) - x)
+    const d = Math.abs(xOf(idxToTime(i)) - x)
     if (d < bestD) { bestD = d; best = i }
   }
   return best
@@ -257,7 +326,7 @@ function onDown(e) {
   const x = evtX(e)
   e.preventDefault()
   if (e.shiftKey && props.editable) {
-    drag = { mode: 'offset', x0: x, off0: props.offset, moved: false }
+    drag = { mode: 'offset', x0: x, off0: draftOffset.value, moved: false }
   } else {
     const i = props.editable ? barLineAt(x) : null
     if (i != null && i > 0) { // bar 0 is pinned by the offset, not a marker
@@ -284,12 +353,16 @@ function onMove(e) {
   } else if (drag.mode === 'bar') {
     drag.moved = true
     // marker value lives in the GRID domain (audio time + offset)
-    const tAudio = tOf(x)
-    emit('set-marker', props.flatBars[drag.idx].absBar, tAudio + props.offset)
+    const bar = props.flatBars[drag.idx].absBar
+    draftMarkers.value = { ...draftMarkers.value, [bar]: +(tOf(x) + draftOffset.value).toFixed(3) }
+    dirty.value = true
+    drawGrid()
   } else if (drag.mode === 'offset') {
     drag.moved = true
     // moving the grid right by Δ audio-seconds = offset decreases by Δ
-    emit('set-offset', drag.off0 - (x - drag.x0) / pps.value)
+    draftOffset.value = +(drag.off0 - (x - drag.x0) / pps.value).toFixed(3)
+    dirty.value = true
+    drawGrid()
   }
 }
 function onUp(e) {
@@ -302,8 +375,14 @@ function onUp(e) {
 function onDblClick(e) {
   if (!props.editable) return
   const i = barLineAt(evtX(e))
-  if (i != null && props.markers[props.flatBars[i].absBar] != null) {
-    emit('clear-marker', props.flatBars[i].absBar)
+  if (i == null) return
+  const bar = props.flatBars[i].absBar
+  if (draftMarkers.value[bar] != null) {
+    const m = { ...draftMarkers.value }
+    delete m[bar]
+    draftMarkers.value = m
+    dirty.value = true
+    drawGrid()
   }
 }
 function onWheel(e) {
@@ -336,7 +415,7 @@ function tick() {
   }
   rafId = requestAnimationFrame(tick)
 }
-watch([() => props.markers && JSON.stringify(props.markers), () => props.offset, () => props.audioPos, () => props.flatBars], () => drawGrid())
+watch([draftMarkers, draftOffset, () => props.audioPos, () => props.flatBars], () => drawGrid())
 
 let ro = null
 onMounted(async () => {
@@ -350,6 +429,7 @@ onUnmounted(() => {
   if (rafId) cancelAnimationFrame(rafId)
   if (ro) ro.disconnect()
   clearTimeout(renderTimer)
+  renderGen++ // cancel any in-flight spectrogram slices
   window.removeEventListener('mousemove', onMove)
   window.removeEventListener('mouseup', onUp)
 })
@@ -361,26 +441,43 @@ onUnmounted(() => {
       <select v-if="tracks.length > 1" class="se-track" :value="trackSel && trackSel.id" @change="selTid = Number($event.target.value)">
         <option v-for="t in tracks" :key="t.id" :value="t.id">{{ t.name }}</option>
       </select>
-      <span class="muted small">drag bar line = marker · shift-drag = offset · dbl-click = clear · wheel = zoom · click = seek</span>
+      <span class="se-modes">
+        <button class="se-btn" :class="{ on: mode === 'wave' }" @click="mode = 'wave'" title="Waveform view">wave</button>
+        <button class="se-btn" :class="{ on: mode === 'spec' }" @click="mode = 'spec'" title="Spectrogram view">spec</button>
+      </span>
+      <span class="muted small">drag bar line = marker · shift-drag = grid offset · dbl-click = clear · wheel = zoom · click = seek</span>
       <span class="se-spacer"></span>
-      <button class="se-fit" @click="fitView" title="Fit the whole track">fit</button>
       <span v-if="busy" class="muted small">rendering…</span>
+      <button class="se-btn" @click="fitView" title="Fit the whole track">fit</button>
+      <template v-if="editable">
+        <button class="se-btn" :disabled="!dirty" @click="cancel" title="Discard the draft grid">Cancel</button>
+        <button class="se-btn se-save" :class="{ dirty }" :disabled="!dirty" @click="save"
+          title="Apply the edited grid to the song (bars, metronome, MIDI warp, overrides)">Save</button>
+      </template>
     </div>
     <div ref="wrap" class="se-wrap" :style="{ cursor: hoverCursor }"
       @mousedown="onDown" @mousemove="onMove" @dblclick="onDblClick" @wheel="onWheel">
       <canvas ref="specCv" class="se-spec"></canvas>
       <canvas ref="gridCv" class="se-grid"></canvas>
     </div>
+    <div v-if="dirty" class="muted small">Draft grid — not applied to playback until <b>Save</b>.</div>
   </div>
 </template>
 
 <style scoped>
 .syncedit { display: flex; flex-direction: column; gap: 4px; width: 100%; }
-.se-bar { display: flex; align-items: center; gap: 10px; }
+.se-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .se-spacer { flex: 1; }
 .se-track { background: var(--card); color: var(--fg); border: 1px solid var(--border); border-radius: 4px; padding: 2px 6px; }
-.se-fit { background: var(--card); color: var(--fg); border: 1px solid var(--border); border-radius: 4px; padding: 2px 8px; cursor: pointer; }
-.se-fit:hover { border-color: var(--accent); }
+.se-modes { display: inline-flex; gap: 0; }
+.se-modes .se-btn { border-radius: 0; }
+.se-modes .se-btn:first-child { border-radius: 4px 0 0 4px; }
+.se-modes .se-btn:last-child { border-radius: 0 4px 4px 0; margin-left: -1px; }
+.se-btn { background: var(--card); color: var(--fg); border: 1px solid var(--border); border-radius: 4px; padding: 2px 8px; cursor: pointer; }
+.se-btn:hover:not(:disabled) { border-color: var(--accent); }
+.se-btn:disabled { opacity: 0.45; cursor: default; }
+.se-btn.on { border-color: var(--accent); color: var(--accent); }
+.se-save.dirty { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .se-wrap {
   position: relative; width: 100%; height: 220px; overflow: hidden;
   background: #06060a; border: 1px solid var(--border); border-radius: 6px;

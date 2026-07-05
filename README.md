@@ -30,10 +30,12 @@ grid, and chords aligned above the lyrics — all colored by scale degree.
   panel.
 - **Global tempo map**: the backing-sync grid (offset / tempo / section markers)
   is the song's one timeline — MIDI playback is rate-warped bar by bar to follow
-  it, so synth channels and MP3 overrides stay locked together. A **spectrogram
-  sync editor** (🌊 in the mixer panels) shows the audio Audacity-style with the
-  bar/beat grid, sections and chords overlaid: drag a bar line to place a marker,
-  shift-drag to slide the whole grid, wheel to zoom, click to seek.
+  it, so synth channels and MP3 overrides stay locked together. A **waveform
+  sync editor** (🌊 in the mixer panels, spectrogram view as a toggle) shows the
+  audio Audacity-style with the bar/beat grid, sections and chords overlaid:
+  drag a bar line to place a marker, shift-drag to slide the whole grid, wheel
+  to zoom, click to seek. Edits stay a draft until **Save** applies them to the
+  song.
 - **Per-song, without touching the source file**: favourite, per-bar
   annotations (text + custom diagram), fingering overrides, display
   **transposition** (±11), markdown note.
