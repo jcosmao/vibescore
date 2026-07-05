@@ -355,7 +355,13 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
         p.shaper.curve = driveCurve(drive)
         const t = Math.max(0, Math.min(1, (cfg.tone == null ? 60 : cfg.tone) / 100))
         p.tone.frequency.value = 700 * Math.pow(12, t) // 700 Hz .. ~8.4 kHz
-        p.level.gain.value = Math.max(0, (cfg.level == null ? 50 : cfg.level) / 50) // 50 = unity
+        // Output makeup: the normalized tanh curve slams a driven signal toward
+        // full scale (~×2 small-signal at drive 0, ceiling ±1 when saturated),
+        // which is way louder than the dry channel. 0.5/(1+drive) brings a
+        // typical stem back to roughly its dry loudness; Level (50 = unity)
+        // rides on top.
+        const comp = 0.5 / (1 + drive)
+        p.level.gain.value = Math.max(0, (cfg.level == null ? 50 : cfg.level) / 50) * comp
       }
       if (on !== p.on) {
         try {
