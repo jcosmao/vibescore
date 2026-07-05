@@ -466,7 +466,21 @@ onUnmounted(() => {
         <button class="se-btn" :class="{ on: mode === 'wave' }" @click="mode = 'wave'" title="Waveform view">wave</button>
         <button class="se-btn" :class="{ on: mode === 'spec' }" @click="mode = 'spec'" title="Spectrogram view">spec</button>
       </span>
-      <span class="muted small">click = pin nearest bar · right-click = remove · drag line = adjust · shift-drag = grid offset · wheel = zoom · click labels/ruler = seek</span>
+      <span class="se-info">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="12" cy="12" r="9" /><line x1="12" y1="11" x2="12" y2="16.5" /><circle cx="12" cy="7.8" r="0.6" fill="currentColor" />
+        </svg>
+        <span class="se-tip">
+          <b>Grid editing</b>
+          <span><i>click</i> pin the nearest bar at the clicked time</span>
+          <span><i>right-click</i> remove that bar's marker</span>
+          <span><i>drag a bar line</i> fine-adjust it</span>
+          <span><i>shift-drag</i> slide the whole grid (offset)</span>
+          <span><i>wheel</i> zoom · <i>drag</i> pan</span>
+          <span><i>click labels / ruler</i> seek playback</span>
+          <span><i>Save</i> applies the draft · <i>Cancel</i> reverts</span>
+        </span>
+      </span>
       <span class="se-spacer"></span>
       <span v-if="busy" class="muted small">rendering…</span>
       <button class="se-btn" @click="fitView" title="Fit the whole track">fit</button>
@@ -499,6 +513,20 @@ onUnmounted(() => {
 .se-btn:disabled { opacity: 0.45; cursor: default; }
 .se-btn.on { border-color: var(--accent); color: var(--accent); }
 .se-save.dirty { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+/* gesture legend: an ⓘ icon whose hover opens a styled tooltip card */
+.se-info { position: relative; display: inline-flex; color: var(--muted); cursor: help; }
+.se-info svg { width: 15px; height: 15px; }
+.se-info:hover { color: var(--accent); }
+.se-tip {
+  display: none; position: absolute; top: calc(100% + 6px); left: -8px; z-index: 30;
+  width: max-content; max-width: 320px; padding: 8px 12px;
+  background: var(--card); color: var(--fg); border: 1px solid var(--border);
+  border-radius: 8px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+  font-size: 12px; line-height: 1.5;
+}
+.se-info:hover .se-tip { display: flex; flex-direction: column; gap: 1px; }
+.se-tip b { color: var(--accent); margin-bottom: 2px; }
+.se-tip i { font-style: normal; color: var(--accent); }
 .se-wrap {
   position: relative; width: 100%; height: 220px; overflow: hidden;
   background: #06060a; border: 1px solid var(--border); border-radius: 6px;

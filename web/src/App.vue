@@ -47,7 +47,10 @@ const allTab = computed(() => route.path === '/' && route.query.starred !== '1' 
       <RouterLink :to="{ path: '/', query: { starred: 1 } }" :class="{ active: starredTab }">★ My songs</RouterLink>
       <RouterLink :to="{ path: '/', query: { category: 'pattern' } }" :class="{ active: patternsTab }">Patterns</RouterLink>
       <RouterLink to="/create" :class="{ active: createTab }">✎ Create</RouterLink>
-      <RouterLink to="/midi" :class="{ active: midiTab }">🎹 MIDI</RouterLink>
+      <RouterLink to="/midi" :class="{ active: midiTab }">
+        <svg class="navico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <rect x="3" y="5" width="18" height="14" rx="1.5" /><line x1="9" y1="5" x2="9" y2="13" /><line x1="15" y1="5" x2="15" y2="13" />
+        </svg> MIDI</RouterLink>
     </nav>
     <span class="spacer" />
     <a v-if="auth.admin" class="ico" href="/api/docs" target="_blank" rel="noopener" title="API docs (OpenAPI / Redoc)">
@@ -86,6 +89,7 @@ const allTab = computed(() => route.path === '/' && route.query.starred !== '1' 
 <style scoped>
 .nav { display: flex; gap: 14px; }
 .nav a { color: var(--muted); font-size: 14px; padding: 4px 0; border-bottom: 2px solid transparent; }
+.nav a .navico { width: 13px; height: 13px; vertical-align: -1.5px; }
 .nav a.active { color: var(--fg); border-bottom-color: var(--accent); }
 .spacer { flex: 1; }
 .small { font-size: 12px; font-variant-numeric: tabular-nums; }

@@ -16,22 +16,24 @@
   --deg-5: #e773b3;
   --deg-6: #3fc0b0;
 }
-/* Light theme: warm, low-glare paper tones (not pure white). */
+/* Light theme: bright warm paper, golden accent (not the muddy brown the dark
+   gold used to darken into), and vivid degree colours so the sheet doesn't
+   look washed out. */
 :root[data-theme='light'] {
-  --bg: #ece6d8;
-  --fg: #322f29;
-  --muted: #79736a;
-  --accent: #9c660f;
-  --card: #f6f1e7;
-  --border: #cfc6b2;
-  /* deeper, more saturated degree colours so they read on the light paper */
-  --deg-0: #a9730a;
-  --deg-1: #3a8f3e;
-  --deg-2: #8b3fb0;
-  --deg-3: #275fa0;
-  --deg-4: #b5302a;
-  --deg-5: #b03478;
-  --deg-6: #157a72;
+  --bg: #f4f1ea;
+  --fg: #2a2721;
+  --muted: #6e6759;
+  --accent: #c8860a;
+  --card: #fdfbf6;
+  --border: #ddd5c3;
+  /* saturated degree colours tuned for the light paper */
+  --deg-0: #c8860a;
+  --deg-1: #2f9e44;
+  --deg-2: #9c36b5;
+  --deg-3: #1971c2;
+  --deg-4: #e03131;
+  --deg-5: #d6336c;
+  --deg-6: #099268;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }

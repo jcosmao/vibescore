@@ -110,9 +110,9 @@ onUnmounted(() => poll && clearInterval(poll))
           Compress uploaded .sf2 to .sf3 (Ogg Vorbis — much smaller; runs in the background)</label>
         <ul class="jobs" v-if="sfJobs.length">
           <li v-for="j in sfJobs" :key="j.name + j.started" :class="j.state">
-            <span class="spin" v-if="j.state === 'converting'">⏳</span>
-            <span v-else-if="j.state === 'done'">✅</span>
-            <span v-else>⚠️</span>
+            <span class="spin" v-if="j.state === 'converting'">⟳</span>
+            <span v-else-if="j.state === 'done'">✓</span>
+            <span v-else>⚠︎</span>
             <b>{{ j.name }}</b>
             <span class="st">{{ j.state === 'converting' ? 'compressing to .sf3…' : (j.state === 'done' ? 'compressed' : ('failed: ' + (j.error || ''))) }}</span>
           </li>

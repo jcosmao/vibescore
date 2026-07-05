@@ -586,7 +586,7 @@ function tokenizeRow(row) {
     <span class="pill fmt" v-if="fileFormat">{{ fileFormat }}</span>
     <span class="pill">{{ meta.bars || '?' }} bars</span>
     <span class="pill">{{ (meta.time_signatures || []).join(', ') }}</span>
-    <span class="pill" v-if="meta.key">🎼 {{ meta.key }}</span>
+    <span class="pill" v-if="meta.key">♬ {{ meta.key }}</span>
     <span class="pill" v-if="meta.tempo_bpm">♩ = {{ meta.tempo_bpm }} bpm</span>
     <span class="pill" v-if="meta.album">{{ meta.album }}</span>
   </div>
@@ -700,7 +700,11 @@ function tokenizeRow(row) {
     </button>
     <span v-if="meta.has_tab" class="segtoggle" title="View">
       <button :class="{ on: !tabMode }" @click="tabMode && toggleTab()">♪ Chords</button>
-      <button :class="{ on: tabMode }" @click="!tabMode && toggleTab()">🎸 Tab</button>
+      <button :class="{ on: tabMode }" @click="!tabMode && toggleTab()">
+        <svg class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="3" y1="7" x2="21" y2="7" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="17" x2="21" y2="17" />
+          <circle cx="9" cy="7" r="1.7" fill="currentColor" stroke="none" /><circle cx="15" cy="12" r="1.7" fill="currentColor" stroke="none" />
+        </svg> Tab</button>
     </span>
     <span class="ptime"><b class="tc-bar">{{ currentBar || startBar || 1 }}</b><span class="tc-time">{{ fmtTime(songCur) }}</span><span class="tc-dur">/ {{ fmtTime(songDur) }}</span></span>
     <span class="muted" v-if="hasLoop">Loop: bar {{ loopStart }}–{{ loopEnd }} <button class="linkbtn" @click="clearLoop" title="Clear loop">clear</button></span>
@@ -854,7 +858,7 @@ function tokenizeRow(row) {
         <span v-if="ch.drum" class="movr"></span>
         <span v-else class="movr">
           <span v-if="ch.override" class="ovr-tag" :title="'Audio override: ' + ch.override.name + ' — synth muted, plays this stem in sync'">
-            🎵 <span class="ovr-name">{{ ch.override.name }}</span>
+            ♪ <span class="ovr-name">{{ ch.override.name }}</span>
             <button class="ovr-del" @click="unbindOverride(ch.override.id)" :disabled="!cw" title="Remove audio override">×</button>
           </span>
           <button v-else class="ovr-add" :disabled="!cw || !overrideCandidates.length"
@@ -869,10 +873,16 @@ function tokenizeRow(row) {
         title="Humanizer — velocity + legato when regenerating">Humanize: {{ regenHuman ? 'On' : 'Off' }}</button>
       <button @click="genMidi({ humanizer: regenHuman ? 'on' : 'off' })" :disabled="!cw || midiLoading" title="Regenerate from the score">Regenerate</button>
       <button v-if="hasBacking" class="toggle" :class="{ on: syncEditOpen }" @click="syncEditOpen = !syncEditOpen"
-        title="Waveform sync editor — the tempo map warps MIDI playback and keeps audio overrides in sync">🌊 Sync</button>
+        title="Waveform sync editor — the tempo map warps MIDI playback and keeps audio overrides in sync">
+        <svg class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M2 12c2-5.5 4-5.5 6 0s4 5.5 6 0 4-5.5 6 0" />
+        </svg> Sync</button>
       <label class="loadtrack repl" :class="{ disabled: !cw }">Replace .mid
         <input type="file" accept=".mid,.midi,audio/midi" @change="onLoadMidi" :disabled="!cw" hidden /></label>
-      <button class="iconbtn danger" @click="removeMidi" :disabled="!cw" title="Remove MIDI backing" aria-label="Remove MIDI backing">🗑</button>
+      <button class="iconbtn danger" @click="removeMidi" :disabled="!cw" title="Remove MIDI backing" aria-label="Remove MIDI backing">
+        <svg class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+        </svg></button>
     </div>
     <div class="muted small">Rendered in-browser from the server soundfont. First play downloads it (cached after). Instrument names appear after the first play.</div>
     <SyncEditor v-if="syncEditOpen && hasBacking"
@@ -902,7 +912,7 @@ function tokenizeRow(row) {
           @keydown.enter="commitEditStem(t.id, $event.target.value)" @blur="commitEditStem(t.id, $event.target.value)"
           v-focus placeholder="Track" />
         <span v-else class="pill" :style="{ background: colorFor(trackName[t.id]) }"
-          @click="startEditStem(t.id)" :title="canEditTrack(t) ? 'Click to rename' : (t.added_by ? 'Uploaded by ' + t.added_by : trackName[t.id])">{{ trackName[t.id] || 'Track' }}<span v-if="isOverrideTid(t.id)" class="ovr-hint" title="Also replaces a MIDI channel">🎹</span></span>
+          @click="startEditStem(t.id)" :title="canEditTrack(t) ? 'Click to rename' : (t.added_by ? 'Uploaded by ' + t.added_by : trackName[t.id])">{{ trackName[t.id] || 'Track' }}<span v-if="isOverrideTid(t.id)" class="ovr-hint" title="Also replaces a MIDI channel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="1.5" /><line x1="9" y1="5" x2="9" y2="13" /><line x1="15" y1="5" x2="15" y2="13" /></svg></span></span>
         <input class="stem-vol" type="range" min="0" max="1" step="0.01" :value="trackVol[t.id]" @input="setTrackVolume(t.id, Number($event.target.value))" :title="Math.round((trackVol[t.id] ?? 1) * 100) + '%'" />
         <span class="muted small vpct">{{ Math.round((trackVol[t.id] ?? 1) * 100) }}%</span>
         <button class="del" @click="removeTrack(t.id)" :disabled="!canEditTrack(t)" :title="canEditTrack(t) ? 'Remove this track' : 'Only the uploader can remove this'">×</button>
@@ -915,7 +925,10 @@ function tokenizeRow(row) {
       <button @click="detectTempo" :disabled="!cw"
         title="Estimate the track's tempo (BPM) from the audio and fill the Tempo field. The tempo maps audio time to the bar grid + drives the metronome, so the bars line up with what you hear.">Detect BPM</button>
       <button class="toggle" :class="{ on: syncEditOpen }" @click="syncEditOpen = !syncEditOpen"
-        title="Waveform sync editor — align the bar grid on the audio to build the tempo map (applies to MIDI playback too)">🌊 Sync</button>
+        title="Waveform sync editor — align the bar grid on the audio to build the tempo map (applies to MIDI playback too)">
+        <svg class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M2 12c2-5.5 4-5.5 6 0s4 5.5 6 0 4-5.5 6 0" />
+        </svg> Sync</button>
       <label class="loadtrack repl" :class="{ disabled: !cw }">+ Add track / MIDI<input type="file" accept="audio/*,.mid,.midi,audio/midi" multiple @change="onLoadTrack" :disabled="!cw" hidden /></label>
     </div>
     </div>
@@ -1111,7 +1124,7 @@ function tokenizeRow(row) {
           <li v-for="t in overrideCandidates" :key="t.id">
             <button @click="pickOverride(t.id)">
               <span class="dot" :style="{ background: colorFor(trackName[t.id] || t.name) }"></span>
-              🎵 {{ trackName[t.id] || t.name }}
+              ♪ {{ trackName[t.id] || t.name }}
             </button>
           </li>
           <li v-if="!overrideCandidates.length" class="ovr-modal-empty">No free audio tracks. Add one in the backing tracks panel.</li>
@@ -1155,6 +1168,9 @@ function tokenizeRow(row) {
 .metrorow .beat.m2 { color: var(--accent); border-color: var(--accent); font-weight: 700; }
 /* hint that a backing stem is also bound as a MIDI channel override */
 .cfgpanel .stem .ovr-hint { margin-left: 5px; font-size: 10px; opacity: 0.85; }
+.cfgpanel .stem .ovr-hint svg { width: 11px; height: 11px; vertical-align: -1.5px; }
+/* small monochrome inline icon inside a text button (Tab / Sync / trash…) */
+.bicon { width: 14px; height: 14px; vertical-align: -2.5px; }
 .tabrow .tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; font-size: 12px;
   border: 1px solid var(--border); border-radius: 12px; cursor: pointer; background: var(--card); color: var(--muted); }
 .tabrow .tag.on { color: var(--fg); border-color: var(--c); background: color-mix(in srgb, var(--c) 14%, var(--card)); }

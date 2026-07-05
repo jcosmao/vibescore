@@ -252,7 +252,7 @@ const pageInfo = () => {
         class="col-backing"
         :class="{ 'has-backing': trackCount(song) > 0, multi: trackCount(song) > 1, muted: trackCount(song) === 0 }"
         :title="backingTitle(song)"
-      >{{ trackCount(song) > 1 ? '🎚 ' + trackCount(song) : trackCount(song) === 1 ? '✓' : '—' }}</span>
+      >{{ trackCount(song) > 1 ? '♪ ' + trackCount(song) : trackCount(song) === 1 ? '✓' : '—' }}</span>
       <span class="col-type muted">{{ fileType(song) }}</span>
       <span class="muted col-key">{{ song.key || '—' }}</span>
       <span class="num col-tempo">{{ song.tempo_bpm || '—' }}</span>
