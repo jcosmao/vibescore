@@ -469,7 +469,12 @@ export function usePlayback({ props, view, meta, emit }) {
   // Alignment goes THROUGH the song's backing sync map: the MP3's audio-time for
   // the current bar is indexToTime(fractional play-order bar), so any offset /
   // section markers / tempo the user set for the backing stems apply here too.
-  function startOverrides() {
+  // `atMidiT` overrides the anchor position: right after a seek the sequencer's
+  // currentTime getter still returns the OLD position (the setter round-trips
+  // through the worklet), so callers that just seeked MUST pass their target —
+  // anchoring on the stale getter can land past the buffer end and silently
+  // skip the override.
+  function startOverrides(atMidiT) {
     stopOverrides()
     if (source.value !== 'midi' || !midiPlayer || !playing.value || !actx) return
     if (!overrideOf.value.size) return
@@ -488,7 +493,7 @@ export function usePlayback({ props, view, meta, emit }) {
     // only pitch-stretch on a real deviation; near-1 uses the reliable buffer path.
     const stretch = Math.abs(effRate - 1) > 0.02
     // audio time (seconds into the MP3) that lines up with where the MIDI is now
-    const pos = midiPlayer.currentTime
+    const pos = atMidiT != null ? atMidiT : midiPlayer.currentTime
     let audioAt = useSync ? indexToTime(midiFracIndex(pos)) : pos
     if (!isFinite(audioAt)) audioAt = pos
     const lead = 0.06 // shared start lead so the MP3 lines up with the sequencer
@@ -520,8 +525,9 @@ export function usePlayback({ props, view, meta, emit }) {
       }
     }
   }
-  // re-anchor overrides after a live seek / loop jump / tempo change (MIDI source).
-  function resyncOverrides() { if (source.value === 'midi' && playing.value) startOverrides() }
+  // re-anchor overrides after a live seek / loop jump / tempo change (MIDI
+  // source). Callers that just seeked pass the seek target (see startOverrides).
+  function resyncOverrides(atMidiT) { if (source.value === 'midi' && playing.value) startOverrides(atMidiT) }
   // live-editable per-track mix (seeded from the server, persisted on change)
   const trackName = reactive({})
   const trackVol = reactive({})   // linear gain 0..1
@@ -687,8 +693,8 @@ export function usePlayback({ props, view, meta, emit }) {
       const tt = Math.max(0, Math.min(midiDur.value || t, t))
       if (midiPlayer && playing.value) {
         midiPlayer.seq.currentTime = tt
-        midiCur.value = midiPlayer.currentTime
-        resyncClicks(); resyncOverrides()
+        midiCur.value = tt // the getter lags the seek (worklet round-trip)
+        resyncClicks(); resyncOverrides(tt)
       } else {
         const ab = midiBarFromTime(tt)
         startBar.value = ab; currentBar.value = ab
@@ -1288,6 +1294,21 @@ export function usePlayback({ props, view, meta, emit }) {
         const exp = indexToTime(midiFracIndex(midiCur.value))
         const act = ovAnchor.audioAt + (actx.currentTime - ovAnchor.ctxT) * ovAnchor.rate
         if (isFinite(exp) && Math.abs(act - exp) > 0.06) { lastDriftFix = actx.currentTime; startOverrides() }
+      } else if (!overrideNodes.size && overrideOf.value.size && actx && actx.currentTime - lastDriftFix > 1) {
+        // watchdog: overrides are bound but NOTHING is playing — e.g. the start
+        // was anchored on a stale sequencer position and skipped past the buffer
+        // end. Restart as long as an audible binding should be sounding here.
+        const anySolo = midiSoloSet.size > 0
+        const exp = indexToTime(midiFracIndex(midiCur.value))
+        for (const [g, t] of overrideOf.value) {
+          if (midiMute.has(g) || (anySolo && !midiSoloSet.has(g))) continue
+          const buf = buffers.get(t.id)
+          if (buf && isFinite(exp) && exp >= -0.5 && exp < buf.duration - 0.25) {
+            lastDriftFix = actx.currentTime
+            startOverrides()
+            break
+          }
+        }
       }
     }
     // loop region: seek back to the region start once past its end.
@@ -1295,18 +1316,19 @@ export function usePlayback({ props, view, meta, emit }) {
       const ei = idxOfBar(loopEnd.value)
       const endT = (ei + 1 < midiBarTimes.length) ? midiBarTimes[ei + 1] : midiDur.value
       if (midiCur.value >= endT - 0.01) {
-        midiPlayer.seq.currentTime = midiBarTime(loopStart.value)
-        midiCur.value = midiPlayer.currentTime
+        const lt = midiBarTime(loopStart.value)
+        midiPlayer.seq.currentTime = lt
+        midiCur.value = lt // the getter lags the seek (worklet round-trip)
         resyncClicks()
-        resyncOverrides()
+        resyncOverrides(lt)
       }
     } else if (isPattern.value && midiDur.value > 0 && midiCur.value >= midiDur.value - 0.08) {
       // patterns loop the whole file forever — seek back just before the end so
       // the sequencer doesn't pause on reaching it.
       midiPlayer.seq.currentTime = 0
-      midiCur.value = midiPlayer.currentTime
+      midiCur.value = 0
       resyncClicks()
-      resyncOverrides()
+      resyncOverrides(0)
     }
     const ab = midiBarFromTime(midiCur.value)
     if (ab !== currentBar.value) {
@@ -1806,7 +1828,9 @@ export function usePlayback({ props, view, meta, emit }) {
     startMidiClock()
     resyncClicks()
     startClicks()
-    startOverrides() // MP3 channel overrides, anchored to the sequencer position
+    // MP3 channel overrides — anchor them on the seek TARGET, not the sequencer
+    // getter (stale right after the seek above)
+    startOverrides(t > 0.05 ? t : 0)
     // instrument names resolve once the synth has processed the file's program
     // changes — refresh the mixer rows shortly after playback starts.
     setTimeout(refreshMidiChannels, 300)
@@ -1922,7 +1946,11 @@ export function usePlayback({ props, view, meta, emit }) {
     playheadFrac.value = 0
     if (source.value === 'midi') {
       // live-seek only while playing; otherwise startBar drives the next play
-      if (midiPlayer && playing.value) { midiPlayer.seq.currentTime = midiBarTime(absBar); resyncClicks(); resyncOverrides() }
+      if (midiPlayer && playing.value) {
+        const mt = midiBarTime(absBar)
+        midiPlayer.seq.currentTime = mt
+        resyncClicks(); resyncOverrides(mt)
+      }
       return
     }
     if (source.value === 'track' && hasBacking.value) {
