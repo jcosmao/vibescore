@@ -410,6 +410,12 @@ function onEditMarker(bar, val) {
   setMarker(bar, v == null ? -1 : v * speed.value)
 }
 
+// back-to-start transport button: keeps playing (live seek to 0) when the song
+// is running; when stopped it just parks the start bar like Stop does.
+function rewind() {
+  if (playing.value) seekSong(0)
+  else restart()
+}
 // backing-track audio is fetched + decoded before it can play; show a spinner on
 // the Play button while that's in flight so the load delay is visible.
 const trackLoading = computed(() => loading.value)
@@ -660,40 +666,13 @@ function tokenizeRow(row) {
   <div class="transport" v-if="hasSong">
   <!-- playback bar (just below the song chords) -->
   <div class="playbar">
-    <button class="pmode ico" @click="restart" title="Rewind to the start">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <polygon points="19 20 9 12 19 4 19 20" /><line x1="5" y1="19" x2="5" y2="5" />
-      </svg>
-    </button>
-    <button class="play" :class="{ loading: busy }" @click="togglePlay"
-      title="Play / Pause — Space&#10;← → bar · ↑ ↓ section · Home start · M metronome">
-      <svg v-if="busy" class="spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
-        <path d="M12 3a9 9 0 1 0 9 9" />
-      </svg>
-      <span v-else>{{ playing ? '⏸ Pause' : '▶ Play' }}</span>
-    </button>
+    <!-- top row, section 1: source + view selectors -->
     <span class="segtoggle" title="Playback source">
       <button :class="{ on: source === 'midi' }" @click="source = 'midi'">MIDI</button>
       <button :class="{ on: source === 'track' }" :disabled="!hasBacking"
         :title="hasBacking ? 'Backing track' : 'No backing track for this song'"
         @click="source = 'track'">Track</button>
     </span>
-    <button class="pmode ico tgl" :class="{ on: autoscroll }" @click="autoscroll = !autoscroll" title="Auto-scroll">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <line x1="12" y1="4" x2="12" y2="20" /><polyline points="8 8 12 4 16 8" /><polyline points="8 16 12 20 16 16" />
-      </svg>
-    </button>
-    <button class="pmode ico tgl" :class="{ on: hasLoop }" @click="toggleLoop"
-      :disabled="loopEnd <= loopStart" title="Loop selected bars (drag across bars to select)">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14" /><path d="m7 22-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" />
-      </svg>
-    </button>
-    <button class="pmode ico tgl" :class="{ on: countIn }" @click="countIn = !countIn" title="Count-in (one bar of drum clicks before play)">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="13" r="8" /><path d="M12 13V9" /><path d="M9 2h6" />
-      </svg>
-    </button>
     <span v-if="meta.has_tab" class="segtoggle" title="View">
       <button :class="{ on: !tabMode }" @click="tabMode && toggleTab()">♪ Chords</button>
       <button :class="{ on: tabMode }" @click="!tabMode && toggleTab()">
@@ -702,8 +681,14 @@ function tokenizeRow(row) {
           <circle cx="9" cy="7" r="1.7" fill="currentColor" stroke="none" /><circle cx="15" cy="12" r="1.7" fill="currentColor" stroke="none" />
         </svg> Tab</button>
     </span>
-    <!-- tempo section: metronome + bpm stepper + speed snapshots (all tempo-related) -->
+    <span class="vsep"></span>
+    <!-- top row, section 2: everything tempo — count-in, metronome, bpm, snapshots -->
     <span class="temposec">
+      <button class="pmode ico tgl" :class="{ on: countIn }" @click="countIn = !countIn" title="Count-in (one bar of drum clicks before play)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="13" r="8" /><path d="M12 13V9" /><path d="M9 2h6" />
+        </svg>
+      </button>
       <button class="pmode ico tgl" :class="{ on: metronome }" @click="metronome = !metronome" title="Metronome">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M8 21h8l-2.2-15.5A1.5 1.5 0 0 0 12.3 4h-.6a1.5 1.5 0 0 0-1.5 1.5L8 21Z" /><path d="M6.5 16h11" /><path d="m12 14 4-7" />
@@ -748,8 +733,42 @@ function tokenizeRow(row) {
         <circle cx="12" cy="12" r="9" /><path d="M9.5 9.2a2.6 2.6 0 1 1 3.6 2.4c-.9.5-1.1 1-1.1 1.9" /><circle cx="12" cy="17" r="0.6" fill="currentColor" />
       </svg>
     </button>
-    <!-- second line: master volume & seekable progress (2/3) + tempo setup & snapshots (1/3) -->
+    <!-- second line: transport (back/play/stop) · follow (scroll/loop) · volume + seek + timecode -->
     <div class="masterrow">
+      <span class="mrgroup">
+        <button class="pmode ico" @click="rewind" title="Back to the start">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="19 20 9 12 19 4 19 20" /><line x1="5" y1="19" x2="5" y2="5" />
+          </svg>
+        </button>
+        <button class="play" :class="{ loading: busy }" @click="togglePlay"
+          title="Play / Pause — Space&#10;← → bar · ↑ ↓ section · Home start · M metronome">
+          <svg v-if="busy" class="spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+            <path d="M12 3a9 9 0 1 0 9 9" />
+          </svg>
+          <span v-else>{{ playing ? '⏸ Pause' : '▶ Play' }}</span>
+        </button>
+        <button class="pmode ico" @click="restart" title="Stop (back to bar 1)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+            <rect x="6" y="6" width="12" height="12" rx="1" />
+          </svg>
+        </button>
+      </span>
+      <span class="vsep"></span>
+      <span class="mrgroup">
+        <button class="pmode ico tgl" :class="{ on: autoscroll }" @click="autoscroll = !autoscroll" title="Auto-scroll">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="4" x2="12" y2="20" /><polyline points="8 8 12 4 16 8" /><polyline points="8 16 12 20 16 16" />
+          </svg>
+        </button>
+        <button class="pmode ico tgl" :class="{ on: hasLoop }" @click="toggleLoop"
+          :disabled="loopEnd <= loopStart" title="Loop selected bars (drag across bars to select)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14" /><path d="m7 22-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" />
+          </svg>
+        </button>
+      </span>
+      <span class="vsep"></span>
       <div class="mr-play">
         <button class="mrbtn" :class="{ on: songMuted }" @click="toggleSongMuted"
           :title="songMuted ? 'Unmute' : 'Mute'" aria-label="Mute">
@@ -1416,7 +1435,10 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .playbar .ptime .tc-bar { font-weight: 700; color: #fff; }
 .playbar .ptime .tc-bar::before { content: "▌"; opacity: 0.4; margin-right: 3px; }
 .playbar .ptime .tc-dur { color: #8b909a; }
-/* tempo section on the top row: metronome + bpm stepper + speed snapshots */
+/* vertical separator between the floating bar's sections */
+.playbar .vsep { width: 1px; align-self: stretch; background: var(--border); margin: 0 4px; flex: none; }
+.masterrow .mrgroup { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+/* tempo section on the top row: count-in + metronome + bpm stepper + snapshots */
 .playbar .temposec { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .playbar .temposec .tempotabs { flex-wrap: nowrap; min-width: 0; overflow-x: auto; }
 .playbar .temposec .ttab { flex: none; }
