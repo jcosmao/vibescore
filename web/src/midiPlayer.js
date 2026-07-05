@@ -170,6 +170,22 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     levelBufs.push(new Float32Array(a.fftSize))
   }
   try { synth.connectIndividualOutputs(analysers) } catch { /* metering optional */ }
+  // The worklet's per-channel outputs WRAP modulo 16 (channel 21 sums into
+  // output 5), so an analyser meters its channel PLUS every +16k sibling from
+  // a secondary MIDI port (created by channel separation). For those colliding
+  // rows the analyser lies — drive their VU from note-on events instead:
+  // attack from velocity, exponential decay in channelLevel.
+  const evtLevel = new Map() // g -> { v: peak 0..1, t: ms timestamp }
+  try {
+    synth.eventHandler.addEvent('noteOn', 'vibescore-vu', (e) => {
+      const g = e.channel
+      const v = Math.min(1, (e.velocity || 0) / 127)
+      const cur = evtLevel.get(g)
+      if (!cur || v >= cur.v * Math.exp(-(performance.now() - cur.t) / 350)) {
+        evtLevel.set(g, { v, t: performance.now() })
+      }
+    })
+  } catch { /* metering optional */ }
 
   const seq = new Sequencer(synth, { skipToFirstNoteOn: false })
   seq.loadNewSongList([{ binary: midiBuf }])
@@ -190,6 +206,14 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     for (const ch of (t.channels || [])) target.add(base + ch)
   }
   const channels = [...realSet].sort((a, b) => a - b)
+  // rows whose analyser output is shared with a modulo-16 sibling: their real
+  // meter can't be trusted (it sums both), so they use the event-driven VU.
+  const vuCollide = new Set()
+  {
+    const mods = new Set()
+    for (const g of channels) if (g >= 16) mods.add(g % 16)
+    for (const g of channels) if (g >= 16 || mods.has(g % 16)) vuCollide.add(g)
+  }
   // channels only helper tracks touch — muted after load so they stay silent.
   const mutedChannels = [...helperSet].filter((g) => !realSet.has(g))
   // GP/MuseScore track name per channel (e.g. "Lead Guitar 1", "Drums"), so the
@@ -284,12 +308,17 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     setChannelBrightness(g, v) { synth.controllerChange(g, 74, Math.max(0, Math.min(127, v | 0))) },
     setChannelResonance(g, v) { synth.controllerChange(g, 71, Math.max(0, Math.min(127, v | 0))) },
     setChannelDecay(g, v) { synth.controllerChange(g, 72, Math.max(0, Math.min(127, v | 0))) },
-    // Output level (0..1) of a channel, for a VU meter. Uses peak amplitude with a
-    // perceptual (sqrt) curve. spessasynth exposes only 16 individual outputs, so
-    // channels on a secondary MIDI port (global index >= 16, created by channel
-    // separation) can't be metered — return 0 for them rather than reading another
-    // channel's meter via a modulo (which showed a bogus level on inert rows).
+    // Output level (0..1) of a channel, for a VU meter. Uses peak amplitude with
+    // a perceptual (sqrt) curve. Channels whose worklet output collides with a
+    // modulo-16 sibling (secondary-port channels and their <16 twins) use the
+    // event-driven level instead — their analyser would show BOTH channels.
     channelLevel(g) {
+      if (vuCollide.has(g)) {
+        const s = evtLevel.get(g)
+        if (!s) return 0
+        // ~1s visual tail on a held note, quick fade after
+        return Math.min(1, Math.sqrt(s.v) * 1.1) * Math.exp(-(performance.now() - s.t) / 700)
+      }
       const a = analysers[g]
       if (!a) return 0
       const buf = levelBufs[g]
@@ -362,6 +391,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     stop() { seq.pause(); seq.currentTime = 0 },
     destroy() {
       try { seq.pause() } catch { /* ignore */ }
+      try { synth.eventHandler.removeEvent('noteOn', 'vibescore-vu') } catch { /* ignore */ }
       try { synth.disconnectIndividualOutputs(analysers) } catch { /* ignore */ }
       try { synth.destroy() } catch { /* ignore */ }
       for (const n of [busGain, bass, tone, glue, reverb, reverbReturn, limiter]) {
