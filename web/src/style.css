@@ -5,6 +5,7 @@
   --accent: #e0a020;
   --card: #1e2128;
   --border: #2a2e36;
+  --slider: #4d525b; /* range inputs (volumes): dark gray, not the accent */
   /* app-header height — sticky elements (playbar) park just below it */
   --header-h: 63px;
   /* scale-degree colours I..VII (tuned for the dark background) */
@@ -26,6 +27,7 @@
   --accent: #c8860a;
   --card: #fdfbf6;
   --border: #ddd5c3;
+  --slider: #7d766a;
   /* saturated degree colours tuned for the light paper */
   --deg-0: #c8860a;
   --deg-1: #2f9e44;
@@ -34,6 +36,12 @@
   --deg-4: #e03131;
   --deg-5: #d6336c;
   --deg-6: #099268;
+}
+/* squarish monospace for the transport timecode (bundled, no CDN — OFL) */
+@font-face {
+  font-family: 'Share Tech Mono';
+  src: url('./assets/sharetechmono.woff2') format('woff2');
+  font-display: swap;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -123,7 +131,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 
 /* charte: all sliders + progress bars use the accent (yellow), theme-aware */
-input[type='range'], progress { accent-color: var(--accent); }
+/* sliders (volume & co): dark gray, quieter than the golden accent */
+input[type='range'] { accent-color: var(--slider); }
+progress { accent-color: var(--accent); }
 
 /* tempo dual-range slider */
 .tempo-filter { gap: 10px; }

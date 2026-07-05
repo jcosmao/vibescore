@@ -1403,19 +1403,19 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .playbar .tempo .treset { background: transparent; border: none; color: var(--muted); cursor: pointer; padding: 2px; font-size: 14px; }
 .playbar .tempo .treset:hover { color: var(--fg); }
 /* live transport readout (current bar + elapsed / total time) */
-/* Ardour-style timecode: green monospace in a dark inset box */
+/* timecode: white squarish monospace in a dark inset box */
 .playbar .ptime {
   display: inline-flex; align-items: baseline; gap: 8px; white-space: nowrap;
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-family: 'Share Tech Mono', ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-variant-numeric: tabular-nums;
   padding: 4px 10px; border-radius: 6px;
-  background: #0a0f0a; border: 1px solid #14311c;
+  background: #0b0c10; border: 1px solid #34383f;
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6);
-  color: #38e07b; text-shadow: 0 0 6px rgba(56, 224, 123, 0.45);
+  color: #f2f3f5;
 }
-.playbar .ptime .tc-bar { font-weight: 700; color: #7ef0a8; }
-.playbar .ptime .tc-bar::before { content: "▌"; opacity: 0.5; margin-right: 3px; }
-.playbar .ptime .tc-dur { color: #1f8f4e; }
+.playbar .ptime .tc-bar { font-weight: 700; color: #fff; }
+.playbar .ptime .tc-bar::before { content: "▌"; opacity: 0.4; margin-right: 3px; }
+.playbar .ptime .tc-dur { color: #8b909a; }
 /* tempo section on the top row: metronome + bpm stepper + speed snapshots */
 .playbar .temposec { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .playbar .temposec .tempotabs { flex-wrap: nowrap; min-width: 0; overflow-x: auto; }
