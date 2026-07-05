@@ -415,10 +415,24 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 
 		// 4) Lay out the block: chunks glued inside a word, a space between words on
 		//    the same reference line, a newline where the reference line changes.
+		//    The glue hyphens are GP's syllable-continuation markers, not real
+		//    punctuation — strip them at the chunk joints so "pro-" + "mise"
+		//    displays as "promise". Offsets are computed on the stripped text, so
+		//    the chord anchors and the karaoke map stay aligned.
 		for wi, w := range words {
 			for k := w.start; k < w.end; k++ {
+				t := vsyls[k].text
+				if k > w.start {
+					t = strings.TrimPrefix(t, "-")
+				}
+				if k < w.end-1 {
+					t = strings.TrimSuffix(t, "-")
+				}
+				if t == "" {
+					t = vsyls[k].text // a bare "-" chunk: keep it rather than vanish
+				}
 				off := len(block)
-				block = append(block, []rune(vsyls[k].text)...)
+				block = append(block, []rune(t)...)
 				pairs = append(pairs, oo{off, vsyls[k].onset})
 				vals = append(vals, offBar{off, vsyls[k].bar})
 			}

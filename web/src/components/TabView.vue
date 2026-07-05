@@ -124,7 +124,20 @@ function setCursor(el) {
   cursorEl.value = el
   if (el) el.style.left = (props.playheadFrac * 100) + '%'
 }
-watch(() => props.playheadFrac, (f) => { if (cursorEl.value) cursorEl.value.style.left = (f * 100) + '%' })
+// karaoke on the lyric lane of the ACTIVE bar: recolour imperatively per frame
+// (like the cursor) so the big tab template never re-renders on the playhead.
+// Past bars are handled purely in CSS via the .past class.
+function paintSyls(f) {
+  const bar = activeBarEl.value
+  if (!bar) return
+  for (const s of bar.querySelectorAll('.lyrics .syl')) {
+    s.classList.toggle('sung', parseFloat(s.dataset.frac || '0') <= f)
+  }
+}
+watch(() => props.playheadFrac, (f) => {
+  if (cursorEl.value) cursorEl.value.style.left = (f * 100) + '%'
+  paintSyls(f)
+})
 // Scroll only when the active line changes (not every bar/frame).
 watch(() => lineOf(props.currentBarIdx), () => {
   if (!props.autoscroll) return
@@ -140,13 +153,25 @@ watch(() => lineOf(props.currentBarIdx), () => {
 // per bar, so it runs on mount + on width changes (ResizeObserver) — NOT per frame.
 function fitLyrics(el) {
   const W = el.clientWidth || 1
+  const kids = [...el.children]
   let prevRight = -Infinity
-  for (const k of el.children) {
+  for (const k of kids) {
     const pct = parseFloat(k.dataset.left || '0')
     let leftPx = (pct / 100) * W
     if (leftPx < prevRight + 3) leftPx = prevRight + 3 // min 3px gap
     k.style.left = leftPx + 'px'
     prevRight = leftPx + k.offsetWidth
+  }
+  // clamp back INSIDE the bar (right-to-left): a syllable near the bar end must
+  // not spill over the next bar's lane — bunch up against the bar edge instead.
+  let nextLeft = W + 2
+  for (let i = kids.length - 1; i >= 0; i--) {
+    const k = kids[i]
+    let left = parseFloat(k.style.left) || 0
+    const kw = k.offsetWidth
+    if (left + kw > nextLeft - 3) left = Math.max(0, nextLeft - 3 - kw)
+    k.style.left = left + 'px'
+    nextLeft = left
   }
 }
 const vLyricfit = {
@@ -164,7 +189,7 @@ const vLyricfit = {
       <div class="staff" :style="{ '--strings': staffStrings }">
         <div
           v-for="(bar, bxi) in ln" :key="bar.idx"
-          class="bar" :class="{ active: bar.idx === currentBarIdx }"
+          class="bar" :class="{ active: bar.idx === currentBarIdx, past: playing && bar.idx < currentBarIdx }"
           :ref="(el) => setActive(el, bar.idx)"
           @click="emit('seek', bar.idx)"
           :title="'Bar ' + (bar.idx + 1)"
@@ -209,6 +234,7 @@ const vLyricfit = {
           <div class="lyrics" v-if="lyricsByBar[bar.idx]" v-lyricfit>
             <span v-for="(ly, li) in lyricsByBar[bar.idx]" :key="li" class="syl"
               :data-left="Math.min(98, (ly.start / bar.len) * 100)"
+              :data-frac="(ly.start / bar.len).toFixed(4)"
               :style="{ left: (Math.min(98, (ly.start / bar.len) * 100)) + '%' }">{{ ly.text }}</span>
           </div>
         </div>
@@ -264,7 +290,11 @@ const vLyricfit = {
 .stem { position: absolute; bottom: 2px; width: 1px; height: 14px; background: var(--muted); transform: translateX(-50%); }
 .beam { position: absolute; height: 2px; background: var(--muted); }
 .flag { position: absolute; width: 5px; height: 1px; background: var(--muted); transform: rotate(20deg); transform-origin: left; }
-/* lyric lane: syllables placed by onset under the bar */
-.lyrics { position: relative; height: 19px; margin-top: 3px; }
-.syl { position: absolute; top: 0; transform: translateX(-1px); font-size: 14px; color: var(--fg); white-space: nowrap; }
+/* lyric lane: syllables placed by onset under the bar (fitLyrics de-overlaps
+   and clamps them inside the bar; overflow hidden stops any residual bleed) */
+.lyrics { position: relative; height: 20px; margin-top: 3px; overflow: hidden; }
+.syl { position: absolute; top: 0; transform: translateX(-1px); font-size: 14px; color: var(--fg); white-space: nowrap; transition: color .12s ease; }
+/* karaoke: whole past bars via CSS, the active bar per-syllable (paintSyls) */
+.bar.past .lyrics .syl { color: var(--accent); }
+.bar.active .lyrics .syl.sung { color: var(--accent); font-weight: 600; }
 </style>

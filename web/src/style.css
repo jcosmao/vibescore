@@ -247,11 +247,13 @@ input[type='range']:disabled { opacity: 0.45; cursor: default; }
   margin: 0 0 6px; border-bottom: 1px solid var(--border); padding-bottom: 4px;
 }
 .lyrics pre {
-  font-family: ui-monospace, 'DejaVu Sans Mono', monospace; font-size: 15px;
-  line-height: 1.25; white-space: pre; overflow-x: auto;
+  font-family: ui-monospace, 'DejaVu Sans Mono', monospace; font-size: 16px;
+  line-height: 1.45; white-space: pre; overflow-x: auto;
 }
-.lyrics .chordrow { color: var(--accent); font-weight: 600; }
-.lyrics .lyric-line { margin: 0 0 6px; }
+/* chord row is positioned by CHARACTER offsets: it must keep the exact same
+   monospace metrics as the lyric line below it (same size, tighter leading) */
+.lyrics .chordrow { color: var(--accent); font-weight: 600; line-height: 1.1; }
+.lyrics .lyric-line { margin: 0 0 10px; }
 .lyrics .lyric-line pre { margin: 0; }
 /* karaoke: recolour only the word-group of the bar currently sounding */
 .lyrics .lyr span { transition: color .12s ease; }

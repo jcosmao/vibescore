@@ -275,7 +275,7 @@ func parseTabLyrics(
 		}
 		return false
 	}
-	var out []TabLyric
+	var raw []TabLyric
 	for bi, mb := range masterBars {
 		off := 0.0
 		for _, b := range voiceBeats(barFor(mb, vocalPos)) {
@@ -285,11 +285,25 @@ func parseTabLyrics(
 			d := duration(attr(b.SelectElement("Rhythm"), "ref"))
 			if findtext(b, "Notes") != "" && !tieDest(b) {
 				if c := beatChunk(b); c != "" {
-					out = append(out, TabLyric{Bar: bi, Start: off, Text: c})
+					raw = append(raw, TabLyric{Bar: bi, Start: off, Text: c})
 				}
 			}
 			off += d
 		}
+	}
+	// Join hyphen-glued syllables into whole words ("pro-" + "mise" -> "promise"),
+	// placed at the FIRST syllable's bar/onset: real words keep the tab's lyric
+	// lane readable instead of a trail of chopped chunks.
+	var out []TabLyric
+	for i := 0; i < len(raw); {
+		t := raw[i].Text
+		j := i + 1
+		for j < len(raw) && (strings.HasSuffix(t, "-") || strings.HasPrefix(raw[j].Text, "-")) {
+			t = strings.TrimSuffix(t, "-") + strings.TrimPrefix(raw[j].Text, "-")
+			j++
+		}
+		out = append(out, TabLyric{Bar: raw[i].Bar, Start: raw[i].Start, Text: t})
+		i = j
 	}
 	return out
 }
