@@ -5,7 +5,9 @@
   --accent: #e0a020;
   --card: #1e2128;
   --border: #2a2e36;
-  --slider: #4d525b; /* range inputs (volumes): dark gray, not the accent */
+  /* native controls (range tracks, scrollbars, pickers) render dark: the
+     unfilled part of a slider becomes a very dark gray instead of white */
+  color-scheme: dark;
   /* app-header height — sticky elements (playbar) park just below it */
   --header-h: 63px;
   /* scale-degree colours I..VII (tuned for the dark background) */
@@ -27,7 +29,7 @@
   --accent: #c8860a;
   --card: #fdfbf6;
   --border: #ddd5c3;
-  --slider: #7d766a;
+  color-scheme: light;
   /* saturated degree colours tuned for the light paper */
   --deg-0: #c8860a;
   --deg-1: #2f9e44;
@@ -131,9 +133,12 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 
 /* charte: all sliders + progress bars use the accent (yellow), theme-aware */
-/* sliders (volume & co): dark gray, quieter than the golden accent */
-input[type='range'] { accent-color: var(--slider); }
-progress { accent-color: var(--accent); }
+/* sliders: golden fill up to the thumb; the unused track stays the native
+   very-dark gray (color-scheme: dark above). Firefox gets it explicitly. */
+input[type='range'], progress { accent-color: var(--accent); }
+input[type='range']::-moz-range-progress { background: var(--accent); }
+input[type='range']::-moz-range-track { background: #24262c; }
+:root[data-theme='light'] input[type='range']::-moz-range-track { background: #cfc9ba; }
 
 /* tempo dual-range slider */
 .tempo-filter { gap: 10px; }
