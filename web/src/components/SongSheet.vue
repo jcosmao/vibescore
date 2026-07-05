@@ -560,6 +560,30 @@ function newVariant() {
   if (name === null) return
   addVariant(name || def, s)
 }
+// Grid/lyrics balance: --gridw drives the chord grid's flex-basis in every
+// section row. Adjusted by dragging the thin splitter between the columns;
+// persisted per browser.
+const gridShare = ref((() => {
+  const v = parseFloat(localStorage.getItem('gridShare'))
+  return isFinite(v) && v >= 0.3 && v <= 0.75 ? v : 0.5
+})())
+watch(gridShare, (v) => localStorage.setItem('gridShare', v.toFixed(3)))
+function gripDown(e) {
+  const row = e.target.parentElement
+  if (!row) return
+  e.preventDefault()
+  const r = row.getBoundingClientRect()
+  const move = (ev) => {
+    gridShare.value = Math.max(0.3, Math.min(0.75, (ev.clientX - r.left) / r.width))
+  }
+  const up = () => {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', up)
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', up)
+}
+
 // Waveform/spectrogram sync editor: visual tempo-map building over the backing
 // audio. The editor works on a local DRAFT grid; Save hands back the whole map
 // (markers + offset), applied here in one go — the sync watch in usePlayback
@@ -1091,7 +1115,7 @@ function tokenizeRow(row) {
         @click="markSection(sec.start_bar)"
       >⏺ {{ markers[sec.start_bar] != null ? fmtTime(markers[sec.start_bar] / speed) : 'mark' }}</button>
     </h2>
-    <div class="secrow">
+    <div class="secrow" :style="{ '--gridw': (gridShare * 100) + '%' }">
       <div
         class="barchords"
         :style="{ gridTemplateColumns: `repeat(${barsPerLine}, minmax(0, 1fr))` }"
@@ -1191,6 +1215,8 @@ function tokenizeRow(row) {
           </div>
         </div>
       </div>
+      <!-- discreet splitter: drag to rebalance grid vs lyrics (persisted) -->
+      <div v-if="sec.lyrics" class="colgrip" title="Drag to resize chords / lyrics" @pointerdown="gripDown"></div>
       <div class="lyrics" v-if="sec.lyrics">
         <div class="lyric-line" v-for="(l, li) in sectionLyricLines[si]" :key="li">
           <pre v-if="l.chordRow" class="chordrow"><span
@@ -1310,11 +1336,20 @@ function tokenizeRow(row) {
 .barchords {
   display: grid;
   gap: 8px;
-  /* grid gets the larger share of the row (2:1 growth vs the lyrics) */
-  flex: 2 1 480px;
-  max-width: 720px;
-  min-width: 0;
+  /* share of the row set by --gridw (the draggable splitter); wraps to full
+     width on narrow screens via the min-width */
+  flex: 0 1 var(--gridw, 50%);
+  min-width: 320px;
 }
+/* discreet vertical splitter between the grid and the lyrics */
+.colgrip {
+  flex: none; width: 7px; align-self: stretch; cursor: col-resize;
+  background: linear-gradient(to right, transparent 3px, var(--border) 3px, var(--border) 4px, transparent 4px);
+  border-radius: 2px; opacity: 0.6; transition: opacity .1s;
+  touch-action: none;
+}
+.colgrip:hover { opacity: 1;
+  background: linear-gradient(to right, transparent 3px, var(--accent) 3px, var(--accent) 4px, transparent 4px); }
 .bar {
   display: flex;
   align-items: stretch;
