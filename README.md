@@ -21,8 +21,9 @@ grid, and chords aligned above the lyrics — all colored by scale degree.
   - chords aligned to the changes above the lyrics.
 - **Playback**: tunable synth bass (presets), a real **backing track** synced
   to the bar grid, metronome, auto-scroll, a floating mini-transport that stays
-  reachable while the sheet scrolls, and karaoke lyric highlighting that follows
-  the bars.
+  reachable while the sheet scrolls (SoundCloud-style waveform seek bar with a
+  large bar/timecode readout), and karaoke lyric highlighting that follows the
+  bars.
 - **Per-channel MP3 overrides**: bind an existing backing stem to any MIDI mixer
   channel (e.g. the voice) — the synth channel mutes and the stem plays mixed
   into MIDI playback, kept in sync on one clock (pitch-preserving under tempo

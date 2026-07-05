@@ -6,6 +6,7 @@ import VideoPanel from './VideoPanel.vue'
 import Knob from './Knob.vue'
 import TabView from './TabView.vue'
 import SyncEditor from './SyncEditor.vue'
+import WaveSeek from './WaveSeek.vue'
 import { chordDegree, degreeRank, degreeColorIndex, diatonicChords } from '../music.js'
 import { chordShape, transposeSong } from '../chordlib.js'
 import { usePlayback } from '../usePlayback.js'
@@ -260,7 +261,7 @@ const {
   speed, setSpeed, tabs, activeVariant, selectVariant, addVariant, removeVariant,
   detectTempo, onLoadTrack, removeTrack, markSection, clearMarker, setMarker,
   theoTime, fmtTime,
-  audioPos, seekAudio, getBuffer, ensureBuffers, beatsPerBar,
+  audioPos, seekAudio, getBuffer, ensureBuffers, beatsPerBar, seekPeaks,
   hasMidi, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
   midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
   setMidiVolume, setMidiReverb, setMidiChorus, setMidiPan, setMidiOctave, setMidiProgram, gmInstruments, refreshMidiChannels, moveMidiChannel,
@@ -677,11 +678,6 @@ function tokenizeRow(row) {
         :title="hasBacking ? 'Backing track' : 'No backing track for this song'"
         @click="source = 'track'">Track</button>
     </span>
-    <button class="pmode ico tgl" :class="{ on: metronome }" @click="metronome = !metronome" title="Metronome">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M8 21h8l-2.2-15.5A1.5 1.5 0 0 0 12.3 4h-.6a1.5 1.5 0 0 0-1.5 1.5L8 21Z" /><path d="M6.5 16h11" /><path d="m12 14 4-7" />
-      </svg>
-    </button>
     <button class="pmode ico tgl" :class="{ on: autoscroll }" @click="autoscroll = !autoscroll" title="Auto-scroll">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <line x1="12" y1="4" x2="12" y2="20" /><polyline points="8 8 12 4 16 8" /><polyline points="8 16 12 20 16 16" />
@@ -706,7 +702,30 @@ function tokenizeRow(row) {
           <circle cx="9" cy="7" r="1.7" fill="currentColor" stroke="none" /><circle cx="15" cy="12" r="1.7" fill="currentColor" stroke="none" />
         </svg> Tab</button>
     </span>
-    <span class="ptime"><b class="tc-bar">{{ currentBar || startBar || 1 }}</b><span class="tc-time">{{ fmtTime(songCur) }}</span><span class="tc-dur">/ {{ fmtTime(songDur) }}</span></span>
+    <!-- tempo section: metronome + bpm stepper + speed snapshots (all tempo-related) -->
+    <span class="temposec">
+      <button class="pmode ico tgl" :class="{ on: metronome }" @click="metronome = !metronome" title="Metronome">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M8 21h8l-2.2-15.5A1.5 1.5 0 0 0 12.3 4h-.6a1.5 1.5 0 0 0-1.5 1.5L8 21Z" /><path d="M6.5 16h11" /><path d="m12 14 4-7" />
+        </svg>
+      </button>
+      <span class="tempo" title="Tempo (bpm)">
+        <button class="tstep" @click="stepTempo(-1)">−</button>
+        <input type="number" min="20" max="300" v-model.number="tempo" />
+        <button class="tstep" @click="stepTempo(1)">+</button>
+        <button class="treset" v-if="tempo !== tempoBase" @click="resetTempo" :title="`Reset to ${tempoBase} bpm`">↺</button>
+      </span>
+      <!-- global, pitch-preserving speed presets. Original = 1×. -->
+      <span class="tempotabs">
+        <button v-for="t in tabs" :key="t.id" class="ttab" :class="{ on: activeVariant === t.id }"
+          @click="selectVariant(t.id)" :title="`${Math.round(t.speed * 100)}% (pitch preserved)`">
+          {{ t.name }}
+          <span v-if="t.id !== 'original' && activeVariant === t.id" class="tdel"
+            @click.stop="removeVariant(t.id)" :class="{ disabled: !cw }" title="Delete snapshot">×</span>
+        </button>
+        <button class="ttab add" @click="newVariant" :disabled="!cw" title="Save current tempo as a snapshot">+</button>
+      </span>
+    </span>
     <span class="muted" v-if="hasLoop">Loop: bar {{ loopStart }}–{{ loopEnd }} <button class="linkbtn" @click="clearLoop" title="Clear loop">clear</button></span>
     <span class="spacer" />
     <button class="pmode ico" :class="{ on: cfgOpen }" @click="cfgOpen = !cfgOpen"
@@ -743,29 +762,13 @@ function tokenizeRow(row) {
         </button>
         <input class="mrvol" type="range" min="0" max="2" step="0.01" :value="songVol"
           @input="setSongVol(Number($event.target.value))" :title="'Master volume ' + Math.round(songVol * 100) + '%'" />
-        <input class="mrseek" type="range" min="0" :max="songDur || 0" step="0.01" :value="songCur"
+        <WaveSeek v-if="seekPeaks && songDur" class="mrseek-wave"
+          :peaks="seekPeaks" :cur="songCur" :dur="songDur" @seek="seekSong" />
+        <input v-else class="mrseek" type="range" min="0" :max="songDur || 0" step="0.01" :value="songCur"
           @input="seekSong(Number($event.target.value))" :disabled="!songDur" title="Seek" />
-        <span class="mrtime muted small">{{ fmtTime(songCur) }} / {{ fmtTime(songDur) }}</span>
       </div>
-      <div class="mr-tempo">
-        <!-- tempo (bpm) setup -->
-        <span class="tempo" title="Tempo (bpm)">
-          <button class="tstep" @click="stepTempo(-1)">−</button>
-          <input type="number" min="20" max="300" v-model.number="tempo" />
-          <button class="tstep" @click="stepTempo(1)">+</button>
-          <button class="treset" v-if="tempo !== tempoBase" @click="resetTempo" :title="`Reset to ${tempoBase} bpm`">↺</button>
-        </span>
-        <!-- global, pitch-preserving speed presets. Original = 1×. -->
-        <div class="tempotabs">
-          <button v-for="t in tabs" :key="t.id" class="ttab" :class="{ on: activeVariant === t.id }"
-            @click="selectVariant(t.id)" :title="`${Math.round(t.speed * 100)}% (pitch preserved)`">
-            {{ t.name }}
-            <span v-if="t.id !== 'original' && activeVariant === t.id" class="tdel"
-              @click.stop="removeVariant(t.id)" :class="{ disabled: !cw }" title="Delete snapshot">×</span>
-          </button>
-          <button class="ttab add" @click="newVariant" :disabled="!cw" title="Save current tempo as a snapshot">+</button>
-        </div>
-      </div>
+      <!-- transport readout: current bar + elapsed / total, right of the seek bar -->
+      <span class="ptime big"><b class="tc-bar">{{ currentBar || startBar || 1 }}</b><span class="tc-time">{{ fmtTime(songCur) }}</span><span class="tc-dur">/ {{ fmtTime(songDur) }}</span></span>
     </div>
     <!-- metronome config: third line of the floating bar, only while enabled -->
     <div class="metrorow" v-if="metronome">
@@ -1144,10 +1147,9 @@ function tokenizeRow(row) {
 /* master volume + progress: second line of the floating bar */
 .masterrow { flex-basis: 100%; display: flex; align-items: center; gap: 14px; padding-top: 6px;
   border-top: 1px solid var(--border); margin-top: 4px; }
-.masterrow .mr-play { flex: 2 1 0; min-width: 0; display: flex; align-items: center; gap: 10px; }   /* 2/3: vol + seek */
-.masterrow .mr-tempo { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } /* 1/3: tempo setup + snapshots */
-.masterrow .mr-tempo .tempotabs { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-x: auto; flex: 1 1 auto; }
-.masterrow .mr-tempo .ttab { flex: none; }
+.masterrow .mr-play { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 10px; }   /* vol + seek stretch */
+/* big transport readout right of the seek bar */
+.masterrow .ptime.big { flex: none; font-size: 18px; padding: 6px 14px; }
 .masterrow .mrbtn { flex: none; display: inline-flex; align-items: center; justify-content: center;
   width: 28px; height: 26px; border: 1px solid var(--border); border-radius: 6px; background: var(--card);
   color: var(--fg); cursor: pointer; }
@@ -1155,7 +1157,7 @@ function tokenizeRow(row) {
 .masterrow .mrbtn.on { color: #e2555a; border-color: #e2555a; }
 .masterrow .mrvol { flex: none; width: 96px; }
 .masterrow .mrseek { flex: 1 1 auto; min-width: 120px; accent-color: var(--accent); }
-.masterrow .mrtime { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.masterrow .mrseek-wave { flex: 1 1 auto; min-width: 120px; }
 /* metronome config: third line of the floating bar (only while enabled) */
 .metrorow { flex-basis: 100%; display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
   padding-top: 6px; border-top: 1px solid var(--border); margin-top: 4px; }
@@ -1414,6 +1416,10 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .playbar .ptime .tc-bar { font-weight: 700; color: #7ef0a8; }
 .playbar .ptime .tc-bar::before { content: "▌"; opacity: 0.5; margin-right: 3px; }
 .playbar .ptime .tc-dur { color: #1f8f4e; }
+/* tempo section on the top row: metronome + bpm stepper + speed snapshots */
+.playbar .temposec { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.playbar .temposec .tempotabs { flex-wrap: nowrap; min-width: 0; overflow-x: auto; }
+.playbar .temposec .ttab { flex: none; }
 /* segmented MIDI|Track and Chords|Tab toggle */
 .playbar .segtoggle { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
 .playbar .segtoggle button { border: none; border-radius: 0; padding: 5px 11px; color: var(--muted); background: transparent; }

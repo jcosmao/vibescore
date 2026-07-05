@@ -649,6 +649,50 @@ export function usePlayback({ props, view, meta, emit }) {
     source.value === 'midi' ? midiDur.value
       : source.value === 'track' && hasBacking.value ? masterDur.value
         : 0))
+  // --- seek-bar waveform (SoundCloud-style vertical bars) --------------------
+  // Peak buckets over the SONG timeline for the transport's seek bar, built from
+  // the decoded backing stems. In MIDI mode each bucket's window is mapped
+  // through the tempo map, so the waveform is drawn in sequencer time and lines
+  // up with the seek position. null when no audio is decoded (plain slider).
+  const seekPeaks = ref(null)
+  let seekPeaksTimer = null
+  function rebuildSeekPeaks() {
+    const stems = backingStems.value.map((t) => buffers.get(t.id)).filter(Boolean)
+    const dur = source.value === 'midi' ? midiDur.value : masterDur.value
+    if (!stems.length || !(dur > 0)) { seekPeaks.value = null; return }
+    const N = 500
+    const midi = source.value === 'midi'
+    // bucket edges on the audio timeline (identity for the track source)
+    const edges = new Array(N + 1)
+    for (let k = 0; k <= N; k++) {
+      const t = (k / N) * dur
+      edges[k] = midi ? indexToTime(midiFracIndex(t)) : t
+    }
+    const out = new Float32Array(N)
+    for (const buf of stems) {
+      const d = buf.getChannelData(0)
+      const sr = buf.sampleRate
+      for (let k = 0; k < N; k++) {
+        const a = Math.max(0, Math.floor(edges[k] * sr))
+        const b = Math.min(d.length, Math.floor(edges[k + 1] * sr))
+        if (b <= a) continue
+        const stride = Math.max(1, Math.floor((b - a) / 64))
+        let p = 0
+        for (let i = a; i < b; i += stride) { const v = Math.abs(d[i]); if (v > p) p = v }
+        if (p > out[k]) out[k] = p
+      }
+    }
+    let m = 0.001
+    for (let k = 0; k < N; k++) if (out[k] > m) m = out[k]
+    seekPeaks.value = Array.from(out, (v) => Math.min(1, v / m))
+  }
+  // rebuild when the audio / duration / (midi-mode) tempo map changes — debounced,
+  // it's a few M ops over the raw samples.
+  watch([buffersReady, source, midiDur, masterDur, offset, trackBpm, () => ({ ...markers })], () => {
+    clearTimeout(seekPeaksTimer)
+    seekPeaksTimer = setTimeout(rebuildSeekPeaks, 200)
+  })
+
   // Position on the AUDIO timeline whatever the source: the sync editor draws its
   // playhead over the spectrogram with this. For MIDI, map the sequencer position
   // through the tempo map (same path the overrides use).
@@ -2058,7 +2102,7 @@ export function usePlayback({ props, view, meta, emit }) {
     theoTime, fmtTime, stopBacking, resyncClicks,
     // sync editor: audio-timeline position (any source), the grid mapping, and
     // access to the decoded stems for the spectrogram.
-    audioPos, indexToTime, timeToIndex, beatsPerBar, seekAudio,
+    audioPos, indexToTime, timeToIndex, beatsPerBar, seekAudio, seekPeaks,
     getBuffer: (tid) => buffers.get(tid) || null,
     ensureBuffers: () => loadBuffers(),
     // MIDI backing
