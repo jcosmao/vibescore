@@ -81,6 +81,20 @@ const lyricsByBar = computed(() => {
   for (const l of props.lyrics) (m[l.bar] || (m[l.bar] = [])).push(l)
   return m
 })
+// Lyrics laid out per LINE (not per bar): a word wider than its bar can then
+// borrow free space from the neighbouring bars instead of overlapping. Bars
+// share the line width equally (flex: 1), so a syllable at fraction f of bar
+// bi sits at (bi + f) / barsInLine of the lane.
+const lineLyrics = computed(() => lines.value.map((ln) => {
+  const out = []
+  ln.forEach((bar, bi) => {
+    for (const ly of (lyricsByBar.value[bar.idx] || [])) {
+      const frac = Math.max(0, Math.min(0.99, ly.start / bar.len))
+      out.push({ text: ly.text, bar: bar.idx, frac, left: ((bi + frac) / ln.length) * 100 })
+    }
+  })
+  return out
+}))
 function rhythm(bar) {
   const beats = bar.layers[0] ? bar.layers[0].beats : []
   const stems = beats.map((b) => ({
@@ -124,20 +138,24 @@ function setCursor(el) {
   cursorEl.value = el
   if (el) el.style.left = (props.playheadFrac * 100) + '%'
 }
-// karaoke on the lyric lane of the ACTIVE bar: recolour imperatively per frame
-// (like the cursor) so the big tab template never re-renders on the playhead.
-// Past bars are handled purely in CSS via the .past class.
+// karaoke on the lyric lanes: recolour imperatively per frame (like the
+// cursor) so the big tab template never re-renders on the playhead. A word is
+// sung once its bar is past, or its onset fraction is reached in the active bar.
+const rootEl = ref(null)
 function paintSyls(f) {
-  const bar = activeBarEl.value
-  if (!bar) return
-  for (const s of bar.querySelectorAll('.lyrics .syl')) {
-    s.classList.toggle('sung', parseFloat(s.dataset.frac || '0') <= f)
+  if (!rootEl.value) return
+  const cur = props.currentBarIdx
+  const on = props.playing
+  for (const s of rootEl.value.querySelectorAll('.linelyrics .syl')) {
+    const b = Number(s.dataset.bar)
+    s.classList.toggle('sung', on && (b < cur || (b === cur && parseFloat(s.dataset.frac || '0') <= f)))
   }
 }
 watch(() => props.playheadFrac, (f) => {
   if (cursorEl.value) cursorEl.value.style.left = (f * 100) + '%'
   paintSyls(f)
 })
+watch(() => props.playing, () => paintSyls(props.playheadFrac))
 // Scroll only when the active line changes (not every bar/frame).
 watch(() => lineOf(props.currentBarIdx), () => {
   if (!props.autoscroll) return
@@ -184,12 +202,12 @@ const vLyricfit = {
 </script>
 
 <template>
-  <div class="tabview" v-if="tracks.length">
+  <div class="tabview" v-if="tracks.length" ref="rootEl">
     <div class="line" v-for="(ln, li) in lines" :key="li">
       <div class="staff" :style="{ '--strings': staffStrings }">
         <div
           v-for="(bar, bxi) in ln" :key="bar.idx"
-          class="bar" :class="{ active: bar.idx === currentBarIdx, past: playing && bar.idx < currentBarIdx }"
+          class="bar" :class="{ active: bar.idx === currentBarIdx }"
           :ref="(el) => setActive(el, bar.idx)"
           @click="emit('seek', bar.idx)"
           :title="'Bar ' + (bar.idx + 1)"
@@ -230,14 +248,14 @@ const vLyricfit = {
             <i v-for="(bm, bi) in rhythmByBar[bar.idx].beams" :key="'b' + bi" class="beam"
               :style="{ left: bm.x0 + '%', width: (bm.x1 - bm.x0) + '%', bottom: (2 + bm.l * 3) + 'px' }" />
           </div>
-          <!-- lyric lane: sung syllables placed by onset (v-lyricfit de-overlaps) -->
-          <div class="lyrics" v-if="lyricsByBar[bar.idx]" v-lyricfit>
-            <span v-for="(ly, li) in lyricsByBar[bar.idx]" :key="li" class="syl"
-              :data-left="Math.min(98, (ly.start / bar.len) * 100)"
-              :data-frac="(ly.start / bar.len).toFixed(4)"
-              :style="{ left: (Math.min(98, (ly.start / bar.len) * 100)) + '%' }">{{ ly.text }}</span>
-          </div>
         </div>
+      </div>
+      <!-- lyric lane for the whole line: onset-placed words, de-overlapped by
+           v-lyricfit across bar boundaries; karaoke colours via paintSyls -->
+      <div class="linelyrics" v-if="lineLyrics[li].length" v-lyricfit>
+        <span v-for="(ly, yi) in lineLyrics[li]" :key="yi" class="syl"
+          :data-left="ly.left" :data-bar="ly.bar" :data-frac="ly.frac.toFixed(4)"
+          :style="{ left: ly.left + '%' }">{{ ly.text }}</span>
       </div>
     </div>
     <div class="tab-legend muted">
@@ -290,11 +308,9 @@ const vLyricfit = {
 .stem { position: absolute; bottom: 2px; width: 1px; height: 14px; background: var(--muted); transform: translateX(-50%); }
 .beam { position: absolute; height: 2px; background: var(--muted); }
 .flag { position: absolute; width: 5px; height: 1px; background: var(--muted); transform: rotate(20deg); transform-origin: left; }
-/* lyric lane: syllables placed by onset under the bar (fitLyrics de-overlaps
-   and clamps them inside the bar; overflow hidden stops any residual bleed) */
-.lyrics { position: relative; height: 20px; margin-top: 3px; overflow: hidden; }
+/* lyric lane spanning the whole line: onset-placed words, de-overlapped by
+   fitLyrics across bar boundaries (18px = the staff's string-label gutter) */
+.linelyrics { position: relative; height: 20px; margin: 3px 0 0 18px; overflow: hidden; }
 .syl { position: absolute; top: 0; transform: translateX(-1px); font-size: 14px; color: var(--fg); white-space: nowrap; transition: color .12s ease; }
-/* karaoke: whole past bars via CSS, the active bar per-syllable (paintSyls) */
-.bar.past .lyrics .syl { color: var(--accent); }
-.bar.active .lyrics .syl.sung { color: var(--accent); font-weight: 600; }
+.syl.sung { color: var(--accent); font-weight: 600; }
 </style>
