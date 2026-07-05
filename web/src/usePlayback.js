@@ -114,6 +114,13 @@ export function usePlayback({ props, view, meta, emit }) {
   let midiRaf = null
   let usingMidi = false
   let midiGenFailed = false // auto-generation crashed this session — don't retry on every Play
+  // Global tempo-map warp: when the song has backing audio, its sync map
+  // (offset/trackBpm/markers) is the master timeline and the MIDI sequencer is
+  // rate-warped bar by bar to follow it (see midiWarpRate). These track the live
+  // warp state so the metronome and the MP3 overrides can stay locked to it.
+  let lastWarpRate = 0   // last playbackRate pushed to the sequencer (0 = none yet)
+  let lastDriftFix = 0   // actx time of the last override drift correction
+  let ovAnchor = null    // { ctxT, audioAt, rate } — where the overrides were anchored
 
   // MIDI master mastering controls (persisted globally, like the synth params).
   // gain rides the bus before the limiter; reverb/chorus scale the synth's
@@ -408,7 +415,7 @@ export function usePlayback({ props, view, meta, emit }) {
       overrideNodes.delete(g)
     }
   }
-  function stopOverrides() { for (const g of [...overrideNodes.keys()]) stopOverride(g) }
+  function stopOverrides() { for (const g of [...overrideNodes.keys()]) stopOverride(g); ovAnchor = null }
   // (re)start every audible override anchored to the current MIDI position.
   // Alignment goes THROUGH the song's backing sync map: the MP3's audio-time for
   // the current bar is indexToTime(fractional play-order bar), so any offset /
@@ -424,11 +431,11 @@ export function usePlayback({ props, view, meta, emit }) {
     // MIDI clock when there's no usable backing tempo (keeps it audible + roughly aligned).
     const tb = trackBpm.value
     const useSync = tb > 0 && isFinite(tb)
-    // audio advances vs the MIDI clock at (midiBpm/trackBpm) — the sync map's bar
-    // spacing differs from the MIDI tempo map. Multiply by the playback rate to get
-    // the MP3 speed that keeps it locked to the sequencer.
+    // With the tempo-map warp the sequencer itself follows the audio timeline, so
+    // the MP3 plays at the plain user speed. Without a usable map, fall back to the
+    // old constant-ratio guess (midiBpm/trackBpm) so it stays roughly aligned.
     const bpmRatio = useSync ? midiBpm.value / tb : 1
-    const effRate = rate * bpmRatio
+    const effRate = warpActive() ? rate : rate * bpmRatio
     // only pitch-stretch on a real deviation; near-1 uses the reliable buffer path.
     const stretch = Math.abs(effRate - 1) > 0.02
     // audio time (seconds into the MP3) that lines up with where the MIDI is now
@@ -449,6 +456,8 @@ export function usePlayback({ props, view, meta, emit }) {
         sh.percentagePlayed = Math.max(0, Math.min(0.999999, audioAt / buf.duration))
         sh.connect(gainFor(t.id))
         overrideNodes.set(g, sh)
+        // shifter starts eating the buffer immediately at `effRate`
+        ovAnchor = { ctxT: actx.currentTime, audioAt, rate: effRate }
       } else {
         const a = audioAt + lead // audio ≈ 1×wall here; MIDI advances `lead`s before `when`
         if (a >= buf.duration) continue
@@ -457,6 +466,8 @@ export function usePlayback({ props, view, meta, emit }) {
         src.connect(gainFor(t.id))
         src.start(when, Math.max(0, a))
         overrideNodes.set(g, src)
+        // buffer source plays at exactly 1× from position `a` at ctx time `when`
+        ovAnchor = { ctxT: when, audioAt: a, rate: 1 }
       }
     }
   }
@@ -579,6 +590,16 @@ export function usePlayback({ props, view, meta, emit }) {
     source.value === 'midi' ? midiDur.value
       : source.value === 'track' && hasBacking.value ? masterDur.value
         : 0))
+  // Position on the AUDIO timeline whatever the source: the sync editor draws its
+  // playhead over the spectrogram with this. For MIDI, map the sequencer position
+  // through the tempo map (same path the overrides use).
+  const audioPos = computed(() => {
+    if (source.value === 'midi') {
+      const t = indexToTime(midiFracIndex(midiCur.value))
+      return isFinite(t) ? Math.max(0, t) : 0
+    }
+    return posAudio.value
+  })
   function seekTo(t) {
     const v = Math.max(0, Math.min(masterDur.value || t, t))
     pausedAt = v
@@ -821,7 +842,10 @@ export function usePlayback({ props, view, meta, emit }) {
       let beatTimeOf
       if (midi) {
         now = midiPlayer.currentTime
-        rate = midiTempo.value > 0 ? midiTempo.value / midiBpm.value : 1
+        // with the tempo-map warp active the sequencer runs at the warped rate,
+        // not the plain knob factor — use the live rate so clicks stay on beat.
+        rate = (warpActive() && lastWarpRate > 0) ? lastWarpRate
+          : midiTempo.value > 0 ? midiTempo.value / midiBpm.value : 1
         // beat times come from the MIDI tick map (same as the bars) so clicks
         // align with the actual music, not a constant-tempo guess.
         const bt = midiBeatTimes
@@ -1012,7 +1036,13 @@ export function usePlayback({ props, view, meta, emit }) {
 
   // persist sync (debounced)
   let syncTimer = null
+  let gridResyncTimer = null
   watch([offset, trackBpm, masterVol, masterMuted, variants, activeVariant, () => ({ ...markers })], () => {
+    // a grid change (offset/tempo/markers) moves the audio↔bar mapping: re-anchor
+    // any live MP3 overrides. Debounced: dragging a grid line in the sync editor
+    // fires this per mousemove, and restarting the sources that often crackles.
+    clearTimeout(gridResyncTimer)
+    gridResyncTimer = setTimeout(resyncOverrides, 150)
     if (!hasBacking.value || props.songId == null) return
     clearTimeout(syncTimer)
     syncTimer = setTimeout(() => {
@@ -1143,11 +1173,70 @@ export function usePlayback({ props, view, meta, emit }) {
     }
     return 0
   }
+  // MIDI-file time (s) of a fractional play-order bar index — inverse of
+  // midiFracIndex, for seeking the sequencer from an audio-timeline position.
+  function midiTimeOfIndex(i) {
+    const bt = midiBarTimes
+    if (!bt.length) return 0
+    const k = Math.max(0, Math.min(bt.length - 1, Math.floor(i)))
+    const t0 = bt[k]
+    const t1 = (k + 1 < bt.length) ? bt[k + 1] : midiDur.value
+    return t0 + Math.max(0, Math.min(1, i - k)) * (t1 - t0)
+  }
+  // Seek from a position on the AUDIO timeline (the sync editor's clock),
+  // whatever the active source: direct for the backing stems, mapped through
+  // the tempo map for the MIDI sequencer.
+  function seekAudio(t) {
+    const tt = Math.max(0, t || 0)
+    if (source.value === 'midi') seekSong(midiTimeOfIndex(Math.max(0, timeToIndex(tt))))
+    else seekTo(tt)
+  }
+
+  // --- global tempo map applied to MIDI playback ----------------------------
+  // When the song has backing audio, its sync map (offset/trackBpm/markers) is
+  // the ONE timeline of the song: the MIDI sequencer is rate-warped so every
+  // bar spans the same wall-clock time as that bar in the audio. An MP3 channel
+  // override can then play at the plain user speed and stays in sync by
+  // construction (no per-segment tempo guessing).
+  function warpActive() {
+    return hasBacking.value && midiBarTimes.length > 0 && trackBpm.value > 0 && isFinite(trackBpm.value)
+  }
+  // Sequencer rate for the bar under MIDI-time t: (MIDI bar duration) / (audio
+  // bar duration). >1 = the file's bar is longer than the audio's, so run faster.
+  function midiWarpRate(t) {
+    const i = midiFracIndex(t)
+    const k = Math.max(0, Math.min(midiBarTimes.length - 1, Math.floor(i)))
+    const m0 = midiBarTimes[k]
+    const m1 = (k + 1 < midiBarTimes.length) ? midiBarTimes[k + 1] : midiDur.value
+    const ad = indexToTime(k + 1) - indexToTime(k)
+    const md = m1 - m0
+    if (!(md > 0.001) || !(ad > 0.001) || !isFinite(ad)) return 1
+    return md / ad
+  }
+  // the user's tempo knob as a plain factor (1 = original speed)
+  function midiUserFactor() {
+    return (midiTempo.value > 0 && midiBpm.value > 0) ? midiTempo.value / midiBpm.value : 1
+  }
   function startMidiClock() { if (!midiRaf) midiRaf = requestAnimationFrame(midiClock) }
   function stopMidiClock() { if (midiRaf) { cancelAnimationFrame(midiRaf); midiRaf = null } }
   function midiClock() {
     if (!midiPlayer || !playing.value) { midiRaf = null; return }
     midiCur.value = midiPlayer.currentTime
+    // tempo-map warp: re-aim the sequencer rate at the current bar's ratio.
+    // Cheap (one map lookup); only pushed to the worklet on a real change.
+    if (warpActive()) {
+      const r = midiUserFactor() * midiWarpRate(midiCur.value)
+      if (!(Math.abs(r - lastWarpRate) < 0.002)) { midiPlayer.setTempo(r); lastWarpRate = r }
+      // drift guard for MP3 overrides: the warp is exact per bar but rate
+      // changes land on frame boundaries, so tiny errors can accumulate on long
+      // songs. Compare where the override audio IS vs where the map says it
+      // SHOULD be, and re-anchor past 60ms (at most once per second).
+      if (ovAnchor && overrideNodes.size && actx && actx.currentTime - lastDriftFix > 1) {
+        const exp = indexToTime(midiFracIndex(midiCur.value))
+        const act = ovAnchor.audioAt + (actx.currentTime - ovAnchor.ctxT) * ovAnchor.rate
+        if (isFinite(exp) && Math.abs(act - exp) > 0.06) { lastDriftFix = actx.currentTime; startOverrides() }
+      }
+    }
     // loop region: seek back to the region start once past its end.
     if (hasLoop.value) {
       const ei = idxOfBar(loopEnd.value)
@@ -1502,7 +1591,13 @@ export function usePlayback({ props, view, meta, emit }) {
     }
     persistMidiMix()
   }
-  watch(midiTempo, (v) => { if (midiPlayer && v > 0) { midiPlayer.setTempo(v / midiBpm.value); resyncOverrides() } })
+  watch(midiTempo, (v) => {
+    if (midiPlayer && v > 0) {
+      midiPlayer.setTempo(v / midiBpm.value)
+      lastWarpRate = 0 // let the next midiClock frame re-apply the warped rate
+      resyncOverrides()
+    }
+  })
   watch([cfgOpen, source], async () => {
     if (cfgOpen.value && source.value === 'midi') {
       try { await ensureMidi() } catch (e) { midiErr.value = String(e?.message || e) }
@@ -1646,6 +1741,7 @@ export function usePlayback({ props, view, meta, emit }) {
     // patterns loop forever, handled explicitly in midiClock (native loop proved
     // unreliable); keep the sequencer's own loop off here.
     midiPlayer.setLoop(false)
+    lastWarpRate = 0 // force the first midiClock frame to push the warped rate
     if (midiTempo.value > 0) midiPlayer.setTempo(midiTempo.value / midiBpm.value)
     midiPlayer.play()
     // seek AFTER play (live seek is robust; seeking while paused then playing can
@@ -1879,6 +1975,11 @@ export function usePlayback({ props, view, meta, emit }) {
     speed, setSpeed, tabs, activeVariant, selectVariant, addVariant, removeVariant,
     detectTempo, onLoadTrack, removeTrack, markSection, clearMarker, setMarker,
     theoTime, fmtTime, stopBacking, resyncClicks,
+    // sync editor: audio-timeline position (any source), the grid mapping, and
+    // access to the decoded stems for the spectrogram.
+    audioPos, indexToTime, timeToIndex, beatsPerBar, seekAudio,
+    getBuffer: (tid) => buffers.get(tid) || null,
+    ensureBuffers: () => loadBuffers(),
     // MIDI backing
     hasMidi, midiCur, midiDur, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
     midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,

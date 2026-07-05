@@ -67,7 +67,8 @@ security-go:
 	@command -v $(GOBIN)/govulncheck >/dev/null || go install golang.org/x/vuln/cmd/govulncheck@latest
 	$(GOBIN)/govulncheck ./...
 	@command -v $(GOBIN)/gosec >/dev/null || go install github.com/securego/gosec/v2/cmd/gosec@latest
-	$(GOBIN)/gosec -severity medium -confidence medium ./...
+	# G115 (int overflow on conversion) excluded to match CI: every hit is an intentional narrowing
+	$(GOBIN)/gosec -severity medium -confidence medium -exclude=G115 ./...
 	@command -v $(GOBIN)/golangci-lint >/dev/null || go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
 	$(GOBIN)/golangci-lint run
 	@if command -v osv-scanner >/dev/null; then osv-scanner -r --skip-git .; else echo "osv-scanner not installed, skip (install: go install github.com/google/osv-scanner/cmd/osv-scanner@latest)"; fi

@@ -5,6 +5,7 @@ import SongNote from './SongNote.vue'
 import VideoPanel from './VideoPanel.vue'
 import Knob from './Knob.vue'
 import TabView from './TabView.vue'
+import SyncEditor from './SyncEditor.vue'
 import { chordDegree, degreeRank, degreeColorIndex, diatonicChords } from '../music.js'
 import { chordShape, transposeSong } from '../chordlib.js'
 import { usePlayback } from '../usePlayback.js'
@@ -259,6 +260,7 @@ const {
   speed, setSpeed, tabs, activeVariant, selectVariant, addVariant, removeVariant,
   detectTempo, onLoadTrack, removeTrack, markSection, clearMarker, setMarker,
   theoTime, fmtTime,
+  audioPos, indexToTime, timeToIndex, seekAudio, getBuffer, ensureBuffers,
   hasMidi, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
   midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
   setMidiVolume, setMidiReverb, setMidiChorus, setMidiPan, setMidiOctave, setMidiProgram, gmInstruments, refreshMidiChannels, moveMidiChannel,
@@ -462,6 +464,13 @@ function newVariant() {
   if (name === null) return
   addVariant(name || def, s)
 }
+// Spectrogram sync editor: visual tempo-map building over the backing audio.
+// Open state is local UI; edits go straight to the shared sync map (markers /
+// offset), which drives the bar grid, the metronome, the MIDI warp and the
+// MP3 channel overrides alike.
+const syncEditOpen = ref(false)
+function onSyncMarker(absBar, t) { setMarker(absBar, t) }
+function onSyncOffset(v) { offset.value = isFinite(v) ? +v.toFixed(3) : 0 }
 // offset is stored in seconds; expose it as a tidy ms text field.
 const offsetMs = computed({
   get: () => Math.round(offset.value * 1000),
@@ -855,11 +864,19 @@ function tokenizeRow(row) {
       <button class="toggle" :class="{ on: regenHuman }" @click="regenHuman = !regenHuman" :disabled="!cw"
         title="Humanizer — velocity + legato when regenerating">Humanize: {{ regenHuman ? 'On' : 'Off' }}</button>
       <button @click="genMidi({ humanizer: regenHuman ? 'on' : 'off' })" :disabled="!cw || midiLoading" title="Regenerate from the score">Regenerate</button>
+      <button v-if="hasBacking" class="toggle" :class="{ on: syncEditOpen }" @click="syncEditOpen = !syncEditOpen"
+        title="Spectrogram sync editor — the tempo map warps MIDI playback and keeps audio overrides in sync">🌊 Sync</button>
       <label class="loadtrack repl" :class="{ disabled: !cw }">Replace .mid
         <input type="file" accept=".mid,.midi,audio/midi" @change="onLoadMidi" :disabled="!cw" hidden /></label>
       <button class="iconbtn danger" @click="removeMidi" :disabled="!cw" title="Remove MIDI backing" aria-label="Remove MIDI backing">🗑</button>
     </div>
     <div class="muted small">Rendered in-browser from the server soundfont. First play downloads it (cached after). Instrument names appear after the first play.</div>
+    <SyncEditor v-if="syncEditOpen && hasBacking"
+      :tracks="backingStems" :get-buffer="getBuffer" :ensure-buffers="ensureBuffers"
+      :flat-bars="flatBars" :markers="markers" :offset="offset"
+      :index-to-time="indexToTime" :time-to-index="timeToIndex"
+      :audio-pos="audioPos" :playing="playing" :editable="cw" :fmt-time="fmtTime"
+      @seek="seekAudio" @set-marker="onSyncMarker" @clear-marker="clearMarker" @set-offset="onSyncOffset" />
   </div>
 
   <!-- backing tracks panel (multi-stem mixer) — config for 'track' source -->
@@ -893,6 +910,8 @@ function tokenizeRow(row) {
       <label>Tempo <input class="txtfield" type="text" inputmode="numeric" v-model="trackBpmText" :disabled="!cw" /> bpm</label>
       <button @click="detectTempo" :disabled="!cw"
         title="Estimate the track's tempo (BPM) from the audio and fill the Tempo field. The tempo maps audio time to the bar grid + drives the metronome, so the bars line up with what you hear.">Detect BPM</button>
+      <button class="toggle" :class="{ on: syncEditOpen }" @click="syncEditOpen = !syncEditOpen"
+        title="Spectrogram sync editor — align the bar grid on the audio to build the tempo map (applies to MIDI playback too)">🌊 Sync</button>
       <label class="loadtrack repl" :class="{ disabled: !cw }">+ Add track / MIDI<input type="file" accept="audio/*,.mid,.midi,audio/midi" multiple @change="onLoadTrack" :disabled="!cw" hidden /></label>
     </div>
     </div>
@@ -921,6 +940,12 @@ function tokenizeRow(row) {
       </div>
     </div>
     </div>
+    <SyncEditor v-if="syncEditOpen"
+      :tracks="backingStems" :get-buffer="getBuffer" :ensure-buffers="ensureBuffers"
+      :flat-bars="flatBars" :markers="markers" :offset="offset"
+      :index-to-time="indexToTime" :time-to-index="timeToIndex"
+      :audio-pos="audioPos" :playing="playing" :editable="cw" :fmt-time="fmtTime"
+      @seek="seekAudio" @set-marker="onSyncMarker" @clear-marker="clearMarker" @set-offset="onSyncOffset" />
   </div>
 
   </div><!-- /transport -->
