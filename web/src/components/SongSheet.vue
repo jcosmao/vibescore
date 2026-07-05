@@ -1,5 +1,5 @@
 <script setup>
-import { computed, reactive, ref, onMounted, onUnmounted } from 'vue'
+import { computed, reactive, ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import ChordDiagram from './ChordDiagram.vue'
 import SongNote from './SongNote.vue'
 import VideoPanel from './VideoPanel.vue'
@@ -358,6 +358,83 @@ async function onInst(ch, val) {
     if (fnt && pr) setChannelInstrument(ch.g, fnt.font, pr)
   }
 }
+
+// --- instrument picker modal with fuzzy search ----------------------------- //
+// One flat list of every choice (GM programs + each uploaded font's presets),
+// filtered by a subsequence fuzzy match: every query token must match the
+// "font name" haystack; consecutive hits and word starts score higher.
+const instPickCh = ref(null) // mixer row whose instrument is being picked
+const instQuery = ref('')
+const instIdx = ref(0)       // keyboard-highlighted row in the filtered list
+function fuzzyScore(q, s) {
+  let qi = 0
+  let score = 0
+  let streak = 0
+  let last = -2
+  for (let i = 0; i < s.length && qi < q.length; i++) {
+    if (s[i] === q[qi]) {
+      streak = last === i - 1 ? streak + 1 : 1
+      score += 1 + streak * 2 + (i === 0 || /[\s\-_(/.]/.test(s[i - 1]) ? 3 : 0)
+      last = i
+      qi++
+    }
+  }
+  return qi < q.length ? -1 : score - s.length * 0.01
+}
+const instOptions = computed(() => {
+  const out = []
+  gmInstruments.forEach((nm, p) => out.push({ key: 'gm:' + p, name: nm, font: 'GM' }))
+  soundfontCatalog.value.forEach((fnt, fi) => {
+    for (let pi = 0; pi < fnt.presets.length; pi++) {
+      out.push({ key: `f:${fi}:${pi}`, name: fnt.presets[pi].name, font: shortFont(fnt.font) })
+    }
+  })
+  return out
+})
+const instFiltered = computed(() => {
+  const q = instQuery.value.trim().toLowerCase()
+  const opts = instOptions.value
+  if (!q) return opts
+  const tokens = q.split(/\s+/)
+  const scored = []
+  for (const o of opts) {
+    const hay = (o.font + ' ' + o.name).toLowerCase()
+    let total = 0
+    for (const t of tokens) {
+      const sc = fuzzyScore(t, hay)
+      if (sc < 0) { total = -1; break }
+      total += sc
+    }
+    if (total >= 0) scored.push([total, o])
+  }
+  scored.sort((a, b) => b[0] - a[0])
+  return scored.map((x) => x[1])
+})
+function openInstPicker(ch) {
+  instPickCh.value = ch
+  instQuery.value = ''
+  const cur = instKey(ch)
+  instIdx.value = Math.max(0, instOptions.value.findIndex((o) => o.key === cur))
+}
+function closeInstPicker() { instPickCh.value = null }
+function pickInst(opt) {
+  if (instPickCh.value) onInst(instPickCh.value, opt.key)
+  closeInstPicker()
+}
+function instNav(d) {
+  const n = instFiltered.value.length
+  if (!n) return
+  instIdx.value = Math.max(0, Math.min(n - 1, instIdx.value + d))
+  nextTick(() => {
+    const el = document.querySelector('.inst-item.sel')
+    if (el) el.scrollIntoView({ block: 'nearest' })
+  })
+}
+function instEnter() {
+  const o = instFiltered.value[instIdx.value]
+  if (o) pickInst(o)
+}
+watch(instQuery, () => { instIdx.value = 0 })
 
 // --- loop region drag-selection over bars -------------------------------- //
 // mousedown on a bar starts a selection; dragging over bars extends it; release
@@ -849,14 +926,8 @@ function tokenizeRow(row) {
         <span class="vu" :title="'Output level'"><span class="vu-fill" :style="{ width: Math.round((midiLevels[ch.g] || 0) * 100) + '%' }"></span></span>
         <span class="pill mtrack" :style="{ background: colorFor(ch.trackName) }" :title="ch.trackName">{{ ch.trackName }}</span>
         <span v-if="ch.drum" class="mname">percussion</span>
-        <select v-else class="minst" :value="instKey(ch)" @change="onInst(ch, $event.target.value)" title="Instrument">
-          <optgroup label="General MIDI">
-            <option v-for="(nm, p) in gmInstruments" :key="'gm' + p" :value="'gm:' + p">{{ nm }}</option>
-          </optgroup>
-          <optgroup v-for="(fnt, fi) in soundfontCatalog" :key="fnt.font" :label="shortFont(fnt.font)">
-            <option v-for="(pr, pi) in fnt.presets" :key="fnt.font + pi" :value="'f:' + fi + ':' + pi">{{ pr.name }}</option>
-          </optgroup>
-        </select>
+        <button v-else class="minst minst-btn" @click="openInstPicker(ch)"
+          :title="'Instrument: ' + ch.name + ' — click to change (fuzzy search)'">{{ ch.name }}</button>
         <span class="moct" v-if="!ch.drum" :title="'Octave ' + (ch.octave > 0 ? '+' + ch.octave : ch.octave)">
           <button @click="setMidiOctave(ch.g, (ch.octave || 0) - 1)" :disabled="ch.octave <= -2">−</button>
           <b>{{ ch.octave || 0 }}</b>
@@ -1150,6 +1221,31 @@ function tokenizeRow(row) {
             </button>
           </li>
           <li v-if="!overrideCandidates.length" class="ovr-modal-empty">No free audio tracks. Add one in the backing tracks panel.</li>
+        </ul>
+      </div>
+    </div>
+  </Teleport>
+
+  <!-- instrument picker: fuzzy search over GM + every uploaded soundfont -->
+  <Teleport to="body">
+    <div v-if="instPickCh != null" class="ovr-modal" @click.self="closeInstPicker">
+      <div class="ovr-modal-box inst-box">
+        <div class="ovr-modal-head">
+          <span>Instrument — {{ instPickCh.trackName }}</span>
+          <button class="ovr-modal-x" @click="closeInstPicker" title="Close">×</button>
+        </div>
+        <input class="inst-search" v-model="instQuery" v-focus type="text"
+          placeholder="Search instrument… (e.g. 'str ens', 'gm piano', font name)"
+          @keydown.down.prevent="instNav(1)" @keydown.up.prevent="instNav(-1)"
+          @keydown.enter.prevent="instEnter()" @keydown.esc="closeInstPicker" />
+        <ul class="inst-list">
+          <li v-for="(o, i) in instFiltered" :key="o.key">
+            <button class="inst-item" :class="{ sel: i === instIdx, cur: instPickCh && instKey(instPickCh) === o.key }"
+              @click="pickInst(o)" @mousemove="instIdx = i">
+              <span class="inst-font">{{ o.font }}</span>{{ o.name }}
+            </button>
+          </li>
+          <li v-if="!instFiltered.length" class="ovr-modal-empty">No match.</li>
         </ul>
       </div>
     </div>
@@ -1610,6 +1706,22 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .cdot { width: 10px; height: 10px; border-radius: 50%; }
 .midi-mixer .mrow { padding: 2px 0; }
 .midi-mixer .minst { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 2px 4px; font-size: 12px; max-width: 100%; }
+/* instrument button: looks like the old select, opens the fuzzy-search modal */
+.midi-mixer .minst-btn { cursor: pointer; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 6px; }
+.midi-mixer .minst-btn:hover { border-color: var(--accent); }
+/* instrument picker modal (fuzzy search over GM + all soundfonts) */
+.inst-box { width: min(440px, 94vw); }
+.inst-search { margin: 10px 12px 6px; padding: 7px 10px; font-size: 14px;
+  background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 8px; outline: none; }
+.inst-search:focus { border-color: var(--accent); }
+.inst-list { list-style: none; margin: 0 0 8px; padding: 0 6px; overflow-y: auto; }
+.inst-list .inst-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+  padding: 6px 8px; border: none; border-radius: 7px; background: none; color: var(--fg);
+  font-size: 13px; cursor: pointer; }
+.inst-list .inst-item.sel { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.inst-list .inst-item.cur { color: var(--accent); font-weight: 600; }
+.inst-list .inst-font { flex: none; min-width: 42px; padding: 1px 6px; border-radius: 8px; text-align: center;
+  font-size: 10px; color: var(--muted); border: 1px solid var(--border); background: var(--bg); }
 .midi-mixer .moct { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); }
 .midi-mixer .moct button { width: 18px; height: 18px; padding: 0; line-height: 1; border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 4px; cursor: pointer; }
 .midi-mixer .moct button:disabled { opacity: .3; cursor: default; }
