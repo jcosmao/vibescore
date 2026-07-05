@@ -409,6 +409,12 @@ function onCtxMenu(e) {
 function onWheel(e) {
   if (!pps.value) return
   e.preventDefault()
+  // horizontal scroll (trackpad / shift+wheel) PANS the view; vertical zooms.
+  if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+    t0.value = Math.max(-2, Math.min(dur - cssW() / pps.value + 2, t0.value + e.deltaX / pps.value))
+    viewChanged()
+    return
+  }
   const x = evtX(e)
   const tAt = tOf(x)
   const factor = e.deltaY < 0 ? 1.25 : 0.8
@@ -459,7 +465,9 @@ onUnmounted(() => {
 <template>
   <div class="syncedit">
     <div class="se-bar">
-      <select v-if="tracks.length > 1" class="se-track" :value="trackSel && trackSel.id" @change="selTid = Number($event.target.value)">
+      <!-- blur after picking so Space/arrows go back to the song transport -->
+      <select v-if="tracks.length > 1" class="se-track" :value="trackSel && trackSel.id"
+        @change="selTid = Number($event.target.value); $event.target.blur()">
         <option v-for="t in tracks" :key="t.id" :value="t.id">{{ t.name }}</option>
       </select>
       <span class="se-modes">

@@ -709,6 +709,18 @@ export function usePlayback({ props, view, meta, emit }) {
     masterCur.value = v
     posAudio.value = v
     posIdxF.value = timeToIndex(v)
+    // keep the bar cursor + next-play start in step with the seek, so a seek
+    // while STOPPED sticks (startBacking resumes from pausedAt / startBar).
+    const idx = Math.max(0, Math.floor(posIdxF.value + 1e-3))
+    const fb = flatBars.value
+    if (idx < fb.length) {
+      startBar.value = fb[idx].absBar
+      if (!playing.value) {
+        currentBar.value = fb[idx].absBar
+        currentBarIdx.value = idx
+        playheadFrac.value = Math.min(1, Math.max(0, posIdxF.value - idx))
+      }
+    }
     if (playing.value && usingBacking) { startSources(v); resyncClicks() }
   }
   function seekMaster(v) { seekTo(v) }
@@ -1046,7 +1058,10 @@ export function usePlayback({ props, view, meta, emit }) {
   }
   async function startBacking() {
     const bar = hasLoop.value ? loopStart.value : startBar.value
-    const t0 = bar ? Math.max(0, indexToTime(Math.max(0, idxOfBar(bar)))) : 0
+    let t0 = bar ? Math.max(0, indexToTime(Math.max(0, idxOfBar(bar)))) : 0
+    // an explicit seek while stopped (ruler / transport click) wins over the
+    // bar-quantized start — resume exactly where the user pointed.
+    if (!hasLoop.value && pausedAt > 0) t0 = pausedAt
     playing.value = true // show "playing" while loading + during the count-in
     // Decode the mp3 BEFORE the count-in so playback starts the instant the
     // count-in ends — otherwise the buffer load lands between the count-in and
