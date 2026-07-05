@@ -101,8 +101,8 @@ onUnmounted(() => poll && clearInterval(poll))
             <option v-for="f in sf.files" :key="f" :value="f">{{ f }}</option>
           </select>
           <span v-else class="muted">no soundfont installed</span>
-          <label class="btn" :class="{ busy: sfBusy }">Upload .sf2/.sf3
-            <input type="file" accept=".sf2,.sf3" @change="onUploadSf" hidden />
+          <label class="btn" :class="{ busy: sfBusy }">Upload .sf2/.sf3/.dls
+            <input type="file" accept=".sf2,.sf3,.dls" @change="onUploadSf" hidden />
           </label>
           <button v-if="sf.selected" class="btn danger" @click="onDeleteSf">Delete selected</button>
         </div>

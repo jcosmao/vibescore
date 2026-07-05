@@ -1632,7 +1632,7 @@ export function usePlayback({ props, view, meta, emit }) {
   // --- cross-font instruments: pick any preset from any uploaded soundfont ----- //
   // Short label for a font filename, for the "Font: Instrument" mixer labels.
   function shortFont(name) {
-    const base = String(name || '').replace(/\.(sf2|sf3)$/i, '')
+    const base = String(name || '').replace(/\.(sf2|sf3|dls)$/i, '')
     if (base.length <= 10) return base
     const words = base.split(/[\s_\-.]+/).filter(Boolean)
     if (words.length > 1) return words.map((w) => w[0].toUpperCase()).join('').slice(0, 4)

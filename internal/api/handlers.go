@@ -948,7 +948,8 @@ func validSoundfont(path string) bool {
 	return err == nil && !fi.IsDir() && fi.Size() >= 1<<20 // real soundfonts are MBs
 }
 
-// listSoundfonts returns the available .sf2/.sf3 filenames (sorted) in the dir.
+// listSoundfonts returns the available .sf2/.sf3/.dls filenames (sorted) in the
+// dir — all three formats are parsed natively by the in-browser synth.
 func (s *Server) listSoundfonts() []string {
 	if s.soundfontDir == "" {
 		return []string{}
@@ -963,7 +964,7 @@ func (s *Server) listSoundfonts() []string {
 			continue
 		}
 		ext := strings.ToLower(filepath.Ext(e.Name()))
-		if ext == ".sf2" || ext == ".sf3" {
+		if ext == ".sf2" || ext == ".sf3" || ext == ".dls" {
 			if validSoundfont(filepath.Join(s.soundfontDir, e.Name())) {
 				out = append(out, e.Name())
 			}
@@ -1075,8 +1076,8 @@ func (s *Server) uploadSoundfont(c echo.Context) error {
 	}
 	name := filepath.Base(fh.Filename) // strip any path
 	ext := strings.ToLower(filepath.Ext(name))
-	if ext != ".sf2" && ext != ".sf3" {
-		return echo.NewHTTPError(http.StatusBadRequest, "only .sf2/.sf3 accepted")
+	if ext != ".sf2" && ext != ".sf3" && ext != ".dls" {
+		return echo.NewHTTPError(http.StatusBadRequest, "only .sf2/.sf3/.dls accepted")
 	}
 	dst := filepath.Join(s.soundfontDir, name)
 	if err := saveUpload(c, dst); err != nil {

@@ -145,8 +145,8 @@ onUnmounted(() => { if (jobPoll) clearInterval(jobPoll); if (aud) aud.destroy();
       </div>
       <p v-else class="muted">No soundfont installed.</p>
       <div class="row">
-        <label class="btn" :class="{ busy: sfBusy }">Upload .sf2/.sf3
-          <input type="file" accept=".sf2,.sf3" @change="onUpload" hidden /></label>
+        <label class="btn" :class="{ busy: sfBusy }">Upload .sf2/.sf3/.dls
+          <input type="file" accept=".sf2,.sf3,.dls" @change="onUpload" hidden /></label>
         <label class="chk"><input type="checkbox" v-model="convertSf2" /> Compress .sf2 → .sf3 (background)</label>
       </div>
       <ul class="jobs" v-if="sfJobs.length">
