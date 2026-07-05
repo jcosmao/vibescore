@@ -307,22 +307,45 @@ function niceStep(raw) {
 }
 
 // --- interaction ---------------------------------------------------------- //
-// hit-test: nearest bar line within 6px -> that bar is draggable
-function barLineAt(x) {
+// hit-test: nearest bar line within maxD px (6 = draggable line, wider for the
+// click-to-pin / right-click-to-remove gestures)
+function barLineAt(x, maxD = 6) {
   const fb = props.flatBars
   let best = null
-  let bestD = 7
+  let bestD = maxD + 1
   for (let i = 0; i < fb.length; i++) {
     const d = Math.abs(xOf(idxToTime(i)) - x)
     if (d < bestD) { bestD = d; best = i }
   }
   return best
 }
+// pin the bar nearest to audio-time t AT t: this is how the tempo map gains
+// per-bar resolution — click a transient, its bar's grid line snaps to it.
+function pinNearestBar(x) {
+  const i = barLineAt(x, 1e9) // nearest, unlimited distance
+  if (i == null) return
+  const bar = props.flatBars[i].absBar
+  draftMarkers.value = { ...draftMarkers.value, [bar]: +(tOf(x) + draftOffset.value).toFixed(3) }
+  dirty.value = true
+  drawGrid()
+}
+function removeMarkerAt(x) {
+  const i = barLineAt(x, 12)
+  if (i == null) return
+  const bar = props.flatBars[i].absBar
+  if (draftMarkers.value[bar] == null) return
+  const m = { ...draftMarkers.value }
+  delete m[bar]
+  draftMarkers.value = m
+  dirty.value = true
+  drawGrid()
+}
 const hoverCursor = ref('crosshair')
 let drag = null // { mode: 'bar'|'pan'|'offset', ... }
 function evtX(e) { return e.clientX - wrap.value.getBoundingClientRect().left }
+function evtY(e) { return e.clientY - wrap.value.getBoundingClientRect().top }
 function onDown(e) {
-  if (!pps.value) return
+  if (!pps.value || e.button === 2) return // right button = contextmenu (remove)
   const x = evtX(e)
   e.preventDefault()
   if (e.shiftKey && props.editable) {
@@ -370,20 +393,18 @@ function onUp(e) {
   drag = null
   window.removeEventListener('mousemove', onMove)
   window.removeEventListener('mouseup', onUp)
-  if (d && !d.moved && d.mode === 'pan') emit('seek', Math.max(0, Math.min(dur, tOf(evtX(e)))))
+  if (!d || d.moved || d.mode !== 'pan') return
+  // plain click: on the label strip / time ruler -> seek; on the audio body ->
+  // pin the nearest bar at the clicked time (per-bar tempo-map resolution).
+  const y = evtY(e)
+  const h = wrap.value ? wrap.value.clientHeight : 0
+  if (props.editable && y > BANDS && y < h - 16) pinNearestBar(evtX(e))
+  else emit('seek', Math.max(0, Math.min(dur, tOf(evtX(e)))))
 }
-function onDblClick(e) {
-  if (!props.editable) return
-  const i = barLineAt(evtX(e))
-  if (i == null) return
-  const bar = props.flatBars[i].absBar
-  if (draftMarkers.value[bar] != null) {
-    const m = { ...draftMarkers.value }
-    delete m[bar]
-    draftMarkers.value = m
-    dirty.value = true
-    drawGrid()
-  }
+// right-click: remove the marker of the nearest bar line (if it has one)
+function onCtxMenu(e) {
+  e.preventDefault()
+  if (props.editable) removeMarkerAt(evtX(e))
 }
 function onWheel(e) {
   if (!pps.value) return
@@ -445,7 +466,7 @@ onUnmounted(() => {
         <button class="se-btn" :class="{ on: mode === 'wave' }" @click="mode = 'wave'" title="Waveform view">wave</button>
         <button class="se-btn" :class="{ on: mode === 'spec' }" @click="mode = 'spec'" title="Spectrogram view">spec</button>
       </span>
-      <span class="muted small">drag bar line = marker · shift-drag = grid offset · dbl-click = clear · wheel = zoom · click = seek</span>
+      <span class="muted small">click = pin nearest bar · right-click = remove · drag line = adjust · shift-drag = grid offset · wheel = zoom · click labels/ruler = seek</span>
       <span class="se-spacer"></span>
       <span v-if="busy" class="muted small">rendering…</span>
       <button class="se-btn" @click="fitView" title="Fit the whole track">fit</button>
@@ -456,7 +477,7 @@ onUnmounted(() => {
       </template>
     </div>
     <div ref="wrap" class="se-wrap" :style="{ cursor: hoverCursor }"
-      @mousedown="onDown" @mousemove="onMove" @dblclick="onDblClick" @wheel="onWheel">
+      @mousedown="onDown" @mousemove="onMove" @contextmenu="onCtxMenu" @wheel="onWheel">
       <canvas ref="specCv" class="se-spec"></canvas>
       <canvas ref="gridCv" class="se-grid"></canvas>
     </div>

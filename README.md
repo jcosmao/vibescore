@@ -33,9 +33,10 @@ grid, and chords aligned above the lyrics — all colored by scale degree.
   it, so synth channels and MP3 overrides stay locked together. A **waveform
   sync editor** (🌊 in the mixer panels, spectrogram view as a toggle) shows the
   audio Audacity-style with the bar/beat grid, sections and chords overlaid:
-  drag a bar line to place a marker, shift-drag to slide the whole grid, wheel
-  to zoom, click to seek. Edits stay a draft until **Save** applies them to the
-  song.
+  click a transient to pin the nearest bar there (per-bar tempo-map
+  resolution), right-click to remove a marker, drag a line to fine-adjust,
+  shift-drag to slide the whole grid, wheel to zoom, click the labels/ruler to
+  seek. Edits stay a draft until **Save** applies them to the song.
 - **Per-song, without touching the source file**: favourite, per-bar
   annotations (text + custom diagram), fingering overrides, display
   **transposition** (±11), markdown note.
