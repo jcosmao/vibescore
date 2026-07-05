@@ -487,6 +487,18 @@ function onEditMarker(bar, val) {
   setMarker(bar, v == null ? -1 : v * speed.value)
 }
 
+// current beat within the playing bar, for the timecode readout (bar.beat).
+// playheadFrac is the fraction through the current bar; the bar's own time
+// signature gives the beat count (empty sig = 4/4).
+const beatNow = computed(() => {
+  const fb = flatBars.value
+  const b = fb[Math.max(0, Math.min(fb.length - 1, currentBarIdx.value))]
+  const num = (() => {
+    const p = String((b && b.sig) || '4/4').split('/').map(Number)
+    return p[0] > 0 ? p[0] : 4
+  })()
+  return Math.max(1, Math.min(num, Math.floor((playheadFrac.value || 0) * num) + 1))
+})
 // back-to-start transport button: keeps playing (live seek to 0) when the song
 // is running; when stopped it just parks the start bar like Stop does.
 function rewind() {
@@ -864,7 +876,7 @@ function tokenizeRow(row) {
           @input="seekSong(Number($event.target.value))" :disabled="!songDur" title="Seek" />
       </div>
       <!-- transport readout: current bar + elapsed / total, right of the seek bar -->
-      <span class="ptime big"><b class="tc-bar">{{ currentBar || startBar || 1 }}</b><span class="tc-time">{{ fmtTime(songCur) }}</span><span class="tc-dur">/ {{ fmtTime(songDur) }}</span></span>
+      <span class="ptime big"><b class="tc-bar">{{ currentBar || startBar || 1 }}<span class="tc-beat">.{{ beatNow }}</span></b><span class="tc-time">{{ fmtTime(songCur) }}</span><span class="tc-dur">/ {{ fmtTime(songDur) }}</span></span>
     </div>
     <!-- metronome config: third line of the floating bar, only while enabled -->
     <div class="metrorow" v-if="metronome">
@@ -1529,6 +1541,7 @@ h3.fold.open .caret { transform: rotate(90deg); }
   color: #f2f3f5;
 }
 .playbar .ptime .tc-bar { font-weight: 700; color: #fff; }
+.playbar .ptime .tc-beat { font-weight: 400; color: #9aa0aa; font-size: 0.85em; }
 .playbar .ptime .tc-bar::before { content: "▌"; opacity: 0.4; margin-right: 3px; }
 .playbar .ptime .tc-dur { color: #8b909a; }
 /* vertical separator between the floating bar's sections */
