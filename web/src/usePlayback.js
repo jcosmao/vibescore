@@ -1427,7 +1427,22 @@ export function usePlayback({ props, view, meta, emit }) {
   const midiPatch = {}  // g -> { font, bank, program, name } — instrument from ANY font
   const midiBright = {} // g -> brightness / filter cutoff CC74 (0..127, 64 = neutral)
   const midiDecay = {}  // g -> release time CC72 (0..127, 64 = neutral)
-  const midiPedal = {}  // g -> { on, drive, tone, level } — boost/crunch insert
+  // g -> pedalboard { drive: {on,drive,tone,level}, comp: {on,amount,sustain},
+  // delay: {on,time,fb,mix} } — per-channel insert chain (all knobs 0..100)
+  const midiPedal = {}
+  const PEDAL_DEFAULTS = {
+    drive: { on: false, drive: 50, tone: 60, level: 50 },
+    comp: { on: false, amount: 50, sustain: 40 },
+    delay: { on: false, time: 45, fb: 35, mix: 35 },
+  }
+  function normPedal(cfg) {
+    if (!cfg) return null
+    const out = {}
+    for (const k of Object.keys(PEDAL_DEFAULTS)) {
+      out[k] = { ...PEDAL_DEFAULTS[k], ...(cfg[k] || {}), on: !!(cfg[k] && cfg[k].on) }
+    }
+    return out
+  }
   const MIDI_BRIGHT_DEF = 64
   const MIDI_DECAY_DEF = 64
   // default stereo position: spread melodic instruments across the field.
@@ -1516,7 +1531,11 @@ export function usePlayback({ props, view, meta, emit }) {
         op: midiPatch[g] ? { f: midiPatch[g].font, b: midiPatch[g].bank, p: midiPatch[g].program, n: midiPatch[g].name } : undefined,
         br: midiBright[g] != null ? midiBright[g] : MIDI_BRIGHT_DEF,
         dc: midiDecay[g] != null ? midiDecay[g] : MIDI_DECAY_DEF,
-        fxp: midiPedal[g] ? { o: midiPedal[g].on ? 1 : 0, d: midiPedal[g].drive, t: midiPedal[g].tone, l: midiPedal[g].level } : undefined,
+        fxp: midiPedal[g] ? {
+          dr: { o: midiPedal[g].drive.on ? 1 : 0, d: midiPedal[g].drive.drive, t: midiPedal[g].drive.tone, l: midiPedal[g].drive.level },
+          co: { o: midiPedal[g].comp.on ? 1 : 0, a: midiPedal[g].comp.amount, s: midiPedal[g].comp.sustain },
+          dl: { o: midiPedal[g].delay.on ? 1 : 0, t: midiPedal[g].delay.time, f: midiPedal[g].delay.fb, m: midiPedal[g].delay.mix },
+        } : undefined,
       }
     }
     return { master: { ...midiFx }, ch, order: midiOrder.value }
@@ -1555,7 +1574,17 @@ export function usePlayback({ props, view, meta, emit }) {
       if (c.op && c.op.f) midiPatch[g] = { font: c.op.f, bank: c.op.b || 0, program: c.op.p || 0, name: c.op.n || '' }
       if (c.br != null) midiBright[g] = c.br
       if (c.dc != null) midiDecay[g] = c.dc
-      if (c.fxp) midiPedal[g] = { on: !!c.fxp.o, drive: c.fxp.d ?? 50, tone: c.fxp.t ?? 60, level: c.fxp.l ?? 50 }
+      if (c.fxp) {
+        const f = c.fxp
+        midiPedal[g] = (f.dr || f.co || f.dl)
+          ? normPedal({
+            drive: f.dr ? { on: !!f.dr.o, drive: f.dr.d, tone: f.dr.t, level: f.dr.l } : null,
+            comp: f.co ? { on: !!f.co.o, amount: f.co.a, sustain: f.co.s } : null,
+            delay: f.dl ? { on: !!f.dl.o, time: f.dl.t, fb: f.dl.f, mix: f.dl.m } : null,
+          })
+          // legacy flat shape (drive-only pedal)
+          : normPedal({ drive: { on: !!f.o, drive: f.d, tone: f.t, level: f.l } })
+      }
     }
   }
   let midiMixTimer = null
@@ -1624,7 +1653,7 @@ export function usePlayback({ props, view, meta, emit }) {
   }
   function setMidiPedal(g, cfg) {
     if (!midiPlayer) return
-    if (cfg) midiPedal[g] = { on: !!cfg.on, drive: cfg.drive ?? 50, tone: cfg.tone ?? 60, level: cfg.level ?? 50 }
+    if (cfg) midiPedal[g] = normPedal(cfg)
     else delete midiPedal[g]
     midiPlayer.setChannelPedal(g, midiPedal[g] || null)
     const row = midiChannels.value.find((r) => r.g === g)

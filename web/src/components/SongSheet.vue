@@ -538,10 +538,22 @@ const overridePickCh = ref(null)
 function openOverridePicker(g) { overridePickCh.value = g }
 function closeOverridePicker() { overridePickCh.value = null }
 function pickOverride(tid) { bindOverride(overridePickCh.value, tid); closeOverridePicker() }
-// pedal insert (boost/crunch) per channel: FX button opens a settings row
+// pedalboard per channel (comp/sustain -> drive -> delay): FX button opens it
 const pedalOpenG = ref(null)
-function pedalCfg(ch) { return ch.pedal || { on: false, drive: 50, tone: 60, level: 50 } }
-function patchPedal(ch, part) { setMidiPedal(ch.g, { ...pedalCfg(ch), ...part }) }
+const PEDAL_DEF = {
+  drive: { on: false, drive: 50, tone: 60, level: 50 },
+  comp: { on: false, amount: 50, sustain: 40 },
+  delay: { on: false, time: 45, fb: 35, mix: 35 },
+}
+function pedalCfg(ch) { return ch.pedal || PEDAL_DEF }
+function pedalActive(ch) {
+  const p = ch.pedal
+  return !!(p && (p.drive.on || p.comp.on || p.delay.on))
+}
+function patchPedal(ch, stage, part) {
+  const cur = pedalCfg(ch)
+  setMidiPedal(ch.g, { ...cur, [stage]: { ...cur[stage], ...part } })
+}
 // MIDI mixer row drag-reorder (mirrors the backing stems).
 const midiDragIdx = ref(null)
 function onMidiDrop(toIdx) { if (midiDragIdx.value != null) moveMidiChannel(midiDragIdx.value, toIdx); midiDragIdx.value = null }
@@ -988,10 +1000,10 @@ function tokenizeRow(row) {
         <Knob :model-value="ch.chorus ?? 0" @update:model-value="setMidiChorus(ch.g, $event)" :min="0" :max="127" :default="0" color="var(--deg-3)" title="Chorus send" />
         <Knob :model-value="ch.bright ?? 64" @update:model-value="setMidiBrightness(ch.g, $event)" :min="0" :max="127" :default="64" color="var(--deg-2)" title="Brightness — filter cutoff (open weak voices up)" />
         <Knob :model-value="ch.decay ?? 64" @update:model-value="setMidiDecay(ch.g, $event)" :min="0" :max="127" :default="64" color="var(--deg-4)" title="Decay — note release time" />
-        <!-- pedal insert (boost/crunch): toggle the settings row -->
-        <button class="chbtn fxbtn" :class="{ on: ch.pedal && ch.pedal.on, open: pedalOpenG === ch.g }"
+        <!-- pedalboard insert (comp / drive / delay): toggle the settings row -->
+        <button class="chbtn fxbtn" :class="{ on: pedalActive(ch), open: pedalOpenG === ch.g }"
           @click="pedalOpenG = pedalOpenG === ch.g ? null : ch.g"
-          :title="'Pedal — boost/crunch insert' + (ch.pedal && ch.pedal.on ? ' (on)' : '')">FX</button>
+          :title="'Pedalboard — comp/drive/delay insert' + (pedalActive(ch) ? ' (on)' : '')">FX</button>
         <!-- MP3 override: bind an existing backing stem to replace this channel -->
         <span v-if="ch.drum" class="movr"></span>
         <span v-else class="movr">
@@ -1004,17 +1016,36 @@ function tokenizeRow(row) {
             @click="openOverridePicker(ch.g)">+</button>
         </span>
       </div>
-      <!-- pedal settings row (opened by the FX button) -->
+      <!-- pedalboard row (opened by the FX button): comp -> drive -> delay -->
       <div class="fxrow" v-if="pedalOpenG === ch.g">
-        <button class="toggle" :class="{ on: pedalCfg(ch).on }" @click="patchPedal(ch, { on: !pedalCfg(ch).on })">
-          {{ pedalCfg(ch).on ? 'On' : 'Off' }}</button>
-        <span class="fxk"><Knob :model-value="pedalCfg(ch).drive" @update:model-value="patchPedal(ch, { drive: $event })"
-          :min="0" :max="100" :default="50" color="var(--deg-4)" title="Drive — saturation amount" /><b>Drive</b></span>
-        <span class="fxk"><Knob :model-value="pedalCfg(ch).tone" @update:model-value="patchPedal(ch, { tone: $event })"
-          :min="0" :max="100" :default="60" color="var(--deg-2)" title="Tone — lowpass (left = darker)" /><b>Tone</b></span>
-        <span class="fxk"><Knob :model-value="pedalCfg(ch).level" @update:model-value="patchPedal(ch, { level: $event })"
-          :min="0" :max="100" :default="50" color="var(--deg-1)" title="Level — output volume (50 = unity)" /><b>Level</b></span>
-        <span class="muted small">boost/crunch insert on “{{ ch.trackName }}”</span>
+        <span class="fxpedal" :class="{ on: pedalCfg(ch).comp.on }">
+          <button class="toggle" :class="{ on: pedalCfg(ch).comp.on }"
+            @click="patchPedal(ch, 'comp', { on: !pedalCfg(ch).comp.on })">Comp</button>
+          <span class="fxk"><Knob :model-value="pedalCfg(ch).comp.amount" @update:model-value="patchPedal(ch, 'comp', { amount: $event })"
+            :min="0" :max="100" :default="50" color="var(--deg-3)" title="Comp — squash amount" /><b>Comp</b></span>
+          <span class="fxk"><Knob :model-value="pedalCfg(ch).comp.sustain" @update:model-value="patchPedal(ch, 'comp', { sustain: $event })"
+            :min="0" :max="100" :default="40" color="var(--deg-6)" title="Sustain — longer tail + lift" /><b>Sust</b></span>
+        </span>
+        <span class="fxpedal" :class="{ on: pedalCfg(ch).drive.on }">
+          <button class="toggle" :class="{ on: pedalCfg(ch).drive.on }"
+            @click="patchPedal(ch, 'drive', { on: !pedalCfg(ch).drive.on })">Drive</button>
+          <span class="fxk"><Knob :model-value="pedalCfg(ch).drive.drive" @update:model-value="patchPedal(ch, 'drive', { drive: $event })"
+            :min="0" :max="100" :default="50" color="var(--deg-4)" title="Drive — saturation amount" /><b>Drive</b></span>
+          <span class="fxk"><Knob :model-value="pedalCfg(ch).drive.tone" @update:model-value="patchPedal(ch, 'drive', { tone: $event })"
+            :min="0" :max="100" :default="60" color="var(--deg-2)" title="Tone — lowpass (left = darker)" /><b>Tone</b></span>
+          <span class="fxk"><Knob :model-value="pedalCfg(ch).drive.level" @update:model-value="patchPedal(ch, 'drive', { level: $event })"
+            :min="0" :max="100" :default="50" color="var(--deg-1)" title="Level — output volume (50 = unity)" /><b>Level</b></span>
+        </span>
+        <span class="fxpedal" :class="{ on: pedalCfg(ch).delay.on }">
+          <button class="toggle" :class="{ on: pedalCfg(ch).delay.on }"
+            @click="patchPedal(ch, 'delay', { on: !pedalCfg(ch).delay.on })">Delay</button>
+          <span class="fxk"><Knob :model-value="pedalCfg(ch).delay.time" @update:model-value="patchPedal(ch, 'delay', { time: $event })"
+            :min="0" :max="100" :default="45" color="var(--deg-5)" title="Time — 60 ms .. 800 ms" /><b>Time</b></span>
+          <span class="fxk"><Knob :model-value="pedalCfg(ch).delay.fb" @update:model-value="patchPedal(ch, 'delay', { fb: $event })"
+            :min="0" :max="100" :default="35" color="var(--deg-0)" title="Feedback — repeats" /><b>FB</b></span>
+          <span class="fxk"><Knob :model-value="pedalCfg(ch).delay.mix" @update:model-value="patchPedal(ch, 'delay', { mix: $event })"
+            :min="0" :max="100" :default="35" color="var(--deg-1)" title="Mix — echo level" /><b>Mix</b></span>
+        </span>
       </div>
       </template>
       <div class="trow"><button @click="midiUnmuteAll">Unmute all</button></div>
@@ -1770,9 +1801,13 @@ h3.fold.open .caret { transform: rotate(90deg); }
 /* pedal FX button + its settings row */
 .midi-mixer .fxbtn { font-size: 10px; letter-spacing: .3px; }
 .midi-mixer .fxbtn.open { border-color: var(--accent); }
-.midi-mixer .fxrow { display: flex; align-items: center; gap: 14px; padding: 6px 10px; margin: 0 0 2px 42px;
-  background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
-.midi-mixer .fxrow .fxk { display: inline-flex; align-items: center; gap: 6px; }
+.midi-mixer .fxrow { display: flex; align-items: center; gap: 12px; padding: 6px 10px; margin: 0 0 2px 42px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 8px; flex-wrap: wrap; }
+/* one pedal = its toggle + knobs, boxed; dimmed until engaged */
+.midi-mixer .fxpedal { display: inline-flex; align-items: center; gap: 8px; padding: 4px 8px;
+  border: 1px solid var(--border); border-radius: 8px; opacity: 0.55; }
+.midi-mixer .fxpedal.on { opacity: 1; border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.midi-mixer .fxrow .fxk { display: inline-flex; align-items: center; gap: 5px; }
 .midi-mixer .fxrow .fxk b { font-size: 11px; color: var(--muted); font-weight: 600; }
 /* colored track-name pill + drag grip, like the backing stems */
 .midi-mixer .grip { cursor: grab; color: var(--muted); user-select: none; text-align: center; font-size: 13px; }

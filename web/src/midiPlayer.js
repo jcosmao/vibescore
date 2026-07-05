@@ -187,14 +187,14 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     })
   } catch { /* metering optional */ }
 
-  // --- per-channel pedal (boost/crunch insert) -------------------------------
+  // --- per-channel pedalboard (insert) ---------------------------------------
   // The worklet puts each channel's audio on its own output ((g % 16) + 1);
   // connect() above wired all 17 outputs into busGain, so the mix is their sum.
-  // Engaging a pedal re-routes that ONE output through a drive chain
-  // (pre-gain -> tanh waveshaper -> lowpass tone -> level) back into busGain —
-  // a real insert, the dry channel leaves the mix. NOTE: outputs wrap modulo
-  // 16, so a pedal on channel g also processes a port-2 sibling (g ± 16).
-  const pedals = new Map() // output index -> { pre, shaper, tone, level, on }
+  // Engaging any pedal re-routes that ONE output through the board
+  // (comp/sustain -> drive -> delay, classic guitar order) and back into
+  // busGain — a real insert, the dry channel leaves the mix. NOTE: outputs
+  // wrap modulo 16, so a board on channel g also processes a port-2 sibling.
+  const pedals = new Map() // output index -> node bag (see pedalFor)
   function driveCurve(amount) { // 0..1 -> tanh knee, harder with more drive
     const n = 1024
     const c = new Float32Array(n)
@@ -209,6 +209,11 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
   function pedalFor(idx) {
     let p = pedals.get(idx)
     if (!p) {
+      const input = ctx.createGain() // stable tap the worklet output feeds
+      // comp/sustain stage
+      const comp = ctx.createDynamicsCompressor()
+      const compMakeup = ctx.createGain()
+      // drive stage
       const pre = ctx.createGain()
       const shaper = ctx.createWaveShaper()
       shaper.oversample = '4x'
@@ -219,10 +224,36 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       pre.connect(shaper)
       shaper.connect(tone)
       tone.connect(level)
-      p = { pre, shaper, tone, level, on: false }
+      // delay stage (dry + feedback echo summed into `out`)
+      const delay = ctx.createDelay(2)
+      const fb = ctx.createGain()
+      const wet = ctx.createGain()
+      delay.connect(fb)
+      fb.connect(delay)
+      delay.connect(wet)
+      const out = ctx.createGain()
+      out.connect(busGain)
+      p = { input, comp, compMakeup, pre, shaper, tone, level, delay, fb, wet, out, routed: false }
       pedals.set(idx, p)
     }
     return p
+  }
+  // (re)wire the board's chain from the enabled stages: comp -> drive -> delay.
+  function wireBoard(p, cfg) {
+    // tear down every inter-stage link (the intra-stage ones torn down here —
+    // comp->makeup, delay->fb/wet — are rebuilt just below; pre->shaper->tone
+    // ->level and fb->delay are never disconnected)
+    for (const n of [p.input, p.comp, p.compMakeup, p.level, p.wet, p.delay]) {
+      try { n.disconnect() } catch { /* ignore */ }
+    }
+    p.comp.connect(p.compMakeup)
+    p.delay.connect(p.fb)  // feedback loop (fb->delay is static)
+    p.delay.connect(p.wet)
+    let cur = p.input
+    if (cfg.comp && cfg.comp.on) { cur.connect(p.comp); cur = p.compMakeup }
+    if (cfg.drive && cfg.drive.on) { cur.connect(p.pre); cur = p.level }
+    cur.connect(p.out) // dry-through
+    if (cfg.delay && cfg.delay.on) { cur.connect(p.delay); p.wet.connect(p.out) }
   }
 
   const seq = new Sequencer(synth, { skipToFirstNoteOn: false })
@@ -343,40 +374,56 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     // Brightness = low-pass filter cutoff (CC74) and "harmonic content"/resonance
     // (CC71). 64 = neutral; lower darkens, higher opens up. Useful to make weak
     // voice/pad patches cut through. Decay (CC72 release) lengthens note tails.
-    // Pedal insert on a channel: cfg = { on, drive 0..100, tone 0..100,
-    // level 0..100 (50 = unity) } — null/off restores the dry routing.
+    // Pedalboard insert on a channel. cfg (all knobs 0..100):
+    //   { drive: { on, drive, tone, level (50 = unity) },
+    //     comp:  { on, amount, sustain },
+    //     delay: { on, time, fb, mix } }
+    // null / all-off restores the dry routing.
     setChannelPedal(g, cfg) {
       const idx = (g % 16) + 1
       const p = pedalFor(idx)
-      const on = !!(cfg && cfg.on)
-      if (on) {
-        const drive = Math.max(0, Math.min(1, (cfg.drive == null ? 50 : cfg.drive) / 100))
+      const c = cfg || {}
+      const k01 = (v, d) => Math.max(0, Math.min(1, (v == null ? d : v) / 100))
+      if (c.drive && c.drive.on) {
+        const drive = k01(c.drive.drive, 50)
         p.pre.gain.value = 1 + drive * 14
         p.shaper.curve = driveCurve(drive)
-        const t = Math.max(0, Math.min(1, (cfg.tone == null ? 60 : cfg.tone) / 100))
-        p.tone.frequency.value = 700 * Math.pow(12, t) // 700 Hz .. ~8.4 kHz
+        p.tone.frequency.value = 700 * Math.pow(12, k01(c.drive.tone, 60)) // 700 Hz .. ~8.4 kHz
         // Output makeup: the normalized tanh curve slams a driven signal toward
-        // full scale (~×2 small-signal at drive 0, ceiling ±1 when saturated),
-        // which is way louder than the dry channel. 0.5/(1+drive) brings a
-        // typical stem back to roughly its dry loudness; Level (50 = unity)
-        // rides on top.
-        const comp = 0.5 / (1 + drive)
-        p.level.gain.value = Math.max(0, (cfg.level == null ? 50 : cfg.level) / 50) * comp
+        // full scale; 0.5/(1+drive) brings a typical stem back to roughly its
+        // dry loudness, Level (50 = unity) rides on top.
+        p.level.gain.value = (k01(c.drive.level, 50) * 2) * (0.5 / (1 + drive))
       }
-      if (on !== p.on) {
-        try {
+      if (c.comp && c.comp.on) {
+        const a = k01(c.comp.amount, 50)   // squash: threshold down, ratio up
+        const s = k01(c.comp.sustain, 40)  // tail: longer release + more makeup
+        p.comp.threshold.value = -12 - a * 28
+        p.comp.ratio.value = 2 + a * 10
+        p.comp.knee.value = 12
+        p.comp.attack.value = 0.004
+        p.comp.release.value = 0.1 + s * 0.5
+        // auto-makeup for the gain reduction, plus the sustain lift
+        p.compMakeup.gain.value = Math.pow(10, (a * 9 + s * 7) / 20)
+      }
+      if (c.delay && c.delay.on) {
+        p.delay.delayTime.value = 0.06 + Math.pow(k01(c.delay.time, 45), 1.6) * 0.74 // 60 ms .. 800 ms
+        p.fb.gain.value = k01(c.delay.fb, 35) * 0.65
+        p.wet.gain.value = k01(c.delay.mix, 35) * 0.9
+      }
+      const on = !!((c.drive && c.drive.on) || (c.comp && c.comp.on) || (c.delay && c.delay.on))
+      try {
+        if (on) wireBoard(p, c)
+        if (on !== p.routed) {
           if (on) {
             synth.worklet.disconnect(busGain, idx)
-            synth.worklet.connect(p.pre, idx)
-            p.level.connect(busGain)
+            synth.worklet.connect(p.input, idx)
           } else {
-            p.level.disconnect(busGain)
-            synth.worklet.disconnect(p.pre, idx)
+            synth.worklet.disconnect(p.input, idx)
             synth.worklet.connect(busGain, idx)
           }
-          p.on = on
-        } catch { /* routing left as-is if the graph rejects it */ }
-      }
+          p.routed = on
+        }
+      } catch { /* routing left as-is if the graph rejects it */ }
     },
     setChannelBrightness(g, v) { synth.controllerChange(g, 74, Math.max(0, Math.min(127, v | 0))) },
     setChannelResonance(g, v) { synth.controllerChange(g, 71, Math.max(0, Math.min(127, v | 0))) },
@@ -471,7 +518,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
         try { n.disconnect() } catch { /* ignore */ }
       }
       for (const p of pedals.values()) {
-        for (const n of [p.pre, p.shaper, p.tone, p.level]) {
+        for (const n of [p.input, p.comp, p.compMakeup, p.pre, p.shaper, p.tone, p.level, p.delay, p.fb, p.wet, p.out]) {
           try { n.disconnect() } catch { /* ignore */ }
         }
       }
