@@ -231,19 +231,25 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       delay.connect(fb)
       fb.connect(delay)
       delay.connect(wet)
+      // reverb stage: convolution (decaying-noise impulse, regenerated on Size
+      // changes), parallel wet path like the delay
+      const rev = ctx.createConvolver()
+      const revWet = ctx.createGain()
+      rev.connect(revWet)
       const out = ctx.createGain()
       out.connect(busGain)
-      p = { input, comp, compMakeup, pre, shaper, tone, level, delay, fb, wet, out, routed: false }
+      p = { input, comp, compMakeup, pre, shaper, tone, level, delay, fb, wet, rev, revWet, revSize: -1, out, routed: false }
       pedals.set(idx, p)
     }
     return p
   }
-  // (re)wire the board's chain from the enabled stages: comp -> drive -> delay.
+  // (re)wire the board's chain from the enabled stages:
+  // comp -> drive -> (dry + delay wet + reverb wet).
   function wireBoard(p, cfg) {
     // tear down every inter-stage link (the intra-stage ones torn down here —
     // comp->makeup, delay->fb/wet — are rebuilt just below; pre->shaper->tone
-    // ->level and fb->delay are never disconnected)
-    for (const n of [p.input, p.comp, p.compMakeup, p.level, p.wet, p.delay]) {
+    // ->level, fb->delay and rev->revWet are never disconnected)
+    for (const n of [p.input, p.comp, p.compMakeup, p.level, p.wet, p.delay, p.revWet]) {
       try { n.disconnect() } catch { /* ignore */ }
     }
     p.comp.connect(p.compMakeup)
@@ -254,6 +260,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     if (cfg.drive && cfg.drive.on) { cur.connect(p.pre); cur = p.level }
     cur.connect(p.out) // dry-through
     if (cfg.delay && cfg.delay.on) { cur.connect(p.delay); p.wet.connect(p.out) }
+    if (cfg.reverb && cfg.reverb.on) { cur.connect(p.rev); p.revWet.connect(p.out) }
   }
 
   const seq = new Sequencer(synth, { skipToFirstNoteOn: false })
@@ -390,9 +397,9 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
         p.shaper.curve = driveCurve(drive)
         p.tone.frequency.value = 700 * Math.pow(12, k01(c.drive.tone, 60)) // 700 Hz .. ~8.4 kHz
         // Output makeup: the normalized tanh curve slams a driven signal toward
-        // full scale; 0.5/(1+drive) brings a typical stem back to roughly its
-        // dry loudness, Level (50 = unity) rides on top.
-        p.level.gain.value = (k01(c.drive.level, 50) * 2) * (0.5 / (1 + drive))
+        // full scale; 0.4/(1+drive) brings a typical stem back to (slightly
+        // under) its dry loudness, Level (50 = unity) rides on top.
+        p.level.gain.value = (k01(c.drive.level, 50) * 2) * (0.4 / (1 + drive))
       }
       if (c.comp && c.comp.on) {
         const a = k01(c.comp.amount, 50)   // squash: threshold down, ratio up
@@ -402,15 +409,24 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
         p.comp.knee.value = 12
         p.comp.attack.value = 0.004
         p.comp.release.value = 0.1 + s * 0.5
-        // auto-makeup for the gain reduction, plus the sustain lift
-        p.compMakeup.gain.value = Math.pow(10, (a * 9 + s * 7) / 20)
+        // conservative auto-makeup: engaging the pedal must not read as louder
+        p.compMakeup.gain.value = Math.pow(10, (a * 5 + s * 3) / 20)
       }
       if (c.delay && c.delay.on) {
         p.delay.delayTime.value = 0.06 + Math.pow(k01(c.delay.time, 45), 1.6) * 0.74 // 60 ms .. 800 ms
         p.fb.gain.value = k01(c.delay.fb, 35) * 0.65
         p.wet.gain.value = k01(c.delay.mix, 35) * 0.9
       }
-      const on = !!((c.drive && c.drive.on) || (c.comp && c.comp.on) || (c.delay && c.delay.on))
+      if (c.reverb && c.reverb.on) {
+        const size = k01(c.reverb.size, 50)
+        const bucket = Math.round(size * 12)
+        if (p.revSize !== bucket) { // regenerate the impulse only on real Size moves
+          p.rev.buffer = makeImpulse(ctx, 0.4 + size * 3.6, 2 + size * 1.5)
+          p.revSize = bucket
+        }
+        p.revWet.gain.value = k01(c.reverb.mix, 35) * 0.9
+      }
+      const on = !!((c.drive && c.drive.on) || (c.comp && c.comp.on) || (c.delay && c.delay.on) || (c.reverb && c.reverb.on))
       try {
         if (on) wireBoard(p, c)
         if (on !== p.routed) {
@@ -518,7 +534,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
         try { n.disconnect() } catch { /* ignore */ }
       }
       for (const p of pedals.values()) {
-        for (const n of [p.input, p.comp, p.compMakeup, p.pre, p.shaper, p.tone, p.level, p.delay, p.fb, p.wet, p.out]) {
+        for (const n of [p.input, p.comp, p.compMakeup, p.pre, p.shaper, p.tone, p.level, p.delay, p.fb, p.wet, p.rev, p.revWet, p.out]) {
           try { n.disconnect() } catch { /* ignore */ }
         }
       }

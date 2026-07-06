@@ -553,11 +553,12 @@ const PEDAL_DEF = {
   drive: { on: false, drive: 50, tone: 60, level: 50 },
   comp: { on: false, amount: 50, sustain: 40 },
   delay: { on: false, time: 45, fb: 35, mix: 35 },
+  reverb: { on: false, size: 50, mix: 35 },
 }
 function pedalCfg(ch) { return ch.pedal || PEDAL_DEF }
 function pedalActive(ch) {
   const p = ch.pedal
-  return !!(p && (p.drive.on || p.comp.on || p.delay.on))
+  return !!(p && (p.drive.on || p.comp.on || p.delay.on || (p.reverb && p.reverb.on)))
 }
 function patchPedal(ch, stage, part) {
   const cur = pedalCfg(ch)
@@ -1030,8 +1031,10 @@ function tokenizeRow(row) {
           :value="trackVol[ch.override.id] ?? 1"
           @input="setTrackVolume(ch.override.id, Number($event.target.value))"
           :title="'Audio volume ' + Math.round((trackVol[ch.override.id] ?? 1) * 100) + '%'" />
-        <input v-else class="mvol" type="range" min="0" max="4" step="0.01" :value="ch.gain"
-          @input="setMidiVolume(ch.g, Number($event.target.value))" :title="Math.round(ch.gain * 100) + '%'" />
+        <!-- synth channel volume: 100% (the file's level) is the ceiling — cut
+             only; use the FX Level/makeup to push a track forward -->
+        <input v-else class="mvol" type="range" min="0" max="1" step="0.01" :value="Math.min(1, ch.gain)"
+          @input="setMidiVolume(ch.g, Number($event.target.value))" :title="Math.round(Math.min(1, ch.gain) * 100) + '%'" />
         <Knob :model-value="ch.pan ?? 0" @update:model-value="setMidiPan(ch.g, $event)" :min="-1" :max="1" :default="0" color="var(--deg-5)" title="Pan (L/R)" />
         <Knob :model-value="ch.reverb ?? 0" @update:model-value="setMidiReverb(ch.g, $event)" :min="0" :max="127" :default="40" color="var(--deg-1)" title="Reverb send" />
         <Knob :model-value="ch.chorus ?? 0" @update:model-value="setMidiChorus(ch.g, $event)" :min="0" :max="127" :default="0" color="var(--deg-3)" title="Chorus send" />
@@ -1085,6 +1088,14 @@ function tokenizeRow(row) {
             :min="0" :max="100" :default="35" color="var(--deg-0)" title="Feedback — repeats" /><b>FB</b></span>
           <span class="fxk"><Knob :model-value="pedalCfg(ch).delay.mix" @update:model-value="patchPedal(ch, 'delay', { mix: $event })"
             :min="0" :max="100" :default="35" color="var(--deg-1)" title="Mix — echo level" /><b>Mix</b></span>
+        </span>
+        <span class="fxpedal" :class="{ on: pedalCfg(ch).reverb.on }">
+          <button class="toggle" :class="{ on: pedalCfg(ch).reverb.on }"
+            @click="patchPedal(ch, 'reverb', { on: !pedalCfg(ch).reverb.on })">Reverb</button>
+          <span class="fxk"><Knob :model-value="pedalCfg(ch).reverb.size" @update:model-value="patchPedal(ch, 'reverb', { size: $event })"
+            :min="0" :max="100" :default="50" color="var(--deg-2)" title="Size — room 0.4 s .. hall 4 s" /><b>Size</b></span>
+          <span class="fxk"><Knob :model-value="pedalCfg(ch).reverb.mix" @update:model-value="patchPedal(ch, 'reverb', { mix: $event })"
+            :min="0" :max="100" :default="35" color="var(--deg-6)" title="Mix — wet level" /><b>Mix</b></span>
         </span>
         <!-- global presets: this row's instrument + fx, named, reusable everywhere -->
         <span class="fxpresets" v-if="!publicToken">

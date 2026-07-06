@@ -1435,6 +1435,7 @@ export function usePlayback({ props, view, meta, emit }) {
     drive: { on: false, drive: 50, tone: 60, level: 50 },
     comp: { on: false, amount: 50, sustain: 40 },
     delay: { on: false, time: 45, fb: 35, mix: 35 },
+    reverb: { on: false, size: 50, mix: 35 },
   }
   function normPedal(cfg) {
     if (!cfg) return null
@@ -1536,6 +1537,7 @@ export function usePlayback({ props, view, meta, emit }) {
           dr: { o: midiPedal[g].drive.on ? 1 : 0, d: midiPedal[g].drive.drive, t: midiPedal[g].drive.tone, l: midiPedal[g].drive.level },
           co: { o: midiPedal[g].comp.on ? 1 : 0, a: midiPedal[g].comp.amount, s: midiPedal[g].comp.sustain },
           dl: { o: midiPedal[g].delay.on ? 1 : 0, t: midiPedal[g].delay.time, f: midiPedal[g].delay.fb, m: midiPedal[g].delay.mix },
+          rv: { o: midiPedal[g].reverb.on ? 1 : 0, s: midiPedal[g].reverb.size, m: midiPedal[g].reverb.mix },
         } : undefined,
       }
     }
@@ -1566,7 +1568,8 @@ export function usePlayback({ props, view, meta, emit }) {
       const g = Number(k); const c = d.ch[k] || {}
       if (c.m) midiMute.add(g)
       if (c.s) midiSoloSet.add(g)
-      if (c.v != null) { midiVol[g] = c.v; midiPlayer.setVolume(g, c.v) }
+      // channel volume: 100% is the ceiling now (old saves could carry boosts)
+      if (c.v != null) { const v = Math.min(1, c.v); midiVol[g] = v; midiPlayer.setVolume(g, v) }
       if (c.r != null) midiRev[g] = c.r
       if (c.c != null) midiChorusCh[g] = c.c
       if (c.pn != null) midiPan[g] = c.pn
@@ -1577,11 +1580,12 @@ export function usePlayback({ props, view, meta, emit }) {
       if (c.dc != null) midiDecay[g] = c.dc
       if (c.fxp) {
         const f = c.fxp
-        midiPedal[g] = (f.dr || f.co || f.dl)
+        midiPedal[g] = (f.dr || f.co || f.dl || f.rv)
           ? normPedal({
             drive: f.dr ? { on: !!f.dr.o, drive: f.dr.d, tone: f.dr.t, level: f.dr.l } : null,
             comp: f.co ? { on: !!f.co.o, amount: f.co.a, sustain: f.co.s } : null,
             delay: f.dl ? { on: !!f.dl.o, time: f.dl.t, fb: f.dl.f, mix: f.dl.m } : null,
+            reverb: f.rv ? { on: !!f.rv.o, size: f.rv.s, mix: f.rv.m } : null,
           })
           // legacy flat shape (drive-only pedal)
           : normPedal({ drive: { on: !!f.o, drive: f.d, tone: f.t, level: f.l } })
@@ -1610,6 +1614,7 @@ export function usePlayback({ props, view, meta, emit }) {
   }
   function setMidiVolume(g, v) {
     if (!midiPlayer) return
+    v = Math.min(1, Math.max(0, v)) // unity is the ceiling: cut yes, boost no
     midiVol[g] = v
     midiPlayer.setVolume(g, v)
     const row = midiChannels.value.find((r) => r.g === g)
