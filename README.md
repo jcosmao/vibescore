@@ -50,7 +50,8 @@ grid, and chords aligned above the lyrics — all colored by scale degree.
   seek. Edits stay a draft until **Save** applies them to the song.
 - **Per-song, without touching the source file**: favourite, per-bar
   annotations (text + custom diagram), fingering overrides, display
-  **transposition** (±11), markdown note.
+  **transposition** (±11) that MIDI playback *and* the backing audio follow
+  (SoundTouch pitch-shift, tempo preserved), markdown note.
 - **Download** the original source file.
 - **Light / dark theme**, persisted.
 - **Extensible formats**: container decoding (BCFZ / BCFS / zip / raw gpif) and

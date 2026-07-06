@@ -73,8 +73,14 @@ export function usePlayback({ props, view, meta, emit }) {
   const pubTok = props.publicToken || ''
   // Patterns (bass/drum exercises) always loop and never stop on their own.
   const isPattern = computed(() => props.song && props.song.category === 'pattern')
-  // keep MIDI playback pitch in step with the (semitone) chart transposition
-  watch(() => props.song && props.song.transpose, (n) => { if (midiPlayer) midiPlayer.setTranspose(n || 0) })
+  // keep MIDI playback pitch in step with the (semitone) chart transposition;
+  // the backing audio follows too (SoundTouch pitch-shift), so restart live
+  // stems / re-anchor overrides for the new key.
+  watch(() => props.song && props.song.transpose, (n) => {
+    if (midiPlayer) midiPlayer.setTranspose(n || 0)
+    if (playing.value && usingBacking) { startSources(currentPos()); resyncClicks() }
+    resyncOverrides()
+  })
   function setLoopRegion(a, b) {
     loopStart.value = Math.min(a, b)
     loopEnd.value = Math.max(a, b)
@@ -371,21 +377,27 @@ export function usePlayback({ props, view, meta, emit }) {
     if (playing.value && usingBacking && actx) return startOffset + (actx.currentTime - startCtxTime) * curSpeed
     return pausedAt
   }
+  // the chart's transposition (semitones): the audio follows it via SoundTouch
+  // pitch-shifting so the stems stay in the displayed key.
+  function transposeSemis() { return (props.song && props.song.transpose) || 0 }
   function startSources(offset) {
     stopSources()
     ensureCtx()
     curSpeed = speed.value
-    const stretch = curSpeed !== 1
+    const semis = transposeSemis()
+    const stretch = curSpeed !== 1 || semis !== 0
     const when = actx.currentTime + 0.04 // tiny shared lead so all stems start together
     for (const t of backingStems.value) {
       const buf = buffers.get(t.id)
       if (!buf || offset >= buf.duration) continue
       if (stretch) {
-        // pitch-preserving time-stretch. ScriptProcessor adds a little latency, so
-        // this path is only used when the user actually picks a non-1 tempo.
+        // pitch-preserving time-stretch and/or pitch-shift (transpose). The
+        // ScriptProcessor adds a little latency, so this path only runs when a
+        // non-1 tempo or a transposition is actually active.
         const sh = new PitchShifter(actx, buf, 4096)
         sh.tempo = curSpeed
         sh.pitch = 1
+        if (semis) sh.pitchSemitones = semis
         sh.percentagePlayed = Math.max(0, Math.min(0.999999, offset / buf.duration))
         sh.connect(gainFor(t.id))
         shifters.set(t.id, sh)
@@ -491,8 +503,10 @@ export function usePlayback({ props, view, meta, emit }) {
     // old constant-ratio guess (midiBpm/trackBpm) so it stays roughly aligned.
     const bpmRatio = useSync ? midiBpm.value / tb : 1
     const effRate = warpActive() ? rate : rate * bpmRatio
-    // only pitch-stretch on a real deviation; near-1 uses the reliable buffer path.
-    const stretch = Math.abs(effRate - 1) > 0.02
+    // only pitch-stretch on a real deviation (or a transposition to apply);
+    // otherwise the reliable buffer path.
+    const semis = transposeSemis()
+    const stretch = Math.abs(effRate - 1) > 0.02 || semis !== 0
     // audio time (seconds into the MP3) that lines up with where the MIDI is now
     const pos = atMidiT != null ? atMidiT : midiPlayer.currentTime
     let audioAt = useSync ? indexToTime(midiFracIndex(pos)) : pos
@@ -508,6 +522,7 @@ export function usePlayback({ props, view, meta, emit }) {
         if (audioAt >= buf.duration || audioAt < 0) continue
         const sh = new PitchShifter(actx, buf, 4096)
         sh.tempo = effRate; sh.pitch = 1
+        if (semis) sh.pitchSemitones = semis // follow the chart's transposition
         sh.percentagePlayed = Math.max(0, Math.min(0.999999, audioAt / buf.duration))
         sh.connect(ovrGainFor(t.id))
         overrideNodes.set(g, sh)
