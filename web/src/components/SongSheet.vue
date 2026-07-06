@@ -1300,6 +1300,9 @@ function tokenizeRow(row) {
   </div>
   </template><!-- /chords-lyrics mode -->
 
+  <!-- lets the content scroll out from under the bottom-fixed transport -->
+  <div v-if="hasSong" class="transport-clearance"></div>
+
   <!-- chord hover popover, teleported to body so it sits above the sticky bar -->
   <Teleport to="body">
     <div class="chord-float" v-if="chordPop" :style="{ left: chordPop.x + 'px', top: chordPop.y + 'px' }">
@@ -1596,12 +1599,15 @@ h3.fold.open .caret { transform: rotate(90deg); }
 
 /* the whole transport (bar + open config panels) sticks together below the
    app header, so the panel stays attached to the floating bar while scrolling. */
+/* transport: a static full-width block pinned to the BOTTOM of the viewport
+   (bar at the very bottom, config panels stacked above it, scrolling as one
+   block when they get tall). */
 .transport {
-  margin: 8px 0 36px;
-  position: sticky; top: var(--header-h, 63px); z-index: 9;
-  /* strong DOWNWARD shadow so the bar clearly floats above the chords/tab below */
-  box-shadow: 0 26px 40px -10px rgba(0, 0, 0, 0.62), 0 12px 20px -8px rgba(0, 0, 0, 0.5);
-  border-radius: 10px;
+  position: fixed; bottom: 0; left: 0; right: 0; z-index: 30;
+  margin: 0; border-radius: 0;
+  max-height: 82vh; overflow-y: auto;
+  display: flex; flex-direction: column-reverse;
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.45);
 }
 .playbar {
   display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
@@ -1609,11 +1615,11 @@ h3.fold.open .caret { transform: rotate(90deg); }
   /* frosted glass (the colour the user preferred): translucent card + blur */
   background: color-mix(in srgb, var(--card) 82%, transparent);
   backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px);
-  border: 1px solid var(--border); border-radius: 10px;
+  border: none; border-top: 1px solid var(--border); border-radius: 0;
   font-size: 13px; color: var(--muted);
 }
-/* when a panel is open below it, the bar squares off its bottom corners */
-.transport:has(.cfgpanel) .playbar { border-radius: 10px 10px 0 0; }
+/* clearance so the page content can scroll out from under the fixed bar */
+.transport-clearance { height: 150px; }
 /* compact tempo stepper in the bar: [-] 112 [+] (↺) */
 .playbar .tempo { display: inline-flex; align-items: center; gap: 4px; color: var(--fg); }
 .playbar .tempo input {
@@ -1702,12 +1708,10 @@ h3.fold.open .caret { transform: rotate(90deg); }
   display: flex; flex-direction: column; gap: 8px;
   width: auto; box-sizing: border-box;
   margin: 0; padding: 10px 12px;
-  border: 1px solid var(--border); border-top: none;
+  border: none; border-top: 1px solid var(--border);
   background: var(--card);
   font-size: 12px; color: var(--muted);
 }
-/* the last open panel rounds off the transport's bottom corners */
-.transport > .cfgpanel:last-child { border-radius: 0 0 10px 10px; }
 .cfgpanel .col-title { color: var(--fg); font-weight: 600; }
 /* shared metronome panel: volume + click pattern on one row */
 /* tempo snapshot tabs */
@@ -1988,28 +1992,14 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .cfgpanel .mtime-edit:focus { outline: none; border-color: var(--accent); }
 .cfgpanel .mtime-edit:disabled { opacity: .5; cursor: not-allowed; }
 
-/* phone: real floating transport pinned to the bottom of the viewport.
-   Sticky-below-header broke on phones (the wrapped header made --header-h
-   wrong, so the bar parked over content). Fixed-to-bottom is always reachable. */
+/* phone: same bottom-pinned transport, just denser */
 @media (max-width: 640px) {
-  /* the whole transport (bar + its panels) pins to the bottom and scrolls as one
-     block, so panels stay attached to the floating bar. */
-  .transport {
-    position: fixed; top: auto; bottom: 0; left: 0; right: 0;
-    margin: 0; border-radius: 0; z-index: 30;
-    max-height: 80vh; overflow-y: auto;
-    box-shadow: 0 -6px 22px rgba(0, 0, 0, 0.34);
-    display: flex; flex-direction: column-reverse; /* bar at the very bottom */
-  }
-  .transport:has(.cfgpanel) .playbar { border-radius: 0; }
   .playbar {
-    border-radius: 0; border-left: none; border-right: none;
     gap: 8px 10px; padding: 8px 12px;
     padding-bottom: calc(8px + env(safe-area-inset-bottom));
   }
   .playbar .muted { display: none; }
   .playbar .spacer { display: none; }
   .playbar .ptime { font-size: 12px; padding: 3px 7px; }
-  .cfgpanel { border-radius: 0; }
 }
 </style>
