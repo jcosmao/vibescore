@@ -2,7 +2,7 @@
 // Global configuration (admin): the default MIDI soundfont and reindexing.
 // More settings will land here later.
 import { ref, onMounted, onUnmounted } from 'vue'
-import { reindex, reindexStatus, clearCache, prefetchSoundfont, soundfontInfo, selectSoundfont, uploadSoundfont, deleteSoundfont, soundfontJobs, getMidiConfig, setMidiConfig } from '../api.js'
+import { reindex, reindexStatus, clearCache, prefetchSoundfont, soundfontInfo, selectSoundfont, uploadSoundfont, deleteSoundfont, soundfontJobs, getMidiConfig, setMidiConfig, fetchAuditLog } from '../api.js'
 import { auth } from '../auth.js'
 
 // --- MIDI generation defaults ----------------------------------------------
@@ -12,6 +12,21 @@ onMounted(loadMidiCfg)
 async function saveMidiCfg() {
   try { await setMidiConfig({ engine: midiCfg.value.engine, humanizer: midiCfg.value.humanizer }) }
   catch (e) { alert(String(e)) }
+}
+
+// --- activity log (admin audit trail) ---------------------------------------
+const audit = ref([])
+const auditTotal = ref(0)
+async function loadAudit(reset) {
+  try {
+    const r = await fetchAuditLog(100, reset ? 0 : audit.value.length)
+    audit.value = reset ? (r.entries || []) : audit.value.concat(r.entries || [])
+    auditTotal.value = r.total || 0
+  } catch (e) { alert(String(e)) }
+}
+function fmtTs(ts) {
+  const d = new Date(ts * 1000)
+  return d.toLocaleDateString() + ' ' + d.toLocaleTimeString()
 }
 
 // --- default soundfont -----------------------------------------------------
@@ -133,6 +148,30 @@ onUnmounted(() => poll && clearInterval(poll))
       </section>
 
       <section>
+        <h3>Activity log</h3>
+        <p class="muted small">Mutating API actions, newest first (user · IP · action · result). Kept to the last 20 000 entries.</p>
+        <div class="row">
+          <button class="btn" @click="loadAudit(true)">{{ audit.length ? 'Refresh' : 'Load' }}</button>
+          <span class="muted small" v-if="auditTotal">{{ audit.length }} / {{ auditTotal }}</span>
+        </div>
+        <table class="audit" v-if="audit.length">
+          <thead><tr><th>when</th><th>user</th><th>ip</th><th>action</th><th>st</th></tr></thead>
+          <tbody>
+            <tr v-for="e in audit" :key="e.id" :class="{ err: e.status >= 400 }">
+              <td class="nowrap">{{ fmtTs(e.ts) }}</td>
+              <td>{{ e.user }}</td>
+              <td class="nowrap">{{ e.ip }}</td>
+              <td class="pathcell">{{ e.method }} {{ e.path }}</td>
+              <td>{{ e.status }}</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="row" v-if="audit.length && audit.length < auditTotal">
+          <button class="btn" @click="loadAudit(false)">Load more</button>
+        </div>
+      </section>
+
+      <section>
         <h3>Reindex</h3>
         <p class="muted small">Rescan the library. Light = changed files only; Full = re-parse everything and clear caches.</p>
         <div class="row">
@@ -157,6 +196,13 @@ onUnmounted(() => poll && clearInterval(poll))
 .config .btn:hover:not(:disabled) { background: var(--border); }
 .config .btn:disabled { opacity: .5; cursor: not-allowed; }
 .config .btn.busy { opacity: .6; }
+/* audit table */
+.audit { width: 100%; margin-top: 10px; border-collapse: collapse; font-size: 12px; }
+.audit th { text-align: left; color: var(--muted); font-weight: 600; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--border); }
+.audit td { padding: 3px 8px 3px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 45%, transparent); vertical-align: top; }
+.audit .nowrap { white-space: nowrap; }
+.audit .pathcell { font-family: ui-monospace, monospace; word-break: break-all; }
+.audit tr.err td { color: #e2555a; }
 .config .btn.danger:hover { border-color: #e2555a; color: #e2555a; }
 .config .chk { display: flex; align-items: center; gap: 7px; margin-top: 10px; font-size: 13px; color: var(--muted); cursor: pointer; }
 .config .jobs { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-direction: column; gap: 4px; }

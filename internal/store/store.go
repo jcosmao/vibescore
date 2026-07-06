@@ -127,6 +127,18 @@ CREATE TABLE IF NOT EXISTS user_midi_mix (
   mix     TEXT NOT NULL,
   PRIMARY KEY (user, song_id)
 );
+
+-- Audit trail of mutating API actions (admin-only view).
+CREATE TABLE IF NOT EXISTS audit_log (
+  id     INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts     INTEGER NOT NULL,
+  user   TEXT NOT NULL DEFAULT '',
+  ip     TEXT NOT NULL DEFAULT '',
+  method TEXT NOT NULL,
+  path   TEXT NOT NULL,
+  status INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts);
 `
 
 // Open opens (creating if needed) the index database at path.
@@ -192,6 +204,56 @@ WHERE backing <> '' AND id NOT IN (SELECT song_id FROM backing_tracks)`)
 }
 
 func (s *Store) Close() error { return s.db.Close() }
+
+// AuditEntry is one logged mutating API action.
+type AuditEntry struct {
+	ID     int64  `json:"id"`
+	TS     int64  `json:"ts"` // unix seconds
+	User   string `json:"user"`
+	IP     string `json:"ip"`
+	Method string `json:"method"`
+	Path   string `json:"path"`
+	Status int    `json:"status"`
+}
+
+// AddAudit appends an entry; roughly one write in fifty also trims the table
+// to the newest 20000 rows so it can't grow without bound.
+func (s *Store) AddAudit(e AuditEntry) error {
+	_, err := s.db.Exec(`INSERT INTO audit_log (ts, user, ip, method, path, status) VALUES (?,?,?,?,?,?)`,
+		e.TS, e.User, e.IP, e.Method, e.Path, e.Status)
+	if err == nil && e.TS%50 == 0 {
+		_, _ = s.db.Exec(`DELETE FROM audit_log WHERE id NOT IN (SELECT id FROM audit_log ORDER BY id DESC LIMIT 20000)`)
+	}
+	return err
+}
+
+// AuditLog returns entries newest-first plus the total count.
+func (s *Store) AuditLog(limit, offset int) ([]AuditEntry, int, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	total := 0
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM audit_log`).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.db.Query(`SELECT id, ts, user, ip, method, path, status FROM audit_log ORDER BY id DESC LIMIT ? OFFSET ?`, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := []AuditEntry{}
+	for rows.Next() {
+		var e AuditEntry
+		if err := rows.Scan(&e.ID, &e.TS, &e.User, &e.IP, &e.Method, &e.Path, &e.Status); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, e)
+	}
+	return out, total, rows.Err()
+}
 
 // migrateDropPath rebuilds the songs table without the legacy `path` column when
 // an older database still has it. Row ids are preserved so annotations and stars

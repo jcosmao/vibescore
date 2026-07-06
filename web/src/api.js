@@ -305,6 +305,13 @@ export async function renameSoundfont(from, to) {
   if (!r.ok) throw new Error('soundfont rename failed: ' + r.status)
   return r.json() // { files, selected, tags }
 }
+// Admin: audit trail of mutating actions (user / ip / path / status).
+export async function fetchAuditLog(limit = 100, offset = 0) {
+  const r = await fetch(`/api/admin/audit?limit=${limit}&offset=${offset}`)
+  if (!r.ok) throw new Error('audit log failed: ' + r.status)
+  return r.json() // { entries: [{ id, ts, user, ip, method, path, status }], total }
+}
+
 // Global channel presets: named instrument+fx bundles reusable on any song.
 export async function listChannelPresets() {
   const r = await fetch('/api/presets/channel')

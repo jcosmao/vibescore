@@ -155,7 +155,9 @@ func (s *Server) Register(e *echo.Echo) {
 		// (it only writes the derived .mid, like a cache).
 		"/api/songs/:id/midi/generate": true,
 	}))
+	g.Use(s.auditMiddleware()) // logs every mutating call (user / ip / path / status)
 	g.GET("/me", s.getMe)
+	g.GET("/admin/audit", s.getAuditLog)
 	g.GET("/songs", s.searchSongs)
 	g.GET("/songs/:id", s.getSong)
 	g.POST("/songs/upload", s.uploadSong)
