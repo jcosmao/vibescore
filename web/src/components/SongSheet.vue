@@ -265,7 +265,7 @@ const {
   hasMidi, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
   midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
   setMidiVolume, setMidiReverb, setMidiChorus, setMidiPan, setMidiOctave, setMidiProgram, gmInstruments, refreshMidiChannels, moveMidiChannel,
-  setMidiBrightness, setMidiDecay, setMidiPedal,
+  setMidiBrightness, setMidiDecay, setMidiPedal, resetMidiChannel,
   soundfontList, soundfontSel, soundfontBusy, loadSoundfonts, switchSoundfont,
   soundfontCatalog, setChannelInstrument, shortFont,
   midiFx,
@@ -555,6 +555,10 @@ function pedalActive(ch) {
 function patchPedal(ch, stage, part) {
   const cur = pedalCfg(ch)
   setMidiPedal(ch.g, { ...cur, [stage]: { ...cur[stage], ...part } })
+}
+function onResetChannel(ch) {
+  if (!confirm(`Reset "${ch.trackName}" to defaults (instrument, octave, volume, sends, pedal)?`)) return
+  resetMidiChannel(ch.g)
 }
 // MIDI mixer row drag-reorder (mirrors the backing stems).
 const midiDragIdx = ref(null)
@@ -969,7 +973,7 @@ function tokenizeRow(row) {
       <span class="mk"><Knob :model-value="midiFx.reverb" @update:model-value="midiFx.reverb = $event" :min="0" :max="2" :default="1" title="Master reverb" /><b>Rev</b></span>
       <span class="mk"><Knob :model-value="midiFx.chorus" @update:model-value="midiFx.chorus = $event" :min="0" :max="2" :default="1" title="Master chorus" /><b>Cho</b></span>
     </div>
-    <div class="midi-headrow"><span></span><span></span><span></span><span></span><span>track</span><span>instrument</span><span>oct</span><span>vol</span><span>pan</span><span>rev</span><span>cho</span><span>bri</span><span>dec</span><span>fx</span><span>audio</span></div>
+    <div class="midi-headrow"><span></span><span></span><span></span><span></span><span>track</span><span>instrument</span><span>oct</span><span>vol</span><span>pan</span><span>rev</span><span>cho</span><span>bri</span><span>dec</span><span>fx</span><span></span><span>audio</span></div>
     <!-- per-instrument mixer: colour / mute / solo / VU / instrument / octave / volume / pan / reverb / chorus -->
     <div class="midi-mixer" v-if="midiChannels.length">
       <template v-for="(ch, i) in midiChannels" :key="ch.g">
@@ -1009,6 +1013,9 @@ function tokenizeRow(row) {
         <button class="chbtn fxbtn" :class="{ on: pedalActive(ch), open: pedalOpenG === ch.g }"
           @click="pedalOpenG = pedalOpenG === ch.g ? null : ch.g"
           :title="'Pedalboard — comp/drive/delay insert' + (pedalActive(ch) ? ' (on)' : '')">FX</button>
+        <!-- reset the channel to its defaults (instrument / tuning / fx / mix) -->
+        <button class="chbtn chreset" @click="onResetChannel(ch)"
+          title="Reset this track — file instrument, octave 0, unity volume, default sends, pedal off">↺</button>
         <!-- MP3 override: bind an existing backing stem to replace this channel -->
         <span v-if="ch.drum" class="movr"></span>
         <span v-else class="movr">
@@ -1803,7 +1810,9 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .midi-mixer { display: flex; flex-direction: column; gap: 2px; }
 /* every column is fixed or 1fr (never content-`auto`) so empty cells on the drum
    row don't collapse and misalign it. track + instrument share the flexible space. */
-.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: 18px 24px 24px 30px minmax(70px, 0.8fr) minmax(140px, 1.6fr) 56px minmax(80px, 1fr) 26px 26px 26px 26px 26px 26px 104px; gap: 7px; align-items: center; }
+.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: 18px 24px 24px 30px minmax(70px, 0.8fr) minmax(140px, 1.6fr) 56px minmax(80px, 1fr) 26px 26px 26px 26px 26px 26px 26px 104px; gap: 7px; align-items: center; }
+.midi-mixer .chreset { color: var(--muted); }
+.midi-mixer .chreset:hover { color: var(--fg); }
 /* pedal FX button + its settings row */
 .midi-mixer .fxbtn { font-size: 10px; letter-spacing: .3px; }
 .midi-mixer .fxbtn.open { border-color: var(--accent); }

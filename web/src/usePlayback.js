@@ -1651,6 +1651,23 @@ export function usePlayback({ props, view, meta, emit }) {
     if (row) row.decay = val
     persistMidiMix()
   }
+  // Reset ONE channel to its defaults: file instrument (patch/program), unity
+  // volume, auto pan, base sends, neutral brightness/decay, octave 0, pedal
+  // off, unmuted/unsoloed. applyMidiMix re-seeds the defaults for the deleted
+  // keys and pushes everything to the synth.
+  function resetMidiChannel(g) {
+    if (!midiPlayer) return
+    midiMute.delete(g)
+    midiSoloSet.delete(g)
+    for (const m of [midiVol, midiPan, midiRev, midiChorusCh, midiOct, midiProg, midiPatch, midiBright, midiDecay, midiPedal]) delete m[g]
+    midiVol[g] = 1
+    midiPlayer.setVolume(g, 1)
+    midiPlayer.setOctave(g, 0)
+    midiPlayer.clearChannelPatch(g)
+    midiPlayer.setChannelPedal(g, null)
+    applyMidiMix()
+    persistMidiMix()
+  }
   function setMidiPedal(g, cfg) {
     if (!midiPlayer) return
     if (cfg) midiPedal[g] = normPedal(cfg)
@@ -2169,7 +2186,7 @@ export function usePlayback({ props, view, meta, emit }) {
     hasMidi, midiCur, midiDur, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
     midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
     setMidiVolume, setMidiReverb, setMidiChorus, setMidiPan, setMidiOctave, setMidiProgram, refreshMidiChannels, moveMidiChannel,
-    setMidiBrightness, setMidiDecay, setMidiPedal,
+    setMidiBrightness, setMidiDecay, setMidiPedal, resetMidiChannel,
     soundfontList, soundfontSel, soundfontBusy, loadSoundfonts, switchSoundfont,
     soundfontCatalog, loadCatalog, setChannelInstrument, shortFont,
     playheadFrac, currentBarIdx, flatBars,
