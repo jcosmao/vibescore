@@ -3,6 +3,7 @@ import { guess } from 'web-audio-beat-detector'
 import { PitchShifter } from 'soundtouchjs'
 import { addBackingTrack, deleteBackingTrack, updateBackingTrack, reorderBackingTracks, setBackingSync, backingTrackAudioUrl } from './api.js'
 import { uploadMidi, deleteMidi, generateMidi, songMidiUrl, fetchSoundfont, setMidiMix, soundfontInfo, selectSoundfont, prefetchSoundfont, soundfontPresets, fetchSoundfontByName } from './api.js'
+import { listChannelPresets, saveChannelPreset, deleteChannelPreset } from './api.js'
 import { fetchPublicSoundfont, publicMidiUrl, publicBackingAudioUrl } from './api.js'
 import { createMidiPlayer, GM_NAMES } from './midiPlayer.js'
 
@@ -1651,6 +1652,58 @@ export function usePlayback({ props, view, meta, emit }) {
     if (row) row.decay = val
     persistMidiMix()
   }
+  // --- global channel presets: named instrument+fx bundles ------------------
+  // A preset carries the SOUND of a row (cross-font patch or GM program,
+  // sends, brightness/decay, pedalboard) — not its mix (volume/pan/mute) —
+  // and is stored server-side, reusable on every song.
+  const channelPresets = ref([])
+  async function loadChannelPresets() {
+    if (pubTok) return
+    try { channelPresets.value = (await listChannelPresets()).presets || [] } catch { /* ignore */ }
+  }
+  function captureChannelPreset(g) {
+    return {
+      patch: midiPatch[g] ? { ...midiPatch[g] } : null,
+      program: midiProg[g] != null ? midiProg[g] : null,
+      rev: midiRev[g] != null ? midiRev[g] : MIDI_REV_BASE,
+      cho: midiChorusCh[g] != null ? midiChorusCh[g] : 0,
+      br: midiBright[g] != null ? midiBright[g] : MIDI_BRIGHT_DEF,
+      dc: midiDecay[g] != null ? midiDecay[g] : MIDI_DECAY_DEF,
+      pedal: midiPedal[g] ? JSON.parse(JSON.stringify(midiPedal[g])) : null,
+    }
+  }
+  async function saveChannelPresetAs(name, g, id = '') {
+    const r = await saveChannelPreset(name, captureChannelPreset(g), id)
+    channelPresets.value = r.presets || []
+  }
+  async function removeChannelPreset(id) {
+    const r = await deleteChannelPreset(id)
+    channelPresets.value = r.presets || []
+  }
+  async function applyChannelPreset(g, preset) {
+    if (!midiPlayer || !preset) return
+    const d = preset.data || {}
+    if (d.patch && d.patch.font) {
+      midiPatch[g] = { font: d.patch.font, bank: d.patch.bank || 0, program: d.patch.program || 0, name: d.patch.name || '' }
+      delete midiProg[g]
+    } else {
+      delete midiPatch[g]
+      if (d.program != null) midiProg[g] = d.program
+      else delete midiProg[g]
+      midiPlayer.clearChannelPatch(g)
+    }
+    midiRev[g] = d.rev != null ? d.rev : MIDI_REV_BASE
+    midiChorusCh[g] = d.cho != null ? d.cho : 0
+    midiBright[g] = d.br != null ? d.br : MIDI_BRIGHT_DEF
+    midiDecay[g] = d.dc != null ? d.dc : MIDI_DECAY_DEF
+    if (d.pedal) midiPedal[g] = normPedal(d.pedal)
+    else delete midiPedal[g]
+    // the patch's font may not be loaded yet (font load resets the synth)
+    if (await ensureFonts()) reapplyEverything()
+    else applyMidiMix()
+    persistMidiMix()
+  }
+
   // Reset ONE channel to its defaults: file instrument (patch/program), unity
   // volume, auto pan, base sends, neutral brightness/decay, octave 0, pedal
   // off, unmuted/unsoloed. applyMidiMix re-seeds the defaults for the deleted
@@ -1873,7 +1926,7 @@ export function usePlayback({ props, view, meta, emit }) {
       // (re)apply the full mix so nothing is left on the reset defaults.
       await ensureFonts()
       reapplyEverything()
-      if (!pubTok) { loadSoundfonts(); loadCatalog() } // switcher/cross-font are owner-only
+      if (!pubTok) { loadSoundfonts(); loadCatalog(); loadChannelPresets() } // owner-only extras
     } finally {
       midiLoading.value = false
     }
@@ -2187,6 +2240,7 @@ export function usePlayback({ props, view, meta, emit }) {
     midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
     setMidiVolume, setMidiReverb, setMidiChorus, setMidiPan, setMidiOctave, setMidiProgram, refreshMidiChannels, moveMidiChannel,
     setMidiBrightness, setMidiDecay, setMidiPedal, resetMidiChannel,
+    channelPresets, saveChannelPresetAs, removeChannelPreset, applyChannelPreset,
     soundfontList, soundfontSel, soundfontBusy, loadSoundfonts, switchSoundfont,
     soundfontCatalog, loadCatalog, setChannelInstrument, shortFont,
     playheadFrac, currentBarIdx, flatBars,

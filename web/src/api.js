@@ -305,6 +305,24 @@ export async function renameSoundfont(from, to) {
   if (!r.ok) throw new Error('soundfont rename failed: ' + r.status)
   return r.json() // { files, selected, tags }
 }
+// Global channel presets: named instrument+fx bundles reusable on any song.
+export async function listChannelPresets() {
+  const r = await fetch('/api/presets/channel')
+  if (!r.ok) throw new Error('presets list failed: ' + r.status)
+  return r.json() // { presets: [{ id, name, data, updated }] }
+}
+export async function saveChannelPreset(name, data, id = '') {
+  const r = await fetch('/api/presets/channel', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, name, data }),
+  })
+  if (!r.ok) throw new Error('preset save failed: ' + r.status)
+  return r.json()
+}
+export async function deleteChannelPreset(id) {
+  const r = await fetch('/api/presets/channel/' + encodeURIComponent(id), { method: 'DELETE' })
+  if (!r.ok) throw new Error('preset delete failed: ' + r.status)
+  return r.json()
+}
 export async function setSoundfontTags(name, tags) {
   const r = await fetch('/api/soundfont/tags', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, tags }),

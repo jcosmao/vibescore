@@ -266,6 +266,7 @@ const {
   midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
   setMidiVolume, setMidiReverb, setMidiChorus, setMidiPan, setMidiOctave, setMidiProgram, gmInstruments, refreshMidiChannels, moveMidiChannel,
   setMidiBrightness, setMidiDecay, setMidiPedal, resetMidiChannel,
+  channelPresets, saveChannelPresetAs, removeChannelPreset, applyChannelPreset,
   soundfontList, soundfontSel, soundfontBusy, loadSoundfonts, switchSoundfont,
   soundfontCatalog, setChannelInstrument, shortFont,
   midiFx,
@@ -565,6 +566,27 @@ function patchPedal(ch, stage, part) {
 function onResetChannel(ch) {
   if (!confirm(`Reset "${ch.trackName}" to defaults (instrument, octave, volume, sends, pedal)?`)) return
   resetMidiChannel(ch.g)
+}
+// global channel presets (instrument + fx) — picker in the pedalboard row
+const presetSel = ref('')
+watch(pedalOpenG, () => { presetSel.value = '' })
+async function onApplyPreset(ch) {
+  const p = channelPresets.value.find((x) => x.id === presetSel.value)
+  if (!p) return
+  try { await applyChannelPreset(ch.g, p) } catch (err) { alert(String(err)) }
+}
+async function onSavePreset(ch) {
+  const cur = channelPresets.value.find((x) => x.id === presetSel.value)
+  const name = prompt('Preset name (instrument + fx, reusable on every song):', cur ? cur.name : ch.name)
+  if (name == null || !name.trim()) return
+  // same name as the selected preset = overwrite it; otherwise a new one
+  const id = cur && cur.name === name.trim() ? cur.id : ''
+  try { await saveChannelPresetAs(name.trim(), ch.g, id) } catch (err) { alert(String(err)) }
+}
+async function onDeletePreset() {
+  const p = channelPresets.value.find((x) => x.id === presetSel.value)
+  if (!p || !confirm(`Delete preset "${p.name}"?`)) return
+  try { await removeChannelPreset(p.id); presetSel.value = '' } catch (err) { alert(String(err)) }
 }
 // MIDI mixer row drag-reorder (mirrors the backing stems).
 const midiDragIdx = ref(null)
@@ -1063,6 +1085,16 @@ function tokenizeRow(row) {
             :min="0" :max="100" :default="35" color="var(--deg-0)" title="Feedback — repeats" /><b>FB</b></span>
           <span class="fxk"><Knob :model-value="pedalCfg(ch).delay.mix" @update:model-value="patchPedal(ch, 'delay', { mix: $event })"
             :min="0" :max="100" :default="35" color="var(--deg-1)" title="Mix — echo level" /><b>Mix</b></span>
+        </span>
+        <!-- global presets: this row's instrument + fx, named, reusable everywhere -->
+        <span class="fxpresets" v-if="!publicToken">
+          <select class="fxpsel" v-model="presetSel" title="Channel presets (instrument + fx, all songs)">
+            <option value="">preset…</option>
+            <option v-for="p in channelPresets" :key="p.id" :value="p.id">{{ p.name }}</option>
+          </select>
+          <button :disabled="!presetSel" @click="onApplyPreset(ch)" title="Apply the preset to this track">Apply</button>
+          <button @click="onSavePreset(ch)" title="Save this track's instrument + fx as a preset">Save…</button>
+          <button v-if="presetSel" class="del" @click="onDeletePreset()" title="Delete the selected preset">×</button>
         </span>
       </div>
       </template>
@@ -1834,6 +1866,12 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .midi-mixer .fxpedal.on { opacity: 1; border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
 .midi-mixer .fxrow .fxk { display: inline-flex; align-items: center; gap: 5px; }
 .midi-mixer .fxrow .fxk b { font-size: 11px; color: var(--muted); font-weight: 600; }
+/* channel presets picker (instrument + fx bundles, global) */
+.midi-mixer .fxpresets { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.midi-mixer .fxpresets .fxpsel { max-width: 150px; background: var(--bg); color: var(--fg);
+  border: 1px solid var(--border); border-radius: 6px; padding: 2px 5px; font-size: 12px; }
+.midi-mixer .fxpresets .del { border: none; background: none; color: var(--muted); cursor: pointer; }
+.midi-mixer .fxpresets .del:hover { color: #e2555a; }
 /* colored track-name pill + drag grip, like the backing stems */
 .midi-mixer .grip { cursor: grab; color: var(--muted); user-select: none; text-align: center; font-size: 13px; }
 .midi-mixer .grip:active { cursor: grabbing; }

@@ -30,6 +30,8 @@ grid, and chords aligned above the lyrics — all colored by scale degree.
   mixer channel via a fuzzy-search modal. Each channel also has a **pedalboard
   insert** (FX button): comp/sustain → boost/crunch drive → delay, patched into
   that channel's audio path only, each pedal toggleable with its own knobs.
+  A row's whole sound (instrument + sends + pedalboard) can be saved as a
+  **named preset**, stored server-side and reusable on every song.
 - **Per-channel MP3 overrides**: bind an existing backing stem to any MIDI mixer
   channel (e.g. the voice) — the synth channel mutes and the stem plays mixed
   into MIDI playback, kept in sync on one clock (pitch-preserving under tempo
