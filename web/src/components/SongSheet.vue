@@ -383,7 +383,13 @@ function fuzzyScore(q, s) {
 }
 const instOptions = computed(() => {
   const out = []
-  gmInstruments.forEach((nm, p) => out.push({ key: 'gm:' + p, name: nm, font: 'GM', tags: '' }))
+  // The 128 General MIDI programs are rendered by the DEFAULT font (that's
+  // what a plain program-change plays), so badge them with its name — "GM"
+  // stays a searchable keyword, and the default font's tags apply too.
+  const main = soundfontCatalog.value.find((f) => f.font === soundfontSel.value)
+  const mainShort = shortFont(soundfontSel.value) || 'GM'
+  const mainTags = ('gm ' + ((main && main.tags) || []).join(' ')).trim()
+  gmInstruments.forEach((nm, p) => out.push({ key: 'gm:' + p, name: nm, font: mainShort, tags: mainTags }))
   soundfontCatalog.value.forEach((fnt, fi) => {
     // the font's user tags (set in the /midi view) join the fuzzy haystack
     const tags = (fnt.tags || []).join(' ')
