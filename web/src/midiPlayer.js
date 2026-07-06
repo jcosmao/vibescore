@@ -400,7 +400,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
         // …and a firmly attenuated output: the crunch comes from the curve, the
         // LOUDNESS must land at (or just under) the dry level. Level (50 =
         // unity) rides on top for deliberate boosts.
-        p.level.gain.value = (k01(c.drive.level, 50) * 2) * (0.35 / (1 + drive))
+        p.level.gain.value = (k01(c.drive.level, 50) * 2) * (0.25 / (1 + drive))
       }
       if (c.comp && c.comp.on) {
         const a = k01(c.comp.amount, 50)   // squash: threshold down, ratio up
