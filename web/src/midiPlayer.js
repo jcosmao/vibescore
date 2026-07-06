@@ -198,7 +198,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
   function driveCurve(amount) { // 0..1 -> tanh knee, harder with more drive
     const n = 1024
     const c = new Float32Array(n)
-    const k = 2 + amount * 18
+    const k = 3 + amount * 22
     const norm = Math.tanh(k)
     for (let i = 0; i < n; i++) {
       const x = (i / (n - 1)) * 2 - 1
@@ -393,13 +393,14 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       const k01 = (v, d) => Math.max(0, Math.min(1, (v == null ? d : v) / 100))
       if (c.drive && c.drive.on) {
         const drive = k01(c.drive.drive, 50)
-        p.pre.gain.value = 1 + drive * 14
+        // hot input stage: plenty of saturation even on quiet synth channels…
+        p.pre.gain.value = 1 + drive * 24
         p.shaper.curve = driveCurve(drive)
         p.tone.frequency.value = 700 * Math.pow(12, k01(c.drive.tone, 60)) // 700 Hz .. ~8.4 kHz
-        // Output makeup: the normalized tanh curve slams a driven signal toward
-        // full scale; 0.4/(1+drive) brings a typical stem back to (slightly
-        // under) its dry loudness, Level (50 = unity) rides on top.
-        p.level.gain.value = (k01(c.drive.level, 50) * 2) * (0.4 / (1 + drive))
+        // …and a firmly attenuated output: the crunch comes from the curve, the
+        // LOUDNESS must land at (or just under) the dry level. Level (50 =
+        // unity) rides on top for deliberate boosts.
+        p.level.gain.value = (k01(c.drive.level, 50) * 2) * (0.35 / (1 + drive))
       }
       if (c.comp && c.comp.on) {
         const a = k01(c.comp.amount, 50)   // squash: threshold down, ratio up
