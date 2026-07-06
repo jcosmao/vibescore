@@ -1992,14 +1992,29 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .cfgpanel .mtime-edit:focus { outline: none; border-color: var(--accent); }
 .cfgpanel .mtime-edit:disabled { opacity: .5; cursor: not-allowed; }
 
-/* phone: same bottom-pinned transport, just denser */
+/* phone: same bottom-pinned transport, simplified so everything fits.
+   Row 1: selectors + tempo (snapshots hidden). Row 2: transport + follow +
+   mute + timecode. Row 3: the seek waveform, full width. */
 @media (max-width: 640px) {
   .playbar {
-    gap: 8px 10px; padding: 8px 12px;
-    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+    gap: 6px 8px; padding: 6px 8px;
+    padding-bottom: calc(6px + env(safe-area-inset-bottom));
+    font-size: 12px;
   }
-  .playbar .muted { display: none; }
+  .playbar .muted { display: none; }   /* loop info text */
   .playbar .spacer { display: none; }
-  .playbar .ptime { font-size: 12px; padding: 3px 7px; }
+  .playbar .vsep { display: none; }
+  .playbar .help { display: none; }    /* keyboard shortcuts are desktop-only */
+  .playbar .temposec { gap: 5px; }
+  .playbar .temposec .tempotabs { display: none; } /* speed snapshots: desktop */
+  .playbar .tempo input { width: 42px; }
+  .playbar .segtoggle button { padding: 4px 8px; }
+  .playbar .play { padding: 5px 12px; }
+  .masterrow { gap: 6px 8px; padding-top: 4px; flex-wrap: wrap; }
+  .masterrow .mrgroup { gap: 4px; }
+  .masterrow .mrvol { display: none; } /* master volume: use the device keys */
+  /* the seek bar (with its mute button) drops to its own full-width line */
+  .masterrow .mr-play { flex: 1 1 100%; order: 5; }
+  .masterrow .ptime.big { font-size: 13px; padding: 3px 8px; margin-left: auto; }
 }
 </style>
