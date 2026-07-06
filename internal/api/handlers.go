@@ -195,6 +195,8 @@ func (s *Server) Register(e *echo.Echo) {
 	g.GET("/soundfont/jobs", s.soundfontJobs)
 	g.POST("/soundfont/upload", s.uploadSoundfont)
 	g.POST("/soundfont/select", s.selectSoundfont)
+	g.POST("/soundfont/tags", s.setSoundfontTags)
+	g.POST("/soundfont/rename", s.renameSoundfont)
 	g.GET("/soundfont/file/:name", s.soundfontFile)
 	g.GET("/soundfont/presets/:name", s.soundfontPresets)
 	g.DELETE("/soundfont/file/:name", s.deleteSoundfont)
@@ -1004,6 +1006,7 @@ func (s *Server) soundfontList(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{
 		"files":    s.listSoundfonts(),
 		"selected": s.selectedSoundfont(),
+		"tags":     s.soundfontTags(),
 	})
 }
 
@@ -1014,6 +1017,7 @@ func (s *Server) soundfontInfo(c echo.Context) error {
 		"present":  sel != "",
 		"selected": sel,
 		"files":    s.listSoundfonts(),
+		"tags":     s.soundfontTags(),
 	})
 }
 

@@ -6,6 +6,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import {
   soundfontInfo, selectSoundfont, uploadSoundfont, deleteSoundfont, soundfontJobs,
   soundfontPresets, fetchSoundfontByName, prefetchSoundfont,
+  renameSoundfont, setSoundfontTags,
 } from '../api.js'
 import { createAuditioner } from '../midiPlayer.js'
 
@@ -46,6 +47,27 @@ async function onUpload(e) {
 async function onDelete(name) {
   if (!confirm('Delete soundfont ' + name + '?')) return
   try { await deleteSoundfont(name); await refreshSf(); if (testFont.value === name) testFont.value = '' }
+  catch (err) { alert(String(err)) }
+}
+// rename (keeps the extension) — per-song patches referencing the old name
+// fall back to the main font until re-picked.
+async function onRename(name) {
+  const base = name.replace(/\.(sf2|sf3|dls)$/i, '')
+  const to = prompt('Rename soundfont (extension is kept):', base)
+  if (to == null || !to.trim() || to.trim() === base) return
+  try {
+    await renameSoundfont(name, to.trim())
+    await refreshSf()
+    if (testFont.value === name) testFont.value = ''
+  } catch (err) { alert(String(err)) }
+}
+// tags: shown as a comma-separated field, committed on Enter/blur. They feed
+// the fuzzy instrument search in the song mixer.
+const tagsOf = (f) => ((sf.value.tags || {})[f] || []).join(', ')
+async function onTags(name, val) {
+  const tags = String(val).split(',').map((t) => t.trim()).filter(Boolean)
+  if (tags.join(',') === ((sf.value.tags || {})[name] || []).join(',')) return
+  try { await setSoundfontTags(name, tags); await refreshSf() }
   catch (err) { alert(String(err)) }
 }
 
@@ -137,6 +159,13 @@ onUnmounted(() => { if (jobPoll) clearInterval(jobPoll); if (aud) aud.destroy();
             <span>{{ f }}</span>
             <span v-if="f === sf.selected" class="badge">default</span>
           </label>
+          <input class="sf-tags" type="text" :value="tagsOf(f)" placeholder="tags (comma-separated)…"
+            title="Tags — searchable in the song mixer's instrument picker"
+            @keydown.enter="$event.target.blur()" @blur="onTags(f, $event.target.value)" />
+          <button class="link" @click="onRename(f)" title="Rename">
+            <svg style="width:13px;height:13px;vertical-align:-2px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+            </svg></button>
           <button class="link danger" @click="onDelete(f)" title="Delete">
             <svg style="width:13px;height:13px;vertical-align:-2px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
@@ -195,7 +224,11 @@ h2 { color: var(--accent); }
 .row label { display: flex; gap: 6px; align-items: center; }
 .row select { padding: 4px 6px; }
 .sf-list { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
-.sf-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sf-row { display: flex; align-items: center; gap: 10px; }
+.sf-row .rad { flex: 1 1 auto; min-width: 0; }
+.sf-row .sf-tags { flex: 0 1 260px; min-width: 120px; padding: 3px 8px; font-size: 12px;
+  background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; }
+.sf-row .sf-tags:focus { border-color: var(--accent); outline: none; }
 .rad { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .badge { font-size: 11px; color: var(--accent); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; }
 .btn { padding: 6px 12px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }

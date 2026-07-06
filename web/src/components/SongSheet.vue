@@ -383,10 +383,12 @@ function fuzzyScore(q, s) {
 }
 const instOptions = computed(() => {
   const out = []
-  gmInstruments.forEach((nm, p) => out.push({ key: 'gm:' + p, name: nm, font: 'GM' }))
+  gmInstruments.forEach((nm, p) => out.push({ key: 'gm:' + p, name: nm, font: 'GM', tags: '' }))
   soundfontCatalog.value.forEach((fnt, fi) => {
+    // the font's user tags (set in the /midi view) join the fuzzy haystack
+    const tags = (fnt.tags || []).join(' ')
     for (let pi = 0; pi < fnt.presets.length; pi++) {
-      out.push({ key: `f:${fi}:${pi}`, name: fnt.presets[pi].name, font: shortFont(fnt.font) })
+      out.push({ key: `f:${fi}:${pi}`, name: fnt.presets[pi].name, font: shortFont(fnt.font), tags })
     }
   })
   return out
@@ -398,7 +400,7 @@ const instFiltered = computed(() => {
   const tokens = q.split(/\s+/)
   const scored = []
   for (const o of opts) {
-    const hay = (o.font + ' ' + o.name).toLowerCase()
+    const hay = (o.font + ' ' + (o.tags || '') + ' ' + o.name).toLowerCase()
     let total = 0
     for (const t of tokens) {
       const sc = fuzzyScore(t, hay)
@@ -980,7 +982,10 @@ function tokenizeRow(row) {
         <span class="pill mtrack" :style="{ background: colorFor(ch.trackName) }" :title="ch.trackName">{{ ch.trackName }}</span>
         <span v-if="ch.drum" class="mname">percussion</span>
         <button v-else class="minst minst-btn" @click="openInstPicker(ch)"
-          :title="'Instrument: ' + ch.name + ' — click to change (fuzzy search)'">{{ ch.name }}</button>
+          :title="'Instrument: ' + ch.name + ' — click to change (fuzzy search)'">
+          <!-- always show which FONT the sound comes from: the patch's font, or
+               the global default for plain GM programs -->
+          {{ ch.patch ? ch.name : (soundfontSel ? shortFont(soundfontSel) + ': ' : '') + ch.name }}</button>
         <span class="moct" v-if="!ch.drum" :title="'Octave ' + (ch.octave > 0 ? '+' + ch.octave : ch.octave)">
           <button @click="setMidiOctave(ch.g, (ch.octave || 0) - 1)" :disabled="ch.octave <= -2">−</button>
           <b>{{ ch.octave || 0 }}</b>
@@ -1334,6 +1339,7 @@ function tokenizeRow(row) {
             <button class="inst-item" :class="{ sel: i === instIdx, cur: instPickCh && instKey(instPickCh) === o.key }"
               @click="pickInst(o)" @mousemove="instIdx = i">
               <span class="inst-font">{{ o.font }}</span>{{ o.name }}
+              <span v-if="o.tags" class="inst-tags">{{ o.tags }}</span>
             </button>
           </li>
           <li v-if="!instFiltered.length" class="ovr-modal-empty">No match.</li>
@@ -1793,11 +1799,11 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .iconbtn.danger:hover:not(:disabled) { border-color: #e2555a; }
 .iconbtn:disabled { opacity: .4; cursor: not-allowed; }
 /* colour | M | S | VU | instrument | octave | volume | pan | reverb | chorus */
-.midi-mixer, .midi-headrow { max-width: 880px; }
+.midi-mixer, .midi-headrow { max-width: 940px; }
 .midi-mixer { display: flex; flex-direction: column; gap: 2px; }
 /* every column is fixed or 1fr (never content-`auto`) so empty cells on the drum
    row don't collapse and misalign it. track + instrument share the flexible space. */
-.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: 18px 24px 24px 30px minmax(80px, 1fr) minmax(80px, 1fr) 56px minmax(90px, 1fr) 26px 26px 26px 26px 26px 26px 104px; gap: 7px; align-items: center; }
+.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: 18px 24px 24px 30px minmax(70px, 0.8fr) minmax(140px, 1.6fr) 56px minmax(80px, 1fr) 26px 26px 26px 26px 26px 26px 104px; gap: 7px; align-items: center; }
 /* pedal FX button + its settings row */
 .midi-mixer .fxbtn { font-size: 10px; letter-spacing: .3px; }
 .midi-mixer .fxbtn.open { border-color: var(--accent); }
@@ -1835,6 +1841,8 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .inst-list .inst-item.cur { color: var(--accent); font-weight: 600; }
 .inst-list .inst-font { flex: none; min-width: 42px; padding: 1px 6px; border-radius: 8px; text-align: center;
   font-size: 10px; color: var(--muted); border: 1px solid var(--border); background: var(--bg); }
+.inst-list .inst-tags { margin-left: auto; font-size: 10px; color: var(--muted); font-style: italic;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40%; }
 .midi-mixer .moct { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); }
 .midi-mixer .moct button { width: 18px; height: 18px; padding: 0; line-height: 1; border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 4px; cursor: pointer; }
 .midi-mixer .moct button:disabled { opacity: .3; cursor: default; }

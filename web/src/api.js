@@ -296,7 +296,21 @@ export function soundfontFileUrl(name) {
 export async function soundfontInfo() {
   const r = await fetch('/api/soundfont/info')
   if (!r.ok) throw new Error('soundfont info failed: ' + r.status)
-  return r.json() // { present, selected, files }
+  return r.json() // { present, selected, files, tags: { name: [..] } }
+}
+export async function renameSoundfont(from, to) {
+  const r = await fetch('/api/soundfont/rename', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to }),
+  })
+  if (!r.ok) throw new Error('soundfont rename failed: ' + r.status)
+  return r.json() // { files, selected, tags }
+}
+export async function setSoundfontTags(name, tags) {
+  const r = await fetch('/api/soundfont/tags', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, tags }),
+  })
+  if (!r.ok) throw new Error('soundfont tags failed: ' + r.status)
+  return r.json() // { tags }
 }
 export async function selectSoundfont(name) {
   const r = await fetch('/api/soundfont/select', {

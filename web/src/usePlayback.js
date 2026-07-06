@@ -1704,10 +1704,11 @@ export function usePlayback({ props, view, meta, emit }) {
       const files = info.files || []
       const out = []
       for (const f of files) {
+        const tags = (info.tags || {})[f] || [] // user tags, fed to the fuzzy search
         try {
           const d = await soundfontPresets(f)
-          out.push({ font: f, presets: (d.presets || []).filter((p) => !p.drum) })
-        } catch { out.push({ font: f, presets: [] }) }
+          out.push({ font: f, tags, presets: (d.presets || []).filter((p) => !p.drum) })
+        } catch { out.push({ font: f, tags, presets: [] }) }
       }
       soundfontCatalog.value = out
     } catch { /* ignore */ }
