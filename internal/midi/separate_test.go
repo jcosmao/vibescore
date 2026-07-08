@@ -87,6 +87,59 @@ func TestSeparateChannelsResolvesDrumCollision(t *testing.T) {
 	t.Logf("resolved: %d drum channels now independent", drums)
 }
 
+// Regression for the "Comfortably Numb Solo 2" detune: spessasynth assigns
+// channel offsets by FIRST port-meta appearance and pins meta-less ports to
+// offset 0. If only the moved tracks carry a port meta, port 1 is seen first,
+// takes offset 0, and collapses back onto the port-0 channels — so EVERY track
+// with channel messages must carry an explicit port meta after separation.
+func TestSeparateChannelsTagsEveryTrackWithAPort(t *testing.T) {
+	mk := func(ch byte) []byte { // one-note track on channel ch
+		return []byte{
+			'M', 'T', 'r', 'k', 0, 0, 0, 12,
+			0x00, 0x90 | ch, 0x3C, 0x40,
+			0x60, 0x80 | ch, 0x3C, 0x00,
+			0x00, 0xFF, 0x2F, 0x00,
+		}
+	}
+	// two tracks colliding on channel 6 (plus one clean on 0)
+	data := []byte{'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 1, 0, 3, 0, 96}
+	data = append(data, mk(0)...)
+	data = append(data, mk(6)...)
+	data = append(data, mk(6)...)
+
+	out := SeparateChannels(data)
+	tracks, ok := parseTracks(out)
+	if !ok || len(tracks) != 3 {
+		t.Fatalf("parse failed after separation")
+	}
+	// every track must start with a port meta; simulate spessasynth's
+	// first-appearance offset map and require distinct offsets for ports 0/1.
+	offmap := map[int]int{}
+	next := 0
+	for ti, evs := range tracks {
+		port := -1
+		for _, e := range evs {
+			if len(e.b) >= 4 && e.b[0] == 0xFF && e.b[1] == 0x21 {
+				port = int(e.b[3])
+				break
+			}
+		}
+		if port < 0 {
+			t.Fatalf("track %d has no MIDI-port meta after separation", ti)
+		}
+		if _, seen := offmap[port]; !seen {
+			offmap[port] = next
+			next += 16
+		}
+	}
+	if offmap[0] == offmap[1] {
+		t.Fatalf("ports 0 and 1 collapsed onto the same channel offset: %v", offmap)
+	}
+	if offmap[0] != 0 || offmap[1] != 16 {
+		t.Fatalf("unexpected offset map (want 0->0, 1->16): %v", offmap)
+	}
+}
+
 func TestSeparateChannelsNoOpWhenClean(t *testing.T) {
 	// minimal single-track file (format 0): one channel, no collision -> unchanged.
 	clean := []byte{

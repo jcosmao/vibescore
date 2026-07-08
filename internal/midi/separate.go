@@ -69,7 +69,12 @@ func SeparateChannels(data []byte) []byte {
 	}
 
 	// Rewrite: strip any pre-existing port meta, then prepend our port prefix on
-	// every track assigned a non-zero port.
+	// EVERY track that plays channel messages — including port 0. spessasynth
+	// assigns channel offsets in order of FIRST port-meta appearance and pins
+	// meta-less ports to offset 0; with only the moved tracks tagged, port 1 was
+	// seen first, got offset 0, and collapsed back onto the port-0 channels —
+	// re-detuning the very collision this separation exists to fix (e.g. a solo
+	// guitar's pitch bends warping the rhythm guitar sharing its channel).
 	for ti := range tracks {
 		kept := tracks[ti][:0]
 		for _, e := range tracks[ti] {
@@ -78,7 +83,7 @@ func SeparateChannels(data []byte) []byte {
 			}
 			kept = append(kept, e)
 		}
-		if ports[ti] > 0 {
+		if len(trackChans[ti]) > 0 {
 			port := smfEvent{tick: 0, b: []byte{0xFF, 0x21, 0x01, byte(ports[ti])}}
 			kept = append([]smfEvent{port}, kept...)
 		}
