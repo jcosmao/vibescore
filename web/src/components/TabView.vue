@@ -157,9 +157,11 @@ watch(() => props.playheadFrac, (f) => {
   paintSyls(f)
 })
 watch(() => props.playing, () => paintSyls(props.playheadFrac))
-// Scroll only when the active line changes (not every bar/frame).
-watch(() => lineOf(props.currentBarIdx), () => {
-  if (!props.autoscroll) return
+// Scroll only when the active line changes (not every bar/frame). A jump of
+// two or more lines is a deliberate navigation (section label, bar click) —
+// follow it even when auto-scroll is off.
+watch(() => lineOf(props.currentBarIdx), (nl, ol) => {
+  if (!props.autoscroll && Math.abs(nl - (ol || 0)) < 2) return
   nextTick(() => {
     if (activeBarEl.value) activeBarEl.value.scrollIntoView({ block: 'center', behavior: 'smooth' })
   })

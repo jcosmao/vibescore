@@ -962,7 +962,7 @@ function tokenizeRow(row) {
         <WaveSeek v-if="songDur > 0" class="mrseek-wave"
           :peaks="seekPeaks || []" :cur="songCur" :dur="songDur"
           :marks="sectionMarks" :loop="loopRange"
-          @seek="seekSong" @range="loopFromRange" />
+          @seek="seekSong" @range="loopFromRange" @jump="(m) => jumpTo(m.bar)" />
         <input v-else class="mrseek" type="range" min="0" max="0" value="0" disabled title="Seek" />
       </div>
       <!-- transport readout: current bar + elapsed / total, right of the seek bar -->

@@ -15,7 +15,7 @@ const props = defineProps({
   marks: { type: Array, default: () => [] }, // [{ t, name, color, bar }] section starts
   loop: { type: Object, default: null },     // { a, b } seconds, or null
 })
-const emit = defineEmits(['seek', 'range'])
+const emit = defineEmits(['seek', 'range', 'jump'])
 
 const wrap = ref(null)
 const cv = ref(null)
@@ -182,7 +182,7 @@ onUnmounted(() => { if (ro) ro.disconnect() })
       <button v-for="(m, i) in marks" :key="i" class="ws-sec"
         :style="{ left: (m.t / dur * 100) + '%', '--c': m.color }"
         :title="(m.name || 'section') + ' — bar ' + m.bar + ' (shift-drag the wave to loop a range)'"
-        @click.stop="emit('seek', m.t)">{{ m.name || '·' }}</button>
+        @click.stop="emit('jump', m)">{{ m.name || '·' }}</button>
     </div>
     <div ref="wrap" class="ws-wave" title="Seek · shift-drag = loop range"
       @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp">
