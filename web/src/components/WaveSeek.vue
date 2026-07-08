@@ -2,6 +2,9 @@
 // WaveSeek — SoundCloud-style seek bar: the song's waveform as vertical bars
 // (peak buckets computed in usePlayback), played part in accent, with a small
 // mirrored reflection under the baseline. Click / drag anywhere to seek.
+// A colored label strip above jumps to the song's sections in one click, and
+// shift-dragging on the wave selects a time range (emitted for looping); the
+// active loop is drawn as a translucent overlay.
 import { ref, watch, onMounted, onUnmounted } from 'vue'
 
 const props = defineProps({
@@ -9,11 +12,14 @@ const props = defineProps({
   cur: { type: Number, default: 0 },
   dur: { type: Number, default: 0 },
   disabled: { type: Boolean, default: false },
+  marks: { type: Array, default: () => [] }, // [{ t, name, color, bar }] section starts
+  loop: { type: Object, default: null },     // { a, b } seconds, or null
 })
-const emit = defineEmits(['seek'])
+const emit = defineEmits(['seek', 'range'])
 
 const wrap = ref(null)
 const cv = ref(null)
+const dragRange = ref(null) // live shift-drag selection { a, b }
 
 function cssVar(name, fb) {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
@@ -59,25 +65,68 @@ function draw() {
     ctx.fillRect(x, base + 1, barW, Math.max(1, Math.round(bh * 0.32)))
   }
   ctx.globalAlpha = 1
+  // section boundaries as faint ticks on the wave itself
+  for (const m of props.marks) {
+    if (!(props.dur > 0)) break
+    const x = (m.t / props.dur) * w
+    ctx.fillStyle = m.color || rest
+    ctx.globalAlpha = 0.55
+    ctx.fillRect(x, 0, 1.5, h)
+  }
+  ctx.globalAlpha = 1
+  // loop region (or the live shift-drag selection) overlay
+  const rng = dragRange.value || props.loop
+  if (rng && props.dur > 0) {
+    const xa = (Math.min(rng.a, rng.b) / props.dur) * w
+    const xb = (Math.max(rng.a, rng.b) / props.dur) * w
+    ctx.fillStyle = accent
+    ctx.globalAlpha = 0.14
+    ctx.fillRect(xa, 0, xb - xa, h)
+    ctx.globalAlpha = 0.85
+    ctx.fillRect(xa, 0, 1.5, h)
+    ctx.fillRect(xb - 1.5, 0, 1.5, h)
+    ctx.globalAlpha = 1
+  }
 }
-watch(() => [props.cur, props.dur, props.peaks, props.disabled], draw, { deep: false })
+watch(() => [props.cur, props.dur, props.peaks, props.disabled, props.loop, props.marks], draw, { deep: false })
 
-function seekAt(e) {
-  if (props.disabled || !(props.dur > 0) || !wrap.value) return
+function tAt(e) {
   const r = wrap.value.getBoundingClientRect()
   const f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width))
-  emit('seek', f * props.dur)
+  return f * props.dur
 }
-let dragging = false
+function seekAt(e) {
+  if (props.disabled || !(props.dur > 0) || !wrap.value) return
+  emit('seek', tAt(e))
+}
+let mode = null // 'seek' | 'range'
+let rangeStart = 0
 function onDown(e) {
-  if (props.disabled) return
-  dragging = true
+  if (props.disabled || !(props.dur > 0)) return
   try { wrap.value.setPointerCapture(e.pointerId) } catch { /* ignore */ }
+  if (e.shiftKey) { // shift-drag: select a range to loop
+    mode = 'range'
+    rangeStart = tAt(e)
+    dragRange.value = { a: rangeStart, b: rangeStart }
+    draw()
+    return
+  }
+  mode = 'seek'
   seekAt(e)
 }
-function onMove(e) { if (dragging) seekAt(e) }
+function onMove(e) {
+  if (mode === 'seek') seekAt(e)
+  else if (mode === 'range') { dragRange.value = { a: rangeStart, b: tAt(e) }; draw() }
+}
 function onUp(e) {
-  dragging = false
+  if (mode === 'range' && dragRange.value) {
+    const a = Math.min(dragRange.value.a, dragRange.value.b)
+    const b = Math.max(dragRange.value.a, dragRange.value.b)
+    if (b - a > 0.3) emit('range', a, b)
+    dragRange.value = null
+    draw()
+  }
+  mode = null
   try { wrap.value.releasePointerCapture(e.pointerId) } catch { /* ignore */ }
 }
 
@@ -91,14 +140,34 @@ onUnmounted(() => { if (ro) ro.disconnect() })
 </script>
 
 <template>
-  <div ref="wrap" class="waveseek" :class="{ disabled }" title="Seek"
-    @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp">
-    <canvas ref="cv"></canvas>
+  <div class="waveseek" :class="{ disabled }">
+    <!-- section labels: one click jumps to the section -->
+    <div class="ws-secs" v-if="marks.length && dur > 0">
+      <button v-for="(m, i) in marks" :key="i" class="ws-sec"
+        :style="{ left: (m.t / dur * 100) + '%', '--c': m.color }"
+        :title="(m.name || 'section') + ' — bar ' + m.bar + ' (shift-drag the wave to loop a range)'"
+        @click.stop="emit('seek', m.t)">{{ m.name || '·' }}</button>
+    </div>
+    <div ref="wrap" class="ws-wave" title="Seek · shift-drag = loop range"
+      @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp">
+      <canvas ref="cv"></canvas>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.waveseek { height: 34px; cursor: pointer; touch-action: none; user-select: none; }
-.waveseek.disabled { cursor: default; }
-.waveseek canvas { display: block; width: 100%; height: 100%; }
+.waveseek { display: flex; flex-direction: column; user-select: none; }
+.waveseek.disabled .ws-wave { cursor: default; }
+.ws-secs { position: relative; height: 17px; margin-bottom: 2px; }
+.ws-sec {
+  position: absolute; top: 0; transform: none; max-width: 130px;
+  padding: 1px 7px 2px; font-size: 10px; line-height: 1.2; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+  color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+  border-radius: 8px 8px 8px 0;
+}
+.ws-sec:hover { background: color-mix(in srgb, var(--c) 30%, transparent); }
+.ws-wave { height: 40px; cursor: pointer; touch-action: none; }
+.ws-wave canvas { display: block; width: 100%; height: 100%; }
 </style>

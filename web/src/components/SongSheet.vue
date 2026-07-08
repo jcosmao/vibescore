@@ -262,6 +262,7 @@ const {
   detectTempo, onLoadTrack, removeTrack, markSection, clearMarker, setMarker,
   theoTime, fmtTime,
   audioPos, seekAudio, getBuffer, ensureBuffers, beatsPerBar, seekPeaks,
+  sectionMarks, sectionColors, loopRange, loopFromRange, jumpTo,
   hasMidi, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
   midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
   setMidiVolume, setMidiReverb, setMidiChorus, setMidiPan, setMidiOctave, setMidiProgram, gmInstruments, refreshMidiChannels, moveMidiChannel,
@@ -310,6 +311,8 @@ const chordsByBar = computed(() => flatBars.value.map((b) => {
 // section name per play-order bar (empty except on a section's first bar), for
 // the structure tags the tab draws above bars (Intro / Verse / Chorus / Solo…).
 const sectionsByBar = computed(() => flatBars.value.map((b) => b.section || ''))
+// same per-bar section names resolved to their color (for the tab's tags)
+const sectionColorByBar = computed(() => flatBars.value.map((b) => (b.section ? sectionColors.value[b.section] || '' : '')))
 async function toggleTab() {
   tabMode.value = !tabMode.value
   if (tabMode.value && !tabData.value && (props.songId != null || props.publicToken)) {
@@ -829,15 +832,15 @@ function tokenizeRow(row) {
   <!-- transport: the floating bar + its config panels stick together -->
   <div class="transport" v-if="hasSong">
   <!-- playback bar (just below the song chords) -->
-  <div class="playbar">
+  <div class="playbar" :class="['mode-' + source, tabMode ? 'view-tab' : 'view-chords']">
     <!-- top row, section 1: source + view selectors -->
-    <span class="segtoggle" title="Playback source">
+    <span class="segtoggle seg-src" title="Playback source">
       <button :class="{ on: source === 'midi' }" @click="source = 'midi'">MIDI</button>
       <button :class="{ on: source === 'track' }" :disabled="!hasBacking"
         :title="hasBacking ? 'Backing track' : 'No backing track for this song'"
         @click="source = 'track'">Track</button>
     </span>
-    <span v-if="meta.has_tab" class="segtoggle" title="View">
+    <span v-if="meta.has_tab" class="segtoggle seg-view" title="View">
       <button :class="{ on: !tabMode }" @click="tabMode && toggleTab()">♪ Chords</button>
       <button :class="{ on: tabMode }" @click="!tabMode && toggleTab()">
         <svg class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -946,7 +949,9 @@ function tokenizeRow(row) {
         <input class="mrvol" type="range" min="0" max="2" step="0.01" :value="songVol"
           @input="setSongVol(Number($event.target.value))" :title="'Master volume ' + Math.round(songVol * 100) + '%'" />
         <WaveSeek v-if="seekPeaks && songDur" class="mrseek-wave"
-          :peaks="seekPeaks" :cur="songCur" :dur="songDur" @seek="seekSong" />
+          :peaks="seekPeaks" :cur="songCur" :dur="songDur"
+          :marks="sectionMarks" :loop="loopRange"
+          @seek="seekSong" @range="loopFromRange" />
         <input v-else class="mrseek" type="range" min="0" :max="songDur || 0" step="0.01" :value="songCur"
           @input="seekSong(Number($event.target.value))" :disabled="!songDur" title="Seek" />
       </div>
@@ -976,6 +981,14 @@ function tokenizeRow(row) {
       <span v-if="tabLoading" class="muted small">loading…</span>
       <span v-if="tabErr" class="muted small taberr">{{ tabErr }}</span>
     </div>
+  </div>
+
+  <!-- tab mode: section strip pinned right above the floating bar — one
+       colored, clickable label per song part (column-reverse puts it on top) -->
+  <div class="secstrip" v-if="tabMode && sectionMarks.length">
+    <button v-for="m in sectionMarks" :key="m.bar" class="ws-strip-sec"
+      :style="{ '--c': m.color }" :title="'Jump to bar ' + m.bar"
+      @click="jumpTo(m.bar)">{{ m.name || ('#' + m.bar) }}</button>
   </div>
 
   <!-- MIDI panel — config for 'midi' source -->
@@ -1212,7 +1225,7 @@ function tokenizeRow(row) {
 
   <TabView v-if="tabMode && tabTracks.length"
     :tracks="tabTracks" :chords-by-bar="chordsByBar" :lyrics="(tabData && tabData.lyrics) || []"
-    :sections-by-bar="sectionsByBar"
+    :sections-by-bar="sectionsByBar" :section-color-by-bar="sectionColorByBar"
     :current-bar-idx="currentBarIdx" :playhead-frac="playheadFrac"
     :playing="playing" :autoscroll="autoscroll" @seek="onTabSeek" />
 
@@ -1416,7 +1429,7 @@ function tokenizeRow(row) {
 .tabrow { flex-basis: 100%; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 4px;
   border-top: 1px solid var(--border); margin-top: 2px; }
 /* master volume + progress: second line of the floating bar */
-.masterrow { flex-basis: 100%; display: flex; align-items: center; gap: 14px; padding-top: 6px;
+.masterrow { flex-basis: 100%; display: flex; align-items: center; gap: 16px; padding-top: 10px;
   border-top: 1px solid var(--border); margin-top: 4px; }
 .masterrow .mr-play { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 10px; }   /* vol + seek stretch */
 /* big transport readout right of the seek bar */
@@ -1659,14 +1672,36 @@ h3.fold.open .caret { transform: rotate(90deg); }
   box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.45);
 }
 .playbar {
-  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
-  padding: 8px 12px;
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  padding: 10px 16px 12px;
   /* frosted glass (the colour the user preferred): translucent card + blur */
   background: color-mix(in srgb, var(--card) 82%, transparent);
   backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px);
-  border: none; border-top: 1px solid var(--border); border-radius: 0;
+  border: none; border-top: 2px solid var(--modec, var(--border)); border-radius: 0;
   font-size: 13px; color: var(--muted);
 }
+/* mode color coding: the top edge + active segment buttons take the tint of
+   the playback source (midi/track) and the view (chords/tab); the classic
+   transport buttons stay neutral. */
+.playbar.mode-midi { --modec: color-mix(in srgb, var(--deg-3) 70%, var(--border)); }
+.playbar.mode-track { --modec: color-mix(in srgb, var(--deg-1) 70%, var(--border)); }
+.playbar.view-chords { --viewc: var(--accent); }
+.playbar.view-tab { --viewc: var(--deg-4); }
+/* section strip above the bar (tab mode): colored jump labels */
+.secstrip {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 6px 16px;
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px);
+  border-top: 1px solid var(--border);
+}
+.ws-strip-sec {
+  padding: 2px 10px; font-size: 11px; line-height: 1.3; cursor: pointer;
+  color: var(--c); background: color-mix(in srgb, var(--c) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+  border-radius: 9px; white-space: nowrap;
+}
+.ws-strip-sec:hover { background: color-mix(in srgb, var(--c) 30%, transparent); }
 /* clearance so the page content can scroll out from under the fixed bar */
 .transport-clearance { height: 150px; }
 /* compact tempo stepper in the bar: [-] 112 [+] (↺) */
@@ -1714,6 +1749,9 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .playbar .segtoggle button + button { border-left: 1px solid var(--border); }
 .playbar .segtoggle button.on { background: var(--accent); color: #1a1a1a; font-weight: 600; }
 .playbar .segtoggle button:disabled { color: var(--muted); opacity: 0.4; cursor: not-allowed; }
+/* active segment tinted by what it selects (source / view) */
+.playbar .seg-src button.on { background: var(--modec, var(--accent)); color: #14161a; }
+.playbar .seg-view button.on { background: var(--viewc, var(--accent)); color: #14161a; }
 .playbar .segtoggle button:not(.on):not(:disabled):hover { background: var(--border); }
 /* sober ghost buttons */
 .playbar button {

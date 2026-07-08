@@ -21,9 +21,11 @@ grid, and chords aligned above the lyrics — all colored by scale degree.
   - chords aligned to the changes above the lyrics.
 - **Playback**: tunable synth bass (presets), a real **backing track** synced
   to the bar grid, metronome, auto-scroll, a floating mini-transport that stays
-  reachable while the sheet scrolls (SoundCloud-style waveform seek bar with a
-  large bar/timecode readout), and karaoke lyric highlighting that follows the
-  bars.
+  reachable while the sheet scrolls (SoundCloud-style waveform seek bar with
+  color-coded section labels for one-click jumps, shift-drag range looping and
+  a large bar/timecode readout), and karaoke lyric highlighting that follows
+  the bars. The transport is tinted by the active source (MIDI/track) and view
+  (chords/tab); in tab mode a section strip sits right above it.
 - **In-browser MIDI synth** (SpessaSynth): upload **.sf2 / .sf3 / .dls** sound
   banks (SFZ isn't supported by the synth — convert to sf2 with Polyphone),
   switch the global default, and pick any preset of any uploaded bank per

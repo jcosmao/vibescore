@@ -709,6 +709,61 @@ export function usePlayback({ props, view, meta, emit }) {
     seekPeaksTimer = setTimeout(rebuildSeekPeaks, 200)
   })
 
+  // --- section marks on the transport timeline -------------------------------
+  // One colored label per section for the seek bar / tab strip: name, start
+  // bar, start time on the CURRENT source's timeline, and a stable color per
+  // section name (same name = same color).
+  const SECTION_PALETTE = ['#e2555a', '#3b82f6', '#10b981', '#f59e0b', '#a855f7', '#06b6d4', '#ec4899', '#84cc16']
+  const sectionColors = computed(() => {
+    const m = {}
+    let i = 0
+    for (const sec of view.value.sections || []) {
+      const nm = sec.name || ('#' + sec.start_bar)
+      if (!(nm in m)) m[nm] = SECTION_PALETTE[i++ % SECTION_PALETTE.length]
+    }
+    return m
+  })
+  // time (s) of a play-order bar index on the current source timeline
+  function timeOfIdx(i) {
+    if (source.value === 'midi') {
+      return midiBarTimes[i] != null ? midiBarTimes[i] : midiDur.value
+    }
+    return Math.max(0, indexToTime(i))
+  }
+  const sectionMarks = computed(() => {
+    if (!(songDur.value > 0)) return []
+    const out = []
+    for (const sec of view.value.sections || []) {
+      const i = idxOfBar(sec.start_bar)
+      if (i < 0) continue
+      out.push({
+        name: sec.name || '',
+        bar: sec.start_bar,
+        t: timeOfIdx(i),
+        color: sectionColors.value[sec.name || ('#' + sec.start_bar)],
+      })
+    }
+    return out
+  })
+  // the loop region as a time range on the current source timeline (for the
+  // seek bar overlay); null when no loop is set.
+  const loopRange = computed(() => {
+    if (!hasLoop.value || !(songDur.value > 0)) return null
+    const a = idxOfBar(loopStart.value)
+    const b = idxOfBar(loopEnd.value)
+    if (a < 0 || b < 0) return null
+    return { a: timeOfIdx(a), b: timeOfIdx(b + 1) }
+  })
+  // set the loop from a time range dragged on the seek bar (source timeline)
+  function loopFromRange(tA, tB) {
+    const barOf = (t) => (source.value === 'midi' ? midiBarFromTime(t) : (() => {
+      const fb = flatBars.value
+      const i = Math.max(0, Math.min(fb.length - 1, Math.floor(timeToIndex(Math.max(0, t)) + 1e-3)))
+      return fb.length ? fb[i].absBar : 0
+    })())
+    setLoopRegion(barOf(Math.min(tA, tB)), barOf(Math.max(tA, tB)))
+  }
+
   // Position on the AUDIO timeline whatever the source: the sync editor draws its
   // playhead over the spectrogram with this. For MIDI, map the sequencer position
   // through the tempo map (same path the overrides use).
@@ -2282,6 +2337,8 @@ export function usePlayback({ props, view, meta, emit }) {
     // sync editor: audio-timeline position (any source), the grid mapping, and
     // access to the decoded stems for the spectrogram.
     audioPos, indexToTime, timeToIndex, beatsPerBar, seekAudio, seekPeaks,
+    // section labels on the transport timeline + loop-as-time-range helpers
+    sectionMarks, sectionColors, loopRange, loopFromRange, jumpTo,
     getBuffer: (tid) => buffers.get(tid) || null,
     ensureBuffers: () => loadBuffers(),
     // MIDI backing

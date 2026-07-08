@@ -11,6 +11,7 @@ const props = defineProps({
   tracks: { type: Array, default: () => [] }, // selected track objects (with .color)
   chordsByBar: { type: Array, default: () => [] }, // [barIdx] -> [{ name, frac, color }]
   sectionsByBar: { type: Array, default: () => [] }, // [barIdx] -> section name ("" = none)
+  sectionColorByBar: { type: Array, default: () => [] }, // [barIdx] -> label color ("" = default)
   lyrics: { type: Array, default: () => [] }, // [{ bar, start, text }] sung syllables
   currentBarIdx: { type: Number, default: 0 },
   playheadFrac: { type: Number, default: 0 },
@@ -214,7 +215,8 @@ const vLyricfit = {
         >
           <!-- structure lane: a tag (Intro / Verse / Chorus / Solo…) on a section's
                first bar. Always rendered (fixed height) so bars stay aligned. -->
-          <div v-if="hasSections" class="seclane"><span v-if="sectionsByBar[bar.idx]" class="section-tag">{{ sectionsByBar[bar.idx] }}</span></div>
+          <div v-if="hasSections" class="seclane"><span v-if="sectionsByBar[bar.idx]" class="section-tag"
+            :style="sectionColorByBar[bar.idx] ? { '--c': sectionColorByBar[bar.idx] } : null">{{ sectionsByBar[bar.idx] }}</span></div>
           <!-- chord name(s) for this bar, placed by onset -->
           <div class="chords">
             <span v-for="(c, ci) in (chordsByBar[bar.idx] || [])" :key="ci"
@@ -277,8 +279,9 @@ const vLyricfit = {
 .seclane { position: relative; height: 17px; }
 .section-tag { display: inline-block; font-size: 11px; font-weight: 700; line-height: 1.2;
   padding: 0 6px; border-radius: 3px; white-space: nowrap; letter-spacing: .2px;
-  color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); }
+  --c: var(--accent); /* overridden per section for color-coded parts */
+  color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); }
 .chords { position: relative; height: 16px; }
 .chord { position: absolute; top: 0; transform: translateX(-1px); font-size: 12px; font-weight: 700;
   white-space: nowrap; }
