@@ -35,6 +35,7 @@ func Expressive(data []byte, level int) []byte {
 	noteOnsBefore := 0
 	for ti := range tracks {
 		noteOnsBefore += humanizeTrackVel(tracks[ti], lv, sigs, division, tol)
+		strumTrack(&tracks[ti], division) // roll rigid chord stacks (strumming feel)
 		legatoTrack(&tracks[ti], division)
 	}
 
