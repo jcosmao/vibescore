@@ -5,10 +5,10 @@
 // A colored label strip above jumps to the song's sections in one click, and
 // shift-dragging on the wave selects a time range (emitted for looping); the
 // active loop is drawn as a translucent overlay.
-import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
 
 const props = defineProps({
-  peaks: { type: Array, required: true }, // 0..1 peak per bucket, song-timeline order
+  peaks: { type: Array, default: () => [] }, // 0..1 peak per bucket; [] = no audio (flat progress bar)
   cur: { type: Number, default: 0 },
   dur: { type: Number, default: 0 },
   disabled: { type: Boolean, default: false },
@@ -48,7 +48,19 @@ function draw() {
   const bodyH = base - 1
   const progX = props.dur > 0 ? (props.cur / props.dur) * w : 0
   const pk = props.peaks
-  for (let i = 0; i < n; i++) {
+  if (!pk.length) {
+    // no decoded audio (pure-MIDI song): flat rounded progress track, same
+    // interactions (seek / sections / range loop) as the waveform.
+    const y = base - 3
+    ctx.fillStyle = rest
+    ctx.globalAlpha = 0.35
+    ctx.fillRect(0, y, w, 6)
+    ctx.fillStyle = accent
+    ctx.globalAlpha = props.disabled ? 0.35 : 1
+    ctx.fillRect(0, y, Math.max(0, progX), 6)
+    ctx.globalAlpha = 1
+  }
+  for (let i = 0; pk.length && i < n; i++) {
     // max over the source buckets this bar covers (resample without aliasing)
     const a = Math.floor((i / n) * pk.length)
     const b = Math.max(a + 1, Math.floor(((i + 1) / n) * pk.length))
@@ -130,19 +142,43 @@ function onUp(e) {
   try { wrap.value.releasePointerCapture(e.pointerId) } catch { /* ignore */ }
 }
 
+// --- section label lanes: stagger overlapping labels onto up to 3 rows ------
+const secsEl = ref(null)
+const laneCount = ref(1)
+const LANE_H = 17
+function layoutSecs() {
+  const el = secsEl.value
+  if (!el || !el.clientWidth) return
+  const rights = [] // rightmost pixel used per lane
+  let maxLane = 0
+  for (const k of el.children) {
+    const left = (parseFloat(k.style.left) / 100) * el.clientWidth
+    let lane = 0
+    while (lane < 2 && rights[lane] != null && left < rights[lane] + 4) lane++
+    rights[lane] = Math.max(rights[lane] != null ? rights[lane] : -1, left + k.offsetWidth)
+    k.style.top = (lane * LANE_H) + 'px'
+    if (lane > maxLane) maxLane = lane
+  }
+  laneCount.value = maxLane + 1
+}
+watch(() => [props.marks, props.dur], () => nextTick(layoutSecs))
+
 let ro = null
 onMounted(() => {
-  ro = new ResizeObserver(draw)
+  ro = new ResizeObserver(() => { draw(); layoutSecs() })
   if (wrap.value) ro.observe(wrap.value)
   draw()
+  nextTick(layoutSecs)
 })
 onUnmounted(() => { if (ro) ro.disconnect() })
 </script>
 
 <template>
   <div class="waveseek" :class="{ disabled }">
-    <!-- section labels: one click jumps to the section -->
-    <div class="ws-secs" v-if="marks.length && dur > 0">
+    <!-- section labels: one click jumps to the section; overlapping labels
+         are staggered onto extra lanes (layoutSecs) -->
+    <div class="ws-secs" v-if="marks.length && dur > 0" ref="secsEl"
+      :style="{ height: (laneCount * 17) + 'px' }">
       <button v-for="(m, i) in marks" :key="i" class="ws-sec"
         :style="{ left: (m.t / dur * 100) + '%', '--c': m.color }"
         :title="(m.name || 'section') + ' — bar ' + m.bar + ' (shift-drag the wave to loop a range)'"

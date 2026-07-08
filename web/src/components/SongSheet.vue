@@ -511,6 +511,9 @@ const beatNow = computed(() => {
   })()
   return Math.max(1, Math.min(num, Math.floor((playheadFrac.value || 0) * num) + 1))
 })
+// distinct color per tempo snapshot tab (Original = the accent gold)
+const VARIANT_PALETTE = ['var(--accent)', '#3b82f6', '#10b981', '#a855f7', '#06b6d4', '#ec4899', '#f59e0b']
+function variantColor(i) { return VARIANT_PALETTE[i % VARIANT_PALETTE.length] }
 // back-to-start transport button: keeps playing (live seek to 0) when the song
 // is running; when stopped it just parks the start bar like Stop does.
 function rewind() {
@@ -869,7 +872,8 @@ function tokenizeRow(row) {
       </span>
       <!-- global, pitch-preserving speed presets. Original = 1×. -->
       <span class="tempotabs">
-        <button v-for="t in tabs" :key="t.id" class="ttab" :class="{ on: activeVariant === t.id }"
+        <button v-for="(t, ti) in tabs" :key="t.id" class="ttab" :class="{ on: activeVariant === t.id }"
+          :style="{ '--c': variantColor(ti) }"
           @click="selectVariant(t.id)" :title="`${Math.round(t.speed * 100)}% (pitch preserved)`">
           {{ t.name }}
           <span v-if="t.id !== 'original' && activeVariant === t.id" class="tdel"
@@ -902,7 +906,7 @@ function tokenizeRow(row) {
     </button>
     <!-- second line: transport (back/play/stop) · follow (scroll/loop) · volume + seek + timecode -->
     <div class="masterrow">
-      <span class="mrgroup">
+      <span class="mrgroup transportg">
         <button class="pmode ico" @click="rewind" title="Back to the start">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="19 20 9 12 19 4 19 20" /><line x1="5" y1="19" x2="5" y2="5" />
@@ -913,7 +917,12 @@ function tokenizeRow(row) {
           <svg v-if="busy" class="spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
             <path d="M12 3a9 9 0 1 0 9 9" />
           </svg>
-          <span v-else>{{ playing ? '⏸ Pause' : '▶ Play' }}</span>
+          <svg v-else-if="playing" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="6.5" y="5" width="4" height="14" rx="1" /><rect x="13.5" y="5" width="4" height="14" rx="1" />
+          </svg>
+          <svg v-else viewBox="0 0 24 24" fill="currentColor">
+            <polygon points="8.5 5 19 12 8.5 19" />
+          </svg>
         </button>
         <button class="pmode ico" @click="restart" title="Stop (back to bar 1)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
@@ -948,12 +957,13 @@ function tokenizeRow(row) {
         </button>
         <input class="mrvol" type="range" min="0" max="2" step="0.01" :value="songVol"
           @input="setSongVol(Number($event.target.value))" :title="'Master volume ' + Math.round(songVol * 100) + '%'" />
-        <WaveSeek v-if="seekPeaks && songDur" class="mrseek-wave"
-          :peaks="seekPeaks" :cur="songCur" :dur="songDur"
+        <!-- waveform when audio is decoded; flat progress track for pure-MIDI
+             songs — sections/loop/seek work the same either way -->
+        <WaveSeek v-if="songDur > 0" class="mrseek-wave"
+          :peaks="seekPeaks || []" :cur="songCur" :dur="songDur"
           :marks="sectionMarks" :loop="loopRange"
           @seek="seekSong" @range="loopFromRange" />
-        <input v-else class="mrseek" type="range" min="0" :max="songDur || 0" step="0.01" :value="songCur"
-          @input="seekSong(Number($event.target.value))" :disabled="!songDur" title="Seek" />
+        <input v-else class="mrseek" type="range" min="0" max="0" value="0" disabled title="Seek" />
       </div>
       <!-- transport readout: current bar + elapsed / total, right of the seek bar -->
       <span class="ptime big"><b class="tc-bar">{{ currentBar || startBar || 1 }}<span class="tc-beat">.{{ beatNow }}</span></b><span class="tc-time">{{ fmtTime(songCur) }}</span><span class="tc-dur">/ {{ fmtTime(songDur) }}</span></span>
@@ -1739,6 +1749,18 @@ h3.fold.open .caret { transform: rotate(90deg); }
 /* vertical separator between the floating bar's sections */
 .playbar .vsep { width: 1px; align-self: stretch; background: var(--border); margin: 0 4px; flex: none; }
 .masterrow .mrgroup { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+/* round transport buttons: back / play / stop — play is the big one */
+.masterrow .transportg { gap: 8px; }
+.masterrow .transportg .pmode.ico {
+  width: 36px; height: 36px; padding: 0; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border);
+}
+.masterrow .transportg .play {
+  width: 48px; height: 48px; min-width: 48px; padding: 0; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.masterrow .transportg .play svg { width: 22px; height: 22px; display: block; }
 /* tempo section on the top row: count-in + metronome + bpm stepper + snapshots */
 .playbar .temposec { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .playbar .temposec .tempotabs { flex-wrap: nowrap; min-width: 0; overflow-x: auto; }
@@ -1804,11 +1826,12 @@ h3.fold.open .caret { transform: rotate(90deg); }
 /* tempo snapshot tabs */
 .tempotabs { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .ttab {
+  --c: var(--accent); /* per-snapshot color set inline */
   display: inline-flex; align-items: center; gap: 5px;
-  padding: 3px 9px; border: 1px solid var(--border); border-radius: 999px;
-  background: var(--bg); color: var(--muted); cursor: pointer; font-size: 12px;
+  padding: 3px 9px; border: 1px solid color-mix(in srgb, var(--c) 45%, var(--border)); border-radius: 999px;
+  background: var(--bg); color: color-mix(in srgb, var(--c) 70%, var(--muted)); cursor: pointer; font-size: 12px;
 }
-.ttab.on { background: var(--accent); color: #1a1a1a; font-weight: 600; border-color: var(--accent); }
+.ttab.on { background: var(--c); color: #1a1a1a; font-weight: 600; border-color: var(--c); }
 .ttab.add { font-weight: 700; }
 .ttab .tdel { cursor: pointer; opacity: 0.7; }
 .ttab .tdel:hover { opacity: 1; }
