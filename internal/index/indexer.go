@@ -34,12 +34,20 @@ type Stats struct {
 
 // Options configures a run.
 type Options struct {
-	Root     string
-	Workers  int
-	Full     bool                         // reindex even if mtime/size unchanged
-	Progress func(s Stats, path string)   // optional, called per processed file
-	OnError  func(path string, err error) // optional, called per file that failed
+	Root string
+	// UploadsDir is an optional SECOND tree holding UI-uploaded scores (kept on
+	// writable storage when Root is read-only). Its files are indexed under the
+	// virtual "_uploads/" rel_path prefix, exactly where they'd live in a
+	// single-root setup.
+	UploadsDir string
+	Workers    int
+	Full       bool                         // reindex even if mtime/size unchanged
+	Progress   func(s Stats, path string)   // optional, called per processed file
+	OnError    func(path string, err error) // optional, called per file that failed
 }
+
+// UploadsPrefix is the virtual rel_path prefix of UI-uploaded scores.
+const UploadsPrefix = "_uploads/"
 
 // Run scans opt.Root and indexes every supported file into st.
 func Run(st *store.Store, opt Options) (Stats, error) {
@@ -53,37 +61,52 @@ func Run(st *store.Store, opt Options) (Stats, error) {
 	}
 	var stats Stats
 
-	paths := make(chan string, 256)
+	type job struct{ path, rel string }
+	jobs := make(chan job, 256)
 	var wg sync.WaitGroup
 	for i := 0; i < opt.Workers; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for p := range paths {
-				processFile(st, opt, p, &stats)
+			for j := range jobs {
+				processFile(st, opt, j.path, j.rel, &stats)
 			}
 		}()
 	}
 
 	// rel_paths seen this run, so we can prune DB rows whose source file is gone.
 	seen := make(map[string]bool)
-	walkErr := filepath.WalkDir(opt.Root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil // tolerate unreadable dirs (e.g. NAS hiccups)
-		}
-		if d.IsDir() {
-			return nil
-		}
-		if !supportedExt[strings.ToLower(filepath.Ext(path))] {
-			return nil
-		}
-		if rel, e := filepath.Rel(opt.Root, path); e == nil {
+	walk := func(root, relPrefix string) error {
+		return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return nil // tolerate unreadable dirs (e.g. NAS hiccups)
+			}
+			if d.IsDir() {
+				return nil
+			}
+			if !supportedExt[strings.ToLower(filepath.Ext(path))] {
+				return nil
+			}
+			rel, e := filepath.Rel(root, path)
+			if e != nil {
+				return nil
+			}
+			rel = relPrefix + rel
 			seen[rel] = true
+			jobs <- job{path, rel}
+			return nil
+		})
+	}
+	walkErr := walk(opt.Root, "")
+	if opt.UploadsDir != "" {
+		// separate writable tree for UI uploads; missing dir just means none yet
+		if _, err := os.Stat(opt.UploadsDir); err == nil {
+			if err := walk(opt.UploadsDir, UploadsPrefix); err != nil && walkErr == nil {
+				walkErr = err
+			}
 		}
-		paths <- path
-		return nil
-	})
-	close(paths)
+	}
+	close(jobs)
 	wg.Wait()
 
 	// Prune rows for files that no longer exist — but only after a clean, non-empty
@@ -96,7 +119,7 @@ func Run(st *store.Store, opt Options) (Stats, error) {
 	return stats, walkErr
 }
 
-func processFile(st *store.Store, opt Options, path string, stats *Stats) {
+func processFile(st *store.Store, opt Options, path, rel string, stats *Stats) {
 	atomic.AddInt64(&stats.Scanned, 1)
 
 	// A malformed container can panic deep in the binary parsers. Contain it to
@@ -123,7 +146,6 @@ func processFile(st *store.Store, opt Options, path string, stats *Stats) {
 		return
 	}
 	mtime, size := info.ModTime().Unix(), info.Size()
-	rel, _ := filepath.Rel(opt.Root, path)
 
 	if !opt.Full {
 		if om, os_, found, err := st.IndexState(rel); err == nil && found && om == mtime && os_ == size {
@@ -135,7 +157,7 @@ func processFile(st *store.Store, opt Options, path string, stats *Stats) {
 		}
 	}
 
-	song, err := songFromMeta(opt.Root, path, mtime, size)
+	song, err := songFromMeta(rel, path, mtime, size)
 	if err != nil {
 		atomic.AddInt64(&stats.Errors, 1)
 		if opt.OnError != nil {
@@ -160,8 +182,8 @@ func processFile(st *store.Store, opt Options, path string, stats *Stats) {
 }
 
 // songFromMeta parses path and derives a store.Song (title/artist/category…).
-func songFromMeta(root, path string, mtime, size int64) (store.Song, error) {
-	rel, _ := filepath.Rel(root, path)
+// rel is the song's rel_path key (already prefixed for uploads).
+func songFromMeta(rel, path string, mtime, size int64) (store.Song, error) {
 	meta, format, err := gpx.LoadMetadata(path)
 	if err != nil {
 		return store.Song{}, err
@@ -216,14 +238,14 @@ func Supported(path string) bool {
 	return supportedExt[strings.ToLower(filepath.Ext(path))]
 }
 
-// IndexFile parses and upserts a single file (relative to root) and returns its
-// song id. Used for ad-hoc uploads, outside a full Run.
-func IndexFile(st *store.Store, root, path string) (int64, error) {
+// IndexFile parses and upserts a single file under the given rel_path key and
+// returns its song id. Used for ad-hoc uploads, outside a full Run.
+func IndexFile(st *store.Store, rel, path string) (int64, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return 0, err
 	}
-	song, err := songFromMeta(root, path, info.ModTime().Unix(), info.Size())
+	song, err := songFromMeta(rel, path, info.ModTime().Unix(), info.Size())
 	if err != nil {
 		return 0, err
 	}

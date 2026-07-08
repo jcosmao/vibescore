@@ -28,6 +28,7 @@ func main() {
 	root := flag.String("root", "", "collection root (enables POST /api/reindex)")
 	addr := flag.String("addr", ":8080", "listen address")
 	backing := flag.String("backing", "", "directory for uploaded backing tracks (default: <db dir>/backing)")
+	uploadsDir := flag.String("uploads-dir", envOr("UPLOADS_DIR", ""), "writable dir for UI-uploaded scores when the root is read-only (default: <root>/_uploads)")
 	soundfontDir := flag.String("soundfont-dir", envOr("SOUNDFONT_DIR", ""), "directory of uploadable .sf2/.sf3 soundfonts (default: <db dir>/soundfonts)")
 	mscore := flag.String("mscore", envOr("MSCORE", ""), "MuseScore binary for .gp/.mscz -> .mid generation (empty disables it)")
 	dev := flag.Bool("dev", false, "enable permissive CORS for the Vite dev server")
@@ -108,7 +109,7 @@ func main() {
 	// the chain, but it skips /api so API routes are reached.
 	serveSPA(e, web.Dist())
 
-	api.New(st, *root, backingDir, sfDir, expandHome(*mscore), auth).Register(e)
+	api.New(st, *root, expandHome(*uploadsDir), backingDir, sfDir, expandHome(*mscore), auth).Register(e)
 
 	log.Printf("vibescore listening on %s (db=%s, auth=%v)", *addr, *dbPath, auth.Enabled())
 	if err := e.Start(*addr); err != nil && !errors.Is(err, http.ErrServerClosed) {

@@ -32,6 +32,7 @@ import (
 type Server struct {
 	st           *store.Store
 	root         string // collection root, used by reindex
+	uploadsDir   string // writable dir of UI-uploaded scores ("" = <root>/_uploads)
 	backingDir   string // where uploaded backing tracks are stored
 	soundfontDir string // dir of uploadable .sf2/.sf3 soundfonts (on the data PVC)
 	mscore       string // MuseScore binary for .gp/.mscz -> .mid generation ("" = off)
@@ -42,6 +43,18 @@ type Server struct {
 	sf3jobs sf3State
 	tabs    sync.Map // id -> tabCacheEntry (lazy, in-memory tablature cache)
 	openapi []byte   // OpenAPI spec generated from the route table at Register time
+}
+
+// songPath resolves a song's rel_path to its on-disk file: UI uploads (rel
+// "_uploads/…") live in the writable uploadsDir when one is configured,
+// everything else under the (possibly read-only) collection root.
+func (s *Server) songPath(rel string) string {
+	if s.uploadsDir != "" {
+		if r, ok := strings.CutPrefix(rel, index.UploadsPrefix); ok {
+			return filepath.Join(s.uploadsDir, r)
+		}
+	}
+	return filepath.Join(s.root, rel)
 }
 
 // tabCacheEntry caches a parsed tablature JSON blob, valid for one file mtime.
@@ -114,9 +127,16 @@ func (st *sf3State) list() []sf3Job {
 
 // New creates an API server over the given store, collection root, the
 // directory where backing tracks are uploaded, and the auth configuration.
-func New(st *store.Store, root, backingDir, soundfontDir, mscore string, auth AuthConfig) *Server {
+// uploadsDir is the writable home of UI-uploaded scores when the collection
+// root is read-only (indexed under the virtual "_uploads/" rel_path prefix);
+// empty keeps the historic <root>/_uploads location.
+func New(st *store.Store, root, uploadsDir, backingDir, soundfontDir, mscore string, auth AuthConfig) *Server {
 	if backingDir != "" {
 		_ = os.MkdirAll(backingDir, 0o750)
+	}
+	if uploadsDir != "" {
+		_ = os.MkdirAll(uploadsDir, 0o750)
+		log.Printf("uploads: scores stored in %s (rel_path prefix _uploads/)", uploadsDir)
 	}
 	if soundfontDir != "" {
 		_ = os.MkdirAll(soundfontDir, 0o750)
@@ -137,7 +157,7 @@ func New(st *store.Store, root, backingDir, soundfontDir, mscore string, auth Au
 	} else {
 		log.Printf("soundfont: sf3convert enabled (%s)", sf3convert)
 	}
-	return &Server{st: st, root: root, backingDir: backingDir, soundfontDir: soundfontDir, mscore: mscore, sf3convert: sf3convert, auth: auth}
+	return &Server{st: st, root: root, uploadsDir: uploadsDir, backingDir: backingDir, soundfontDir: soundfontDir, mscore: mscore, sf3convert: sf3convert, auth: auth}
 }
 
 // Register mounts the API routes under /api on e.
@@ -281,7 +301,7 @@ func (s *Server) loadSongDoc(row store.Song) (song gpx.Song, overridden []string
 		if s.root == "" {
 			return gpx.Song{}, nil, echo.NewHTTPError(http.StatusServiceUnavailable, "server started without --root; cannot locate file")
 		}
-		song, err = gpx.LoadSong(filepath.Join(s.root, row.RelPath))
+		song, err = gpx.LoadSong(s.songPath(row.RelPath))
 		if err != nil {
 			return gpx.Song{}, nil, echo.NewHTTPError(http.StatusUnprocessableEntity, "cannot parse song: "+err.Error())
 		}
@@ -391,7 +411,7 @@ func (s *Server) serveTab(c echo.Context, row store.Song) error {
 	if s.root == "" {
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "server started without --root; cannot locate file")
 	}
-	tab, err := gpx.LoadTab(filepath.Join(s.root, row.RelPath))
+	tab, err := gpx.LoadTab(s.songPath(row.RelPath))
 	if err != nil {
 		return echo.NewHTTPError(http.StatusUnprocessableEntity, "cannot parse tab: "+err.Error())
 	}
@@ -421,7 +441,7 @@ func (s *Server) downloadSong(c echo.Context) error {
 	if name == "" {
 		name = filepath.Base(row.RelPath)
 	}
-	return c.Attachment(filepath.Join(s.root, row.RelPath), name)
+	return c.Attachment(s.songPath(row.RelPath), name)
 }
 
 // addBackingTrack stores an uploaded audio file as a new backing track (stem)
@@ -688,7 +708,7 @@ func (s *Server) generateMidiFile(row store.Song, engineReq, humanReq string) (s
 	if s.root == "" || s.backingDir == "" {
 		return "", echo.NewHTTPError(http.StatusServiceUnavailable, "server not configured for generation")
 	}
-	in := filepath.Join(s.root, row.RelPath)
+	in := s.songPath(row.RelPath)
 	if !fileExists(in) {
 		return "", echo.NewHTTPError(http.StatusNotFound, "source file missing")
 	}
@@ -1324,7 +1344,12 @@ func (s *Server) uploadSong(c echo.Context) error {
 	if name == "" || name == "." || !index.Supported(name) {
 		return echo.NewHTTPError(http.StatusBadRequest, "unsupported file type")
 	}
+	// uploads live on writable storage (uploadsDir) when the collection root is
+	// read-only; either way they're indexed under the _uploads/ rel prefix.
 	dir := filepath.Join(s.root, "_uploads")
+	if s.uploadsDir != "" {
+		dir = s.uploadsDir
+	}
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
@@ -1332,7 +1357,7 @@ func (s *Server) uploadSong(c echo.Context) error {
 	if err := saveUpload(c, dst); err != nil {
 		return err
 	}
-	id, err := index.IndexFile(s.st, s.root, dst)
+	id, err := index.IndexFile(s.st, index.UploadsPrefix+name, dst)
 	if err != nil {
 		_ = os.Remove(dst)
 		return echo.NewHTTPError(http.StatusUnprocessableEntity, "cannot parse file: "+err.Error())
@@ -1466,9 +1491,10 @@ func (s *Server) postReindex(c echo.Context) error {
 
 	go func() {
 		stats, _ := index.Run(s.st, index.Options{
-			Root:    s.root,
-			Workers: 8,
-			Full:    full,
+			Root:       s.root,
+			UploadsDir: s.uploadsDir,
+			Workers:    8,
+			Full:       full,
 			Progress: func(st index.Stats, _ string) {
 				s.reindex.mu.Lock()
 				s.reindex.stats = st
