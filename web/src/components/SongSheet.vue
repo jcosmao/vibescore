@@ -968,37 +968,31 @@ function tokenizeRow(row) {
       <!-- transport readout: current bar + elapsed / total, right of the seek bar -->
       <span class="ptime big"><b class="tc-bar">{{ currentBar || startBar || 1 }}<span class="tc-beat">.{{ beatNow }}</span></b><span class="tc-time">{{ fmtTime(songCur) }}</span><span class="tc-dur">/ {{ fmtTime(songDur) }}</span></span>
     </div>
-    <!-- metronome config: third line of the floating bar, only while enabled -->
-    <div class="metrorow" v-if="metronome">
-      <span class="mrlabel muted small">Metronome</span>
-      <label class="mrmetvol muted small" title="Metronome volume">
-        <input type="range" min="-40" max="12" step="1" v-model.number="metroVol" /> {{ metroVol }} dB
-      </label>
-      <span class="beatrow" title="Click a beat: off → click → accent">
-        <button v-for="(m, i) in clicks" :key="i" class="beat" :class="'m' + m"
-          @click="cycleClick(i)" :title="['off', 'click', 'accent'][m]">{{ i + 1 }}</button>
-      </span>
-    </div>
-    <!-- tab track picker: last line of the floating bar, only in tab mode -->
-    <div class="tabrow" v-if="tabMode && tabData && tabData.tracks">
-      <button
-        v-for="(t, i) in tabData.tracks" :key="i"
-        class="tag" :class="{ on: tabSelected.includes(i) }"
-        :style="{ '--c': tabColor(i) }"
-        @click="toggleTabTrack(i)" :title="t.isBass ? 'Bass' : 'Guitar'"
-      ><i class="dot" /> {{ t.name }}</button>
-      <span v-if="transposed" class="muted small">original key</span>
-      <span v-if="tabLoading" class="muted small">loading…</span>
-      <span v-if="tabErr" class="muted small taberr">{{ tabErr }}</span>
-    </div>
   </div>
 
-  <!-- tab mode: section strip pinned right above the floating bar — one
-       colored, clickable label per song part (column-reverse puts it on top) -->
-  <div class="secstrip" v-if="tabMode && sectionMarks.length">
-    <button v-for="m in sectionMarks" :key="m.bar" class="ws-strip-sec"
-      :style="{ '--c': m.color }" :title="'Jump to bar ' + m.bar"
-      @click="jumpTo(m.bar)">{{ m.name || ('#' + m.bar) }}</button>
+  <!-- rows docked right ABOVE the floating bar (column-reverse puts later
+       siblings on top): the tab's track picker and the metronome settings -->
+  <div class="secstrip" v-if="tabMode && tabData && tabData.tracks">
+    <span class="muted small">Tracks</span>
+    <button
+      v-for="(t, i) in tabData.tracks" :key="i"
+      class="tag" :class="{ on: tabSelected.includes(i) }"
+      :style="{ '--c': tabColor(i) }"
+      @click="toggleTabTrack(i)" :title="t.isBass ? 'Bass' : 'Guitar'"
+    ><i class="dot" /> {{ t.name }}</button>
+    <span v-if="transposed" class="muted small">original key</span>
+    <span v-if="tabLoading" class="muted small">loading…</span>
+    <span v-if="tabErr" class="muted small taberr">{{ tabErr }}</span>
+  </div>
+  <div class="secstrip metrorow" v-if="metronome">
+    <span class="mrlabel muted small">Metronome</span>
+    <label class="mrmetvol muted small" title="Metronome volume">
+      <input type="range" min="-40" max="12" step="1" v-model.number="metroVol" /> {{ metroVol }} dB
+    </label>
+    <span class="beatrow" title="Click a beat: off → click → accent">
+      <button v-for="(m, i) in clicks" :key="i" class="beat" :class="'m' + m"
+        @click="cycleClick(i)" :title="['off', 'click', 'accent'][m]">{{ i + 1 }}</button>
+    </span>
   </div>
 
   <!-- MIDI panel — config for 'midi' source -->
@@ -1154,7 +1148,7 @@ function tokenizeRow(row) {
     <SyncEditor v-if="syncEditOpen && hasBacking"
       :tracks="backingStems" :get-buffer="getBuffer" :ensure-buffers="ensureBuffers"
       :flat-bars="flatBars" :markers="markers" :offset="offset"
-      :track-bpm="trackBpm" :beats-per-bar="beatsPerBar"
+      :track-bpm="trackBpm" :beats-per-bar="beatsPerBar" :color-for="colorFor"
       :audio-pos="audioPos" :playing="playing" :editable="cw" :fmt-time="fmtTime"
       @seek="seekAudio" @save="onSyncSave" />
   </div>
@@ -1226,7 +1220,7 @@ function tokenizeRow(row) {
     <SyncEditor v-if="syncEditOpen"
       :tracks="backingStems" :get-buffer="getBuffer" :ensure-buffers="ensureBuffers"
       :flat-bars="flatBars" :markers="markers" :offset="offset"
-      :track-bpm="trackBpm" :beats-per-bar="beatsPerBar"
+      :track-bpm="trackBpm" :beats-per-bar="beatsPerBar" :color-for="colorFor"
       :audio-pos="audioPos" :playing="playing" :editable="cw" :fmt-time="fmtTime"
       @seek="seekAudio" @save="onSyncSave" />
   </div>
@@ -1436,8 +1430,6 @@ function tokenizeRow(row) {
 /* Chords/Lyrics <-> Tab toggle bar */
 /* tab track picker = a second row inside the floating bar (only in tab mode) */
 .playbar .tabtoggle.on { color: var(--fg); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--card)); }
-.tabrow { flex-basis: 100%; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 4px;
-  border-top: 1px solid var(--border); margin-top: 2px; }
 /* master volume + progress: second line of the floating bar */
 .masterrow { flex-basis: 100%; display: flex; align-items: center; gap: 16px; padding-top: 10px;
   border-top: 1px solid var(--border); margin-top: 4px; }
@@ -1452,9 +1444,7 @@ function tokenizeRow(row) {
 .masterrow .mrvol { flex: none; width: 96px; }
 .masterrow .mrseek { flex: 1 1 auto; min-width: 120px; accent-color: var(--accent); }
 .masterrow .mrseek-wave { flex: 1 1 auto; min-width: 120px; }
-/* metronome config: third line of the floating bar (only while enabled) */
-.metrorow { flex-basis: 100%; display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
-  padding-top: 6px; border-top: 1px solid var(--border); margin-top: 4px; }
+/* metronome settings (docked above the bar, .secstrip layout) */
 .metrorow .mrmetvol { display: inline-flex; align-items: center; gap: 6px; }
 .metrorow .mrmetvol input { width: 110px; }
 .metrorow .beatrow { display: flex; gap: 5px; flex-wrap: wrap; }
@@ -1467,12 +1457,12 @@ function tokenizeRow(row) {
 .cfgpanel .stem .ovr-hint svg { width: 11px; height: 11px; vertical-align: -1.5px; }
 /* small monochrome inline icon inside a text button (Tab / Sync / trash…) */
 .bicon { width: 14px; height: 14px; vertical-align: -2.5px; }
-.tabrow .tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; font-size: 12px;
+.secstrip .tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; font-size: 12px;
   border: 1px solid var(--border); border-radius: 12px; cursor: pointer; background: var(--card); color: var(--muted); }
-.tabrow .tag.on { color: var(--fg); border-color: var(--c); background: color-mix(in srgb, var(--c) 14%, var(--card)); }
-.tabrow .tag .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); opacity: 0.5; }
-.tabrow .tag.on .dot { opacity: 1; }
-.tabrow .taberr { color: #e2555a; }
+.secstrip .tag.on { color: var(--fg); border-color: var(--c); background: color-mix(in srgb, var(--c) 14%, var(--card)); }
+.secstrip .tag .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); opacity: 0.5; }
+.secstrip .tag.on .dot { opacity: 1; }
+.secstrip .taberr { color: #e2555a; }
 
 .barchords {
   display: grid;
@@ -1697,21 +1687,15 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .playbar.mode-track { --modec: color-mix(in srgb, var(--deg-1) 70%, var(--border)); }
 .playbar.view-chords { --viewc: var(--accent); }
 .playbar.view-tab { --viewc: var(--deg-4); }
-/* section strip above the bar (tab mode): colored jump labels */
+/* strips docked above the bar (tab track picker, metronome settings) */
 .secstrip {
-  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   padding: 6px 16px;
   background: color-mix(in srgb, var(--card) 88%, transparent);
   backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px);
   border-top: 1px solid var(--border);
+  font-size: 12px; color: var(--muted);
 }
-.ws-strip-sec {
-  padding: 2px 10px; font-size: 11px; line-height: 1.3; cursor: pointer;
-  color: var(--c); background: color-mix(in srgb, var(--c) 15%, transparent);
-  border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
-  border-radius: 9px; white-space: nowrap;
-}
-.ws-strip-sec:hover { background: color-mix(in srgb, var(--c) 30%, transparent); }
 /* clearance so the page content can scroll out from under the fixed bar */
 .transport-clearance { height: 150px; }
 /* compact tempo stepper in the bar: [-] 112 [+] (↺) */

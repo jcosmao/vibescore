@@ -44,7 +44,7 @@ grid, and chords aligned above the lyrics — all colored by scale degree.
 - **Global tempo map**: the backing-sync grid (offset / tempo / section markers)
   is the song's one timeline — MIDI playback is rate-warped bar by bar to follow
   it, so synth channels and MP3 overrides stay locked together. A **waveform
-  sync editor** (🌊 in the mixer panels, spectrogram view as a toggle) shows the
+  sync editor** (🌊 in the mixer panels) shows the
   audio Audacity-style with the bar/beat grid, sections and chords overlaid:
   click a transient to pin the nearest bar there (per-bar tempo-map
   resolution), right-click to remove a marker, drag a line to fine-adjust,

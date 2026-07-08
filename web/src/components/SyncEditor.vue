@@ -1,5 +1,5 @@
 <script setup>
-// SyncEditor — Audacity-style waveform (or spectrogram) of a backing stem with
+// SyncEditor — Audacity-style waveform of a backing stem with
 // the song's whole known structure overlaid: bar lines, beats, section names
 // and chords, all placed by the sync map (offset / tempo / markers). Dragging a
 // bar line writes that bar's marker (building the tempo map visually);
@@ -10,7 +10,7 @@
 // saved map). The map is global to the song, so on Save the MIDI playback and
 // the MP3 channel overrides re-align to the same grid.
 import { ref, watch, computed, onMounted, onUnmounted, nextTick } from 'vue'
-import { monoData, renderSpectrogram, drawWaveform } from '../spectro.js'
+import { monoData, drawWaveform } from '../spectro.js'
 
 const props = defineProps({
   tracks: { type: Array, required: true },        // backing stems [{id, name}]
@@ -25,6 +25,7 @@ const props = defineProps({
   playing: { type: Boolean, default: false },
   editable: { type: Boolean, default: true },
   fmtTime: { type: Function, required: true },
+  colorFor: { type: Function, default: () => 'var(--accent)' }, // stem name -> pill color
 })
 const emit = defineEmits(['seek', 'save'])
 
@@ -37,10 +38,6 @@ const trackSel = computed(() => props.tracks.find((t) => t && t.id === selTid.va
 watch(() => props.tracks.map((t) => t.id).join(','), () => {
   if (!props.tracks.some((t) => t.id === selTid.value)) selTid.value = props.tracks[0] ? props.tracks[0].id : null
 }, { immediate: true })
-
-// display mode: waveform (default) or spectrogram, remembered across sessions
-const mode = ref(localStorage.getItem('syncEditMode') === 'spec' ? 'spec' : 'wave')
-watch(mode, (m) => { localStorage.setItem('syncEditMode', m); requestRender(0) })
 
 // --- draft sync map --------------------------------------------------------
 // Local copy of markers + offset; every drag edits the draft. Save emits it to
@@ -143,11 +140,9 @@ function requestRender(delay = 120) {
   clearTimeout(renderTimer)
   renderTimer = setTimeout(doRender, delay)
 }
-let renderGen = 0
-async function doRender() {
+function doRender() {
   const cv = specCv.value
   if (!cv || !mono || !pps.value || !cssW()) return
-  const gen = ++renderGen
   const w = cssW()
   const view = w / pps.value
   // render one viewport of margin each side, capped at ~3600 columns
@@ -160,27 +155,7 @@ async function doRender() {
   cv.width = width
   cv.height = height
   positionSpec()
-  const ctx = cv.getContext('2d')
-  if (mode.value === 'wave') {
-    // one cheap pass — no need for progressive slices
-    drawWaveform(ctx, mono, monoRate, { t0: rT0, t1: rT1, width, height })
-    busy.value = false
-    return
-  }
-  // spectrogram: render in slices so a wide window never freezes the UI; a
-  // newer render (gen bump) cancels the stale one mid-way.
-  const slice = 320
-  busy.value = true
-  for (let x = 0; x < width; x += slice) {
-    const sw = Math.min(slice, width - x)
-    const s0 = rT0 + (x / width) * (rT1 - rT0)
-    const s1 = rT0 + ((x + sw) / width) * (rT1 - rT0)
-    const img = renderSpectrogram(mono, monoRate, { t0: s0, t1: s1, width: sw, height })
-    if (gen !== renderGen) return
-    ctx.putImageData(img, x, 0)
-    await new Promise((r) => setTimeout(r, 0))
-    if (gen !== renderGen) return
-  }
+  drawWaveform(cv.getContext('2d'), mono, monoRate, { t0: rT0, t1: rT1, width, height })
   busy.value = false
 }
 // the audio canvas is wider than the viewport: slide it via CSS so panning is
@@ -456,7 +431,6 @@ onUnmounted(() => {
   if (rafId) cancelAnimationFrame(rafId)
   if (ro) ro.disconnect()
   clearTimeout(renderTimer)
-  renderGen++ // cancel any in-flight spectrogram slices
   window.removeEventListener('mousemove', onMove)
   window.removeEventListener('mouseup', onUp)
 })
@@ -465,14 +439,12 @@ onUnmounted(() => {
 <template>
   <div class="syncedit">
     <div class="se-bar">
-      <!-- blur after picking so Space/arrows go back to the song transport -->
-      <select v-if="tracks.length > 1" class="se-track" :value="trackSel && trackSel.id"
-        @change="selTid = Number($event.target.value); $event.target.blur()">
-        <option v-for="t in tracks" :key="t.id" :value="t.id">{{ t.name }}</option>
-      </select>
-      <span class="se-modes">
-        <button class="se-btn" :class="{ on: mode === 'wave' }" @click="mode = 'wave'" title="Waveform view">wave</button>
-        <button class="se-btn" :class="{ on: mode === 'spec' }" @click="mode = 'spec'" title="Spectrogram view">spec</button>
+      <!-- track picker: one colored tag per stem (same colors as the mixer pills) -->
+      <span class="se-tracks" v-if="tracks.length > 1">
+        <button v-for="t in tracks" :key="t.id" class="se-ttag"
+          :class="{ on: trackSel && trackSel.id === t.id }"
+          :style="{ '--c': colorFor(t.name) }"
+          @click="selTid = t.id">{{ t.name }}</button>
       </span>
       <span class="se-info">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -511,11 +483,14 @@ onUnmounted(() => {
 .syncedit { display: flex; flex-direction: column; gap: 4px; width: 100%; }
 .se-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .se-spacer { flex: 1; }
-.se-track { background: var(--card); color: var(--fg); border: 1px solid var(--border); border-radius: 4px; padding: 2px 6px; }
-.se-modes { display: inline-flex; gap: 0; }
-.se-modes .se-btn { border-radius: 0; }
-.se-modes .se-btn:first-child { border-radius: 4px 0 0 4px; }
-.se-modes .se-btn:last-child { border-radius: 0 4px 4px 0; margin-left: -1px; }
+/* stem tags (colors match the mixer pills) */
+.se-tracks { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.se-ttag {
+  padding: 2px 10px; font-size: 12px; cursor: pointer; border-radius: 12px;
+  color: var(--muted); background: var(--card); border: 1px solid var(--border);
+}
+.se-ttag.on { color: #fff; background: var(--c); border-color: var(--c); }
+.se-ttag:hover:not(.on) { border-color: var(--c); color: var(--fg); }
 .se-btn { background: var(--card); color: var(--fg); border: 1px solid var(--border); border-radius: 4px; padding: 2px 8px; cursor: pointer; }
 .se-btn:hover:not(:disabled) { border-color: var(--accent); }
 .se-btn:disabled { opacity: 0.45; cursor: default; }
