@@ -1535,8 +1535,13 @@ export function usePlayback({ props, view, meta, emit }) {
   // --- per-song persistence of the MIDI mixer (master + per-channel) ---------
   function midiMixData() {
     const ch = {}
+    // per-channel settings carry the GP track name so a later load can follow
+    // the track if regeneration reshuffles the global channel numbers.
+    const names = {}
+    if (midiPlayer) for (const r of midiPlayer.channelInfo()) names[r.g] = r.trackName
     for (const g of (midiPlayer ? midiPlayer.channels : [])) {
       ch[g] = {
+        tn: names[g] || undefined,
         m: midiMute.has(g) ? 1 : 0,
         s: midiSoloSet.has(g) ? 1 : 0,
         v: midiVol[g] != null ? midiVol[g] : 1,
@@ -1577,10 +1582,34 @@ export function usePlayback({ props, view, meta, emit }) {
     Object.assign(midiFx, MIDI_FX_DEFAULTS)
     midiOrder.value = []
     if (!d) return
-    if (Array.isArray(d.order)) midiOrder.value = d.order.slice()
     if (d.master && typeof d.master === 'object') Object.assign(midiFx, d.master)
-    for (const k of Object.keys(d.ch || {})) {
-      const g = Number(k); const c = d.ch[k] || {}
+    // Reconcile saved channels with the CURRENT layout: regeneration can move a
+    // track to another global channel (port separation), so follow the saved
+    // track name (tn) when the channel under a key no longer matches it.
+    let chMap = d.ch || {}
+    const orderMap = {} // saved g -> current g
+    if (midiPlayer) {
+      const nameOfG = {}
+      const gOfName = {}
+      for (const r of midiPlayer.channelInfo()) {
+        nameOfG[r.g] = r.trackName
+        if (gOfName[r.trackName] == null) gOfName[r.trackName] = r.g
+      }
+      const remapped = {}
+      for (const k of Object.keys(chMap)) {
+        const c = chMap[k] || {}
+        let g = Number(k)
+        if (c.tn && nameOfG[g] !== c.tn && gOfName[c.tn] != null) g = gOfName[c.tn]
+        orderMap[Number(k)] = g
+        if (remapped[g] == null) remapped[g] = c
+      }
+      chMap = remapped
+    }
+    if (Array.isArray(d.order)) {
+      midiOrder.value = d.order.map((g) => (orderMap[g] != null ? orderMap[g] : g))
+    }
+    for (const k of Object.keys(chMap)) {
+      const g = Number(k); const c = chMap[k] || {}
       if (c.m) midiMute.add(g)
       if (c.s) midiSoloSet.add(g)
       // channel volume: 100% is the ceiling now (old saves could carry boosts)

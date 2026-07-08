@@ -736,6 +736,9 @@ func (s *Server) generateMidiFile(row store.Song, engineReq, humanReq string) (s
 	}
 	if raw, err := os.ReadFile(out); err == nil { // #nosec G304 -- out is midiPath(id), a numeric-id path under backingDir
 		proc := midi.SeparateChannels(raw)
+		// MuseScore calibrates GP bend curves for a 12-semitone range but omits
+		// the RPN — declare it so bends play at their real amplitude.
+		proc = midi.EnsureBendRange(proc, 12)
 		if lvl := humanLevel(humanReq); lvl > 0 {
 			if h := midi.Expressive(proc, lvl); len(h) >= 14 && string(h[0:4]) == "MThd" {
 				proc = h
