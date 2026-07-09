@@ -485,19 +485,25 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 		}
 	}
 
-	// ---- effective per-bar chords for the GRID: a bar with no chord of its
-	// own repeats the previous bar wholesale — that's what GP's % simile
-	// means (|G C|%| plays G C again, not a held C). barChords itself keeps
-	// only the real changes: the lyric chord line anchors on those and must
-	// not gain repeats.
+	// ---- effective per-bar chords for the GRID ----
+	// A bar the chord track leaves unmarked gets its harmony INFERRED from the
+	// notes every track actually plays there (see inferBarChords) — this also
+	// fills the whole grid for scores that carry no chord track at all. When
+	// the inference stays ambiguous (riffs, silence) the previous bar carries
+	// over. barChords itself keeps only the real marked changes: the lyric
+	// chord line anchors on those and must not gain repeats.
+	inferred := inferBarChords(tracks, masterBars, barFor, voiceBeats, duration, notes)
 	barFill := map[int][]string{}
 	barFillDurs := map[int][]float64{}
 	{
 		var lastSeq []string
 		var lastDurs []float64
 		for bi := range masterBars {
-			if len(barChords[bi]) > 0 {
+			switch {
+			case len(barChords[bi]) > 0:
 				lastSeq, lastDurs = barChords[bi], barDurs[bi]
+			case inferred[bi] != "":
+				lastSeq, lastDurs = []string{inferred[bi]}, nil
 			}
 			barFill[bi] = lastSeq
 			barFillDurs[bi] = lastDurs
