@@ -816,10 +816,6 @@ function tokenizeRow(row) {
     <span class="pill">{{ meta.bars || '?' }} bars</span>
     <span class="pill">{{ (meta.time_signatures || []).join(', ') }}</span>
     <span class="pill" v-if="meta.key">♬ {{ meta.key }}</span>
-    <button class="pill modepill" v-if="hasInferredAlt"
-      :title="chordsMode === 'gp' ? 'Chord grid: as written in the file — click for note-inferred harmonies' : 'Chord grid: inferred from the played notes — click for the file\'s chords'"
-      @click="chordsMode = chordsMode === 'gp' ? 'auto' : 'gp'">
-      chords: {{ chordsMode === 'gp' ? 'GP' : 'auto' }}</button>
     <span class="pill" v-if="meta.tempo_bpm">♩ = {{ meta.tempo_bpm }} bpm</span>
     <span class="pill" v-if="meta.album">{{ meta.album }}</span>
   </div>
@@ -906,6 +902,13 @@ function tokenizeRow(row) {
           <line x1="3" y1="7" x2="21" y2="7" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="17" x2="21" y2="17" />
           <circle cx="9" cy="7" r="1.7" fill="currentColor" stroke="none" /><circle cx="15" cy="12" r="1.7" fill="currentColor" stroke="none" />
         </svg> Tab</button>
+    </span>
+    <!-- chord grid source: as written in the file vs inferred from the notes -->
+    <span class="segtoggle" v-if="hasInferredAlt" title="Chord grid source">
+      <button :class="{ on: chordsMode === 'gp' }" @click="chordsMode = 'gp'"
+        title="Chords exactly as written in the file">GP</button>
+      <button :class="{ on: chordsMode === 'auto' }" @click="chordsMode = 'auto'"
+        title="Unmarked bars take the harmony inferred from the played notes">auto</button>
     </span>
     <span class="vsep"></span>
     <!-- top row, section 2: everything tempo — count-in, metronome, bpm, snapshots -->
