@@ -385,8 +385,21 @@ function fuzzyScore(q, s) {
   }
   return qi < q.length ? -1 : score - s.length * 0.01
 }
+// starred instruments float to the top of the picker (persisted per browser)
+const instStars = ref(new Set(JSON.parse(localStorage.getItem('instStars') || '[]')))
+function toggleInstStar(key) {
+  const s = new Set(instStars.value)
+  s.has(key) ? s.delete(key) : s.add(key)
+  instStars.value = s
+  localStorage.setItem('instStars', JSON.stringify([...s]))
+}
 const instOptions = computed(() => {
   const out = []
+  // Named channel presets first: full sound bundles (font/instrument + synth
+  // sends + pedalboard), applied in one pick.
+  for (const p of channelPresets.value) {
+    out.push({ key: 'preset:' + p.id, name: p.name, font: 'PRESET', tags: 'preset', preset: p })
+  }
   // The 128 General MIDI programs are rendered by the DEFAULT font (that's
   // what a plain program-change plays), so badge them with its name — "GM"
   // stays a searchable keyword, and the default font's tags apply too.
@@ -406,7 +419,11 @@ const instOptions = computed(() => {
 const instFiltered = computed(() => {
   const q = instQuery.value.trim().toLowerCase()
   const opts = instOptions.value
-  if (!q) return opts
+  const stars = instStars.value
+  const rank = (o) => (o.preset ? 2 : 0) + (stars.has(o.key) ? 4 : 0) // starred > preset > rest
+  if (!q) {
+    return opts.slice().sort((a, b) => rank(b) - rank(a)) // stable: keeps list order within a rank
+  }
   const tokens = q.split(/\s+/)
   const scored = []
   for (const o of opts) {
@@ -417,7 +434,7 @@ const instFiltered = computed(() => {
       if (sc < 0) { total = -1; break }
       total += sc
     }
-    if (total >= 0) scored.push([total, o])
+    if (total >= 0) scored.push([total + rank(o) * 1000, o])
   }
   scored.sort((a, b) => b[0] - a[0])
   return scored.map((x) => x[1])
@@ -430,7 +447,10 @@ function openInstPicker(ch) {
 }
 function closeInstPicker() { instPickCh.value = null }
 function pickInst(opt) {
-  if (instPickCh.value) onInst(instPickCh.value, opt.key)
+  if (instPickCh.value) {
+    if (opt.preset) applyChannelPreset(instPickCh.value.g, opt.preset).catch((e) => alert(String(e)))
+    else onInst(instPickCh.value, opt.key)
+  }
   closeInstPicker()
 }
 function instNav(d) {
@@ -854,11 +874,6 @@ function tokenizeRow(row) {
     <span class="vsep"></span>
     <!-- top row, section 2: everything tempo — count-in, metronome, bpm, snapshots -->
     <span class="temposec">
-      <button class="pmode ico tgl" :class="{ on: countIn }" @click="countIn = !countIn" title="Count-in (one bar of drum clicks before play)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="13" r="8" /><path d="M12 13V9" /><path d="M9 2h6" />
-        </svg>
-      </button>
       <button class="pmode ico tgl" :class="{ on: metronome }" @click="metronome = !metronome" title="Metronome">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M8 21h8l-2.2-15.5A1.5 1.5 0 0 0 12.3 4h-.6a1.5 1.5 0 0 0-1.5 1.5L8 21Z" /><path d="M6.5 16h11" /><path d="m12 14 4-7" />
@@ -932,6 +947,11 @@ function tokenizeRow(row) {
       </span>
       <span class="vsep"></span>
       <span class="mrgroup">
+        <button class="pmode ico tgl" :class="{ on: countIn }" @click="countIn = !countIn" title="Count-in (one bar of drum clicks before play)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="13" r="8" /><path d="M12 13V9" /><path d="M9 2h6" />
+          </svg>
+        </button>
         <button class="pmode ico tgl" :class="{ on: autoscroll }" @click="autoscroll = !autoscroll" title="Auto-scroll">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <line x1="12" y1="4" x2="12" y2="20" /><polyline points="8 8 12 4 16 8" /><polyline points="8 16 12 20 16 16" />
@@ -1425,10 +1445,13 @@ function tokenizeRow(row) {
           @keydown.enter.prevent="instEnter()" @keydown.esc="closeInstPicker" />
         <ul class="inst-list">
           <li v-for="(o, i) in instFiltered" :key="o.key">
-            <button class="inst-item" :class="{ sel: i === instIdx, cur: instPickCh && instKey(instPickCh) === o.key }"
+            <button class="inst-item" :class="{ sel: i === instIdx, cur: instPickCh && instKey(instPickCh) === o.key, preset: !!o.preset }"
               @click="pickInst(o)" @mousemove="instIdx = i">
               <span class="inst-font">{{ o.font }}</span>{{ o.name }}
-              <span v-if="o.tags" class="inst-tags">{{ o.tags }}</span>
+              <span v-if="o.tags && !o.preset" class="inst-tags">{{ o.tags }}</span>
+              <span class="inst-star" :class="{ on: instStars.has(o.key) }"
+                title="Star — keep at the top of the list"
+                @click.stop="toggleInstStar(o.key)">★</span>
             </button>
           </li>
           <li v-if="!instFiltered.length" class="ovr-modal-empty">No match.</li>
@@ -1969,6 +1992,11 @@ h3.fold.open .caret { transform: rotate(90deg); }
   font-size: 10px; color: var(--muted); border: 1px solid var(--border); background: var(--bg); }
 .inst-list .inst-tags { margin-left: auto; font-size: 10px; color: var(--muted); font-style: italic;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40%; }
+.inst-list .inst-item.preset .inst-font { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+.inst-list .inst-star { margin-left: auto; padding: 0 3px; color: var(--muted); opacity: 0; font-size: 13px; }
+.inst-list .inst-tags + .inst-star, .inst-list .inst-item.preset .inst-star { margin-left: 6px; }
+.inst-list .inst-item:hover .inst-star, .inst-list .inst-item.sel .inst-star { opacity: 0.6; }
+.inst-list .inst-star.on { opacity: 1 !important; color: var(--accent); }
 .midi-mixer .moct { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); }
 .midi-mixer .moct button { width: 18px; height: 18px; padding: 0; line-height: 1; border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 4px; cursor: pointer; }
 .midi-mixer .moct button:disabled { opacity: .3; cursor: default; }
