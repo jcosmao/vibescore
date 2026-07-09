@@ -494,7 +494,7 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 	// it also gives scores with no chord track at all a full grid, in which
 	// case it simply becomes the default. barChords itself keeps only the real
 	// marked changes: the lyric chord line anchors on those.
-	inferred := inferBarChords(tracks, masterBars, barFor, voiceBeats, duration, notes)
+	inferred := inferBarChords(tracks, masterBars, barFor, voiceBeats, duration, notes, barChords)
 	hasMarked := false
 	for bi := range masterBars {
 		if len(barChords[bi]) > 0 {

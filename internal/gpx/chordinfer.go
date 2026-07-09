@@ -14,13 +14,14 @@ func inferBarChords(
 	voiceBeats func(*etree.Element) []*etree.Element,
 	duration func(string) float64,
 	notes map[string]*etree.Element,
+	marked map[int][]string, // the file's own chords, for harmonic inertia
 ) []string {
 	nBars := len(masterBars)
-	weights := make([][12]float64, nBars)
-	bassPitch := make([]int, nBars)
-	for i := range bassPitch {
-		bassPitch[i] = 1 << 30
+	type played struct {
+		pitch int
+		dur   float64
 	}
+	barNotes := make([][]played, nBars)
 
 	for pos, tr := range tracks {
 		tuning := trackTuning(tr)
@@ -45,18 +46,49 @@ func inferBarChords(
 						continue
 					}
 					p := tuning[note.String] + note.Fret + capo
-					weights[bi][((p % 12) + 12) % 12] += dur
-					if p < bassPitch[bi] {
-						bassPitch[bi] = p
-					}
+					barNotes[bi] = append(barNotes[bi], played{p, dur})
 				}
 			}
 		}
 	}
 
 	out := make([]string, nBars)
+	prev := ""
 	for bi := range out {
-		out[bi] = matchChord(weights[bi], bassPitch[bi])
+		if m := marked[bi]; len(m) > 0 {
+			prev = m[len(m)-1] // the file's own chords reset the context
+			continue           // marked bars are never inferred
+		}
+		var w [12]float64
+		lowest := 1 << 30
+		for _, n := range barNotes[bi] {
+			w[((n.pitch%12)+12)%12] += n.dur
+			if n.pitch < lowest {
+				lowest = n.pitch
+			}
+		}
+		// weighted bass: the duration-heaviest pitch class of the LOW register
+		// (lowest octave-ish), so a single passing low note can't steal the
+		// root anchor from the bass line.
+		bassPC := -1
+		if lowest < 1<<30 {
+			var bw [12]float64
+			for _, n := range barNotes[bi] {
+				if n.pitch <= lowest+7 {
+					bw[((n.pitch%12)+12)%12] += n.dur
+				}
+			}
+			best := 0.0
+			for pc, v := range bw {
+				if v > best {
+					best, bassPC = v, pc
+				}
+			}
+		}
+		out[bi] = matchChord(w, bassPC, prev)
+		if out[bi] != "" {
+			prev = out[bi]
+		}
 	}
 	return out
 }
@@ -207,6 +239,31 @@ func voicingMatches(name string, frets []*int, tuning []int) bool {
 	return pcs[root] // unknown quality: at least the root must sound
 }
 
+// parseTriadName extracts a chord name's root pitch class and minor-ness
+// (color extensions ignored) for re-scoring against another bar's profile.
+func parseTriadName(name string) (root int, minor bool, ok bool) {
+	m := rootRe.FindStringSubmatch(name)
+	if m == nil {
+		return 0, false, false
+	}
+	r, known := noteBase[m[1][0]]
+	if !known {
+		return 0, false, false
+	}
+	for _, c := range m[2] {
+		switch c {
+		case '#':
+			r++
+		case 'b':
+			r--
+		}
+	}
+	rest := name[len(m[0]):]
+	return ((r % 12) + 12) % 12, len(rest) > 0 && rest[0] == 'm' && !hasPrefixMaj(rest), true
+}
+
+func hasPrefixMaj(s string) bool { return len(s) >= 3 && s[:3] == "maj" }
+
 // sameStrings reports slice equality (nil == empty).
 func sameStrings(a, b []string) bool {
 	if len(a) != len(b) {
@@ -242,7 +299,7 @@ var chordTemplates = []struct {
 // profile is noisy — keep it simple), then upgrades to a 7/maj7 color or a
 // sus/power quality only when that tone is unmistakably prominent. Returns ""
 // when nothing is convincing.
-func matchChord(w [12]float64, bass int) string {
+func matchChord(w [12]float64, bassPC int, prev string) string {
 	total := 0.0
 	distinct := 0
 	for _, v := range w {
@@ -254,36 +311,84 @@ func matchChord(w [12]float64, bass int) string {
 	if total <= 0 || distinct < 2 {
 		return "" // silence or a single repeated pitch: no harmony to name
 	}
-	bassPC := -1
-	if bass < 1<<30 {
-		bassPC = ((bass % 12) + 12) % 12
-	}
 	at := func(root, iv int) float64 { return w[(root+iv)%12] }
 
-	// 1) the dominant triad: root + third mandatory, fifth helps
+	// triad score: root + third mandatory, fifth helps
+	triad := func(root int, minor bool) float64 {
+		third := 4
+		if minor {
+			third = 3
+		}
+		rootW, thirdW, fifthW := at(root, 0), at(root, third), at(root, 7)
+		if rootW <= 0 || thirdW <= 0 {
+			return -1
+		}
+		in := rootW + thirdW + fifthW
+		score := (in - (total - in)) / total
+		if root == bassPC {
+			score += 0.2
+		}
+		if fifthW <= 0 {
+			score -= 0.08 // fifth missing: still fine on guitar, small malus
+		}
+		return score
+	}
+
+	// 0) harmonic inertia, thirdless flavour: the same figure as the previous
+	// chord minus its third (A5 riff after an A bar, with a passing tone) must
+	// stay that chord — not become the relative minor that happens to form a
+	// full triad (A+E+F# reading as F#m).
+	noThird := func(root int) bool { return at(root, 3)+at(root, 4) <= 0.05*total }
+	if prev != "" {
+		if pr, _, ok := parseTriadName(prev); ok &&
+			pr == bassPC && noThird(pr) &&
+			at(pr, 0) > 0 && at(pr, 7) > 0 && at(pr, 0)+at(pr, 7) >= 0.5*total {
+			return prev
+		}
+	}
+	// bass-anchored thirdless figure with no previous context: name it honestly
+	if bassPC >= 0 && at(bassPC, 0) > 0 && at(bassPC, 7) > 0 && noThird(bassPC) {
+		switch {
+		case at(bassPC, 5) >= 0.15*total:
+			return pcNames[bassPC] + "sus4"
+		case at(bassPC, 2) >= 0.15*total:
+			return pcNames[bassPC] + "sus2"
+		case at(bassPC, 0)+at(bassPC, 7) >= 0.6*total:
+			return pcNames[bassPC] + "5"
+		}
+	}
+
+	// 1) the dominant triad — with the BASS ROOT strongly preferred: another
+	// root (typically the relative minor, which swallows the whole profile)
+	// must beat the bass's own triad by a clear margin to displace it.
 	bestScore := 0.0
 	bestRoot := -1
 	bestMinor := false
+	bassScore := -1.0
+	bassMinor := false
 	for root := 0; root < 12; root++ {
 		for _, minor := range [2]bool{false, true} {
-			third := 4
-			if minor {
-				third = 3
-			}
-			rootW, thirdW, fifthW := at(root, 0), at(root, third), at(root, 7)
-			if rootW <= 0 || thirdW <= 0 {
+			score := triad(root, minor)
+			if score < 0 {
 				continue
-			}
-			in := rootW + thirdW + fifthW
-			score := (in - (total - in)) / total
-			if root == bassPC {
-				score += 0.2
-			}
-			if fifthW <= 0 {
-				score -= 0.08 // fifth missing: still fine on guitar, small malus
 			}
 			if score > bestScore {
 				bestScore, bestRoot, bestMinor = score, root, minor
+			}
+			if root == bassPC && score > bassScore {
+				bassScore, bassMinor = score, minor
+			}
+		}
+	}
+	if bassScore > 0 && bestRoot != bassPC && bestScore-bassScore < 0.15 {
+		bestScore, bestRoot, bestMinor = bassScore, bassPC, bassMinor
+	}
+	// harmonic inertia: when the bar still fits the PREVIOUS chord nearly as
+	// well (same figure repeated with a passing tone), keep that chord.
+	if prev != "" && bestRoot >= 0 {
+		if pr, pm, ok := parseTriadName(prev); ok {
+			if ps := triad(pr, pm); ps > 0 && bestScore-ps < 0.12 {
+				return prev
 			}
 		}
 	}
