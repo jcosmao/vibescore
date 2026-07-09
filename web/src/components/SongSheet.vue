@@ -216,29 +216,25 @@ const barsPerLine = 4
 
 // Per-bar render cells, carrying the chord forward across bars where the chord
 // track left no symbol (the chord is still played — e.g. the rhythm guitar
-// strikes it every bar). Each cell: { kind: 'chord'|'repeat'|'rest', chords }.
-//  - chord  : the chord changes here  -> show name(s)
-//  - repeat : same chord as the previous bar (re-struck or carried) -> "%"
-//  - rest   : no chord sounding yet (leading bars) -> rest glyph
+// strikes it every bar). Each cell: { kind: 'chord'|'rest', chords }. Every bar
+// shows its effective chord name(s) — no "%" simile shorthand, which read as
+// confusing (and was only correct after single-chord bars anyway); only the
+// leading bars before the first chord get a rest glyph.
 function barCells(bars) {
   let last = null
   return bars.map((b) => {
     const ch = b.chords || []
     if (ch.length) {
-      const rep = last && ch.length === last.length && ch.every((c, k) => c === last[k])
       last = ch
       // weights: beat-duration per chord so cells size proportionally (2/1/1).
       const weights = (b.durs && b.durs.length === ch.length) ? b.durs : ch.map(() => 1)
-      return { kind: rep ? 'repeat' : 'chord', chords: ch, weights }
+      return { kind: 'chord', chords: ch, weights }
     }
     if (last) {
-      // No chord change this bar: only the previous bar's LAST chord sustains.
-      // "%" (repeat the whole previous bar) is only correct when that bar held a
-      // single chord; after a multi-chord bar, show the one chord still sounding.
+      // no chord change this bar: the previous bar's LAST chord sustains
       const carried = [last[last.length - 1]]
-      const rep = last.length === 1
       last = carried
-      return { kind: rep ? 'repeat' : 'chord', chords: carried, weights: [1] }
+      return { kind: 'chord', chords: carried, weights: [1] }
     }
     return { kind: 'rest', chords: [], weights: [1] }
   })
@@ -1326,17 +1322,7 @@ function tokenizeRow(row) {
               title="rest / no chord"
             >𝄽</span>
 
-            <!-- repeat: same chord as previous bar (struck again, % simile) -->
-            <span
-              v-else-if="sectionCells[si][bi].kind === 'repeat'"
-              class="chip repeat"
-              :style="{ color: chordColor(sectionCells[si][bi].chords[0]), borderColor: chordColor(sectionCells[si][bi].chords[0]) }"
-              title="same chord repeated"
-              @mouseenter="showChordPop($event, sec.start_bar + bi, sectionCells[si][bi].chords[0])"
-              @mouseleave="hideChordPop"
-            >%</span>
-
-            <!-- chord change: the chord name(s), sized by beat-duration -->
+            <!-- the effective chord name(s), sized by beat-duration -->
             <template v-else>
               <span
                 v-for="(c, ci) in sectionCells[si][bi].chords"
@@ -1581,11 +1567,6 @@ function tokenizeRow(row) {
   font-weight: 400;
   font-size: 22px;
   line-height: 1;
-}
-.chip.repeat {
-  font-size: 20px;
-  border-style: dashed;
-  opacity: 0.7;
 }
 /* hover popover (teleported to body): opaque panel above the hovered cell, fixed
    to the viewport so it escapes the sticky transport's stacking context. */
