@@ -178,9 +178,10 @@ func voicingMatches(name string, frets []*int, tuning []int) bool {
 		return false
 	}
 	for _, c := range m[2] {
-		if c == '#' {
+		switch c {
+		case '#':
 			root++
-		} else if c == 'b' {
+		case 'b':
 			root--
 		}
 	}
