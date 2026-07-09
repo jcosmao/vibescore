@@ -234,6 +234,9 @@ input[type='range']:disabled { opacity: 0.45; cursor: default; }
 
 /* song sheet (ported from viewer.html) */
 .song-meta { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 16px; }
+/* clickable pill: GP-written vs note-inferred chord grid */
+.song-meta .modepill { cursor: pointer; border: 1px solid var(--border); background: var(--card); color: var(--muted); }
+.song-meta .modepill:hover { border-color: var(--accent); color: var(--accent); }
 .chords { display: flex; flex-wrap: wrap; gap: 14px; margin: 18px 0 30px; }
 .chord { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 8px 6px 4px; text-align: center; }
 .chord .nm { font-weight: 600; margin-bottom: 4px; }

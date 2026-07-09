@@ -207,6 +207,19 @@ func voicingMatches(name string, frets []*int, tuning []int) bool {
 	return pcs[root] // unknown quality: at least the root must sound
 }
 
+// sameStrings reports slice equality (nil == empty).
+func sameStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 // chord templates: intervals from the root, tried in order (plain triads
 // first so extensions only win when the extra tone really carries weight).
 var chordTemplates = []struct {

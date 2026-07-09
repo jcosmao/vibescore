@@ -485,33 +485,50 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 		}
 	}
 
-	// ---- effective per-bar chords for the GRID ----
-	// A bar the chord track leaves unmarked gets its harmony INFERRED from the
-	// notes every track actually plays there (see inferBarChords) — this also
-	// fills the whole grid for scores that carry no chord track at all. When
-	// the inference stays ambiguous (riffs, silence) the previous bar carries
-	// over. barChords itself keeps only the real marked changes: the lyric
-	// chord line anchors on those and must not gain repeats.
+	// ---- effective per-bar chords for the GRID: two variants ----
+	// GP grid (the default): marked chords are authoritative and an unmarked
+	// bar repeats the previous marked bar (GP's % simile) — files that define
+	// chords keep exactly what they wrote, no inference mixed in.
+	// Inferred grid (the UI switch): unmarked bars take the harmony INFERRED
+	// from the played notes (see inferBarChords), falling back to the carry;
+	// it also gives scores with no chord track at all a full grid, in which
+	// case it simply becomes the default. barChords itself keeps only the real
+	// marked changes: the lyric chord line anchors on those.
 	inferred := inferBarChords(tracks, masterBars, barFor, voiceBeats, duration, notes)
-	barFill := map[int][]string{}
-	barFillDurs := map[int][]float64{}
-	{
-		var lastSeq []string
-		var lastDurs []float64
-		for bi := range masterBars {
-			switch {
-			case len(barChords[bi]) > 0:
-				lastSeq, lastDurs = barChords[bi], barDurs[bi]
-			case inferred[bi] != "":
-				lastSeq, lastDurs = []string{inferred[bi]}, nil
-			}
-			barFill[bi] = lastSeq
-			barFillDurs[bi] = lastDurs
+	hasMarked := false
+	for bi := range masterBars {
+		if len(barChords[bi]) > 0 {
+			hasMarked = true
+			break
 		}
+	}
+	gpFill := map[int][]string{}
+	gpFillDurs := map[int][]float64{}
+	infFill := map[int][]string{}
+	infFillDurs := map[int][]float64{}
+	{
+		var gpSeq, infSeq []string
+		var gpDur, infDur []float64
+		for bi := range masterBars {
+			if len(barChords[bi]) > 0 {
+				gpSeq, gpDur = barChords[bi], barDurs[bi]
+				infSeq, infDur = barChords[bi], barDurs[bi]
+			} else if inferred[bi] != "" {
+				infSeq, infDur = []string{inferred[bi]}, nil
+			}
+			gpFill[bi] = gpSeq
+			gpFillDurs[bi] = gpDur
+			infFill[bi] = infSeq
+			infFillDurs[bi] = infDur
+		}
+	}
+	barFill, barFillDurs := gpFill, gpFillDurs
+	if !hasMarked {
+		barFill, barFillDurs = infFill, infFillDurs // no GP chords at all: inferred is the grid
 	}
 	// diagrams for chords the dictionary doesn't cover (inferred names, or
 	// entries without frets): lift the actual voicing from the tab itself.
-	for nm, ch := range inferChordShapes(tracks, masterBars, barFor, voiceBeats, notes, barFill, chords) {
+	for nm, ch := range inferChordShapes(tracks, masterBars, barFor, voiceBeats, notes, infFill, chords) {
 		chords[nm] = ch
 	}
 
@@ -543,7 +560,13 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 		if sig == "4/4" {
 			sig = ""
 		}
-		sections[cur].Bars = append(sections[cur].Bars, Bar{Bar: bi + 1, Chords: bc, Durs: barFillDurs[bi], Sig: sig})
+		bar := Bar{Bar: bi + 1, Chords: bc, Durs: barFillDurs[bi], Sig: sig}
+		// attach the inferred alternative only where it disagrees with the grid
+		if hasMarked && !sameStrings(infFill[bi], bc) {
+			bar.InfChords = infFill[bi]
+			bar.InfDurs = infFillDurs[bi]
+		}
+		sections[cur].Bars = append(sections[cur].Bars, bar)
 	}
 
 	// ---- attach lyrics to each section, by the bar each syllable sits in ----

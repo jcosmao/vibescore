@@ -80,11 +80,16 @@ type Chord struct {
 // Bar holds the chord names sounding within a single bar, plus the duration
 // (in quarter-note beats) each chord occupies. Durs is parallel to Chords; it
 // lets the UI size chord cells proportionally. Older cached docs may omit it.
+// Chords is faithful to the file (marked chords, empty bars repeating the
+// previous marked bar); InfChords/InfDurs are the note-INFERRED alternative,
+// emitted only when it differs — the UI can switch between the two.
 type Bar struct {
-	Bar    int       `json:"bar"`
-	Chords []string  `json:"chords"`
-	Durs   []float64 `json:"durs,omitempty"`
-	Sig    string    `json:"sig,omitempty"` // time signature ("3/4", "2/4"); empty = 4/4
+	Bar       int       `json:"bar"`
+	Chords    []string  `json:"chords"`
+	Durs      []float64 `json:"durs,omitempty"`
+	InfChords []string  `json:"inf_chords,omitempty"`
+	InfDurs   []float64 `json:"inf_durs,omitempty"`
+	Sig       string    `json:"sig,omitempty"` // time signature ("3/4", "2/4"); empty = 4/4
 }
 
 // chordDurs converts per-chord onsets (bar-relative beats) and the total bar

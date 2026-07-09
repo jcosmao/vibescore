@@ -36,8 +36,27 @@ const adm = computed(() => !props.publicToken && adm)
 // so the transport/mixers render in the read-only shared view (where songId null).
 const hasSong = computed(() => props.songId != null || !!props.publicToken)
 
+// Chord grid source: 'gp' honours the file's marked chords (empty bars repeat
+// the previous marked bar); 'auto' swaps in the note-inferred alternative the
+// parser attaches where it disagrees. The pill toggle only shows when an
+// alternative exists.
+const chordsMode = ref(localStorage.getItem('chordsMode') || 'gp')
+watch(chordsMode, (v) => localStorage.setItem('chordsMode', v))
+const hasInferredAlt = computed(() =>
+  (props.song.sections || []).some((s) => (s.bars || []).some((b) => b.inf_chords)))
+const songForMode = computed(() => {
+  if (chordsMode.value !== 'auto' || !hasInferredAlt.value) return props.song
+  return {
+    ...props.song,
+    sections: (props.song.sections || []).map((s) => ({
+      ...s,
+      bars: (s.bars || []).map((b) => (b.inf_chords ? { ...b, chords: b.inf_chords, durs: b.inf_durs || [] } : b)),
+    })),
+  }
+})
+
 // Apply display transposition (semitones) to everything shown.
-const view = computed(() => transposeSong(props.song, props.song.transpose || 0))
+const view = computed(() => transposeSong(songForMode.value, props.song.transpose || 0))
 const meta = computed(() => view.value.metadata || {})
 
 // startNote() is exposed for the parent toolbar; delegate to the note panel.
@@ -797,6 +816,10 @@ function tokenizeRow(row) {
     <span class="pill">{{ meta.bars || '?' }} bars</span>
     <span class="pill">{{ (meta.time_signatures || []).join(', ') }}</span>
     <span class="pill" v-if="meta.key">♬ {{ meta.key }}</span>
+    <button class="pill modepill" v-if="hasInferredAlt"
+      :title="chordsMode === 'gp' ? 'Chord grid: as written in the file — click for note-inferred harmonies' : 'Chord grid: inferred from the played notes — click for the file\'s chords'"
+      @click="chordsMode = chordsMode === 'gp' ? 'auto' : 'gp'">
+      chords: {{ chordsMode === 'gp' ? 'GP' : 'auto' }}</button>
     <span class="pill" v-if="meta.tempo_bpm">♩ = {{ meta.tempo_bpm }} bpm</span>
     <span class="pill" v-if="meta.album">{{ meta.album }}</span>
   </div>
