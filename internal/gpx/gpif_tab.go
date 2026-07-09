@@ -150,8 +150,13 @@ func (gpifParser) ParseTab(doc []byte) (Tab, error) {
 		tuning := trackTuning(tr)
 		name := text(tr.SelectElement("Name"))
 		ref := attr(tr.SelectElement("Instrument"), "ref")
-		if len(tuning) == 0 || !isGuitarOrBass(name, ref) {
-			continue // only real guitar/bass tracks (GP gives vocals/keys a guitar tuning)
+		// Any track with a string model can be drawn as a tab — GP assigns keys
+		// (piano/organ/synth) a guitar tuning with real string/fret data, and
+		// showing those parts on the staff is useful. Only the GP helper tracks
+		// (@$Chords$@ / @$Strumming$@) are skipped; ordering below still puts
+		// real guitars first.
+		if len(tuning) == 0 || isMetaTrack(name) {
+			continue
 		}
 		tt := TabTrack{
 			Name:       name,
@@ -337,10 +342,13 @@ func isGuitarOrBass(name, ref string) bool {
 
 // trackRank orders tracks for display: guitars first, then bass.
 func trackRank(t TabTrack) int {
-	if t.IsBass {
-		return 1
+	if isGuitarOrBass(t.Name, t.Instrument) {
+		if t.IsBass {
+			return 1
+		}
+		return 0
 	}
-	return 0
+	return 2 // keys/vocals and other string-modelled parts come after
 }
 
 func tabNoteCount(t TabTrack) int {
