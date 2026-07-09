@@ -1,6 +1,10 @@
 package gpx
 
-import "github.com/beevik/etree"
+import (
+	"strings"
+
+	"github.com/beevik/etree"
+)
 
 // inferBarChords guesses a chord for every master bar from the notes actually
 // played there, for bars the chord track leaves unmarked. All tuned tracks
@@ -29,13 +33,31 @@ func inferBarChords(
 		if len(tuning) == 0 || isMetaTrack(name) {
 			continue
 		}
+		// Track role weighting: the rhythm/comping guitar STATES the harmony —
+		// it dominates the vote. Leads/solos/vocals mostly carry passing tones,
+		// so they barely count; the bass keeps normal weight (it already
+		// anchors the root separately).
+		mult := 1.0
+		low := strings.ToLower(name)
+		switch {
+		case strings.Contains(low, "rhythm") || strings.Contains(low, "rythm") ||
+			strings.Contains(low, "comp") || strings.Contains(low, "accomp") ||
+			strings.Contains(low, "chord") || strings.Contains(low, "strum"):
+			// "Rhythm Guitar", "Acoustic Guitar Rythm", "Piano Chords"… — the
+			// rhythm section IS the chord grid
+			mult = 3.0
+		case strings.Contains(low, "lead") || strings.Contains(low, "solo") ||
+			strings.Contains(low, "melod") || strings.Contains(low, "vocal") ||
+			strings.Contains(low, "voice"):
+			mult = 0.6
+		}
 		capo := trackCapo(tr)
 		for bi, mb := range masterBars {
 			for _, b := range voiceBeats(barFor(mb, pos)) {
 				if b == nil {
 					continue
 				}
-				dur := duration(attr(b.SelectElement("Rhythm"), "ref"))
+				dur := duration(attr(b.SelectElement("Rhythm"), "ref")) * mult
 				for _, nid := range fields(findtext(b, "Notes")) {
 					nn := notes[nid]
 					if nn == nil {
@@ -341,7 +363,7 @@ func matchChord(w [12]float64, bassPC int, prev string) string {
 	noThird := func(root int) bool { return at(root, 3)+at(root, 4) <= 0.05*total }
 	if prev != "" {
 		if pr, _, ok := parseTriadName(prev); ok &&
-			pr == bassPC && noThird(pr) &&
+			noThird(pr) &&
 			at(pr, 0) > 0 && at(pr, 7) > 0 && at(pr, 0)+at(pr, 7) >= 0.5*total {
 			return prev
 		}
