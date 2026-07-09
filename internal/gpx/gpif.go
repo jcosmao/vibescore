@@ -509,6 +509,11 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 			barFillDurs[bi] = lastDurs
 		}
 	}
+	// diagrams for chords the dictionary doesn't cover (inferred names, or
+	// entries without frets): lift the actual voicing from the tab itself.
+	for nm, ch := range inferChordShapes(tracks, masterBars, barFor, voiceBeats, notes, barFill, chords) {
+		chords[nm] = ch
+	}
 
 	// ---- sections (structure) ----
 	var sections []Section

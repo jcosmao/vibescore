@@ -61,6 +61,89 @@ func inferBarChords(
 	return out
 }
 
+// inferChordShapes builds fingering diagrams straight from the tab for chord
+// names that have no usable dictionary diagram: in a bar whose grid holds ONE
+// chord, the first strummed stack (3+ fretted notes on one beat) of the best
+// track becomes that chord's voicing — the actual fingering played, far
+// better than a generic library shape. The first voicing found for a name
+// wins. Guitar tracks are preferred over bass/keys.
+func inferChordShapes(
+	tracks, masterBars []*etree.Element,
+	barFor func(*etree.Element, int) *etree.Element,
+	voiceBeats func(*etree.Element) []*etree.Element,
+	notes map[string]*etree.Element,
+	barFill map[int][]string,
+	have map[string]Chord,
+) map[string]Chord {
+	type cand struct {
+		pos    int
+		tuning []int
+	}
+	var cands []cand
+	for pos, tr := range tracks {
+		tuning := trackTuning(tr)
+		name := text(tr.SelectElement("Name"))
+		ref := attr(tr.SelectElement("Instrument"), "ref")
+		if len(tuning) < 4 || isMetaTrack(name) {
+			continue
+		}
+		c := cand{pos, tuning}
+		if isGuitarOrBass(name, ref) && !isBassTrack(name, ref) {
+			cands = append([]cand{c}, cands...) // guitars first
+		} else {
+			cands = append(cands, c)
+		}
+	}
+	usable := func(nm string) bool {
+		e, ok := have[nm]
+		return ok && e.Frets != nil
+	}
+	out := map[string]Chord{}
+	for bi, mb := range masterBars {
+		seq := barFill[bi]
+		if len(seq) != 1 {
+			continue // multi-chord bars: beat->chord pairing is ambiguous
+		}
+		nm := seq[0]
+		if nm == "" || usable(nm) {
+			continue
+		}
+		if _, done := out[nm]; done {
+			continue
+		}
+	scan:
+		for _, cd := range cands {
+			for _, b := range voiceBeats(barFor(mb, cd.pos)) {
+				if b == nil {
+					continue
+				}
+				var stack []TabNote
+				for _, nid := range fields(findtext(b, "Notes")) {
+					nn := notes[nid]
+					if nn == nil {
+						continue
+					}
+					if note, ok := parseTabNote(nn); ok && !note.Dead &&
+						note.String >= 0 && note.String < len(cd.tuning) {
+						stack = append(stack, note)
+					}
+				}
+				if len(stack) < 3 {
+					continue
+				}
+				frets := make([]*int, len(cd.tuning))
+				for _, n := range stack {
+					v := n.Fret
+					frets[n.String] = &v
+				}
+				out[nm] = Chord{Frets: frets, BaseFret: 0}
+				break scan
+			}
+		}
+	}
+	return out
+}
+
 // chord templates: intervals from the root, tried in order (plain triads
 // first so extensions only win when the extra tone really carries weight).
 var chordTemplates = []struct {
