@@ -304,8 +304,8 @@ const vLyricfit = {
 .lg-fret { font-style: normal; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
   border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; line-height: 1.3; color: var(--fg); }
 .lg-fret.tied { opacity: 0.5; }
-.cursor { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); transform: translateX(-1px);
-  pointer-events: none; box-shadow: 0 0 4px var(--accent); will-change: left;
+.cursor { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--accent); transform: translateX(-0.5px);
+  pointer-events: none; will-change: left;
   /* bridge the discrete per-frame samples so motion looks continuous */
   transition: left 0.07s linear; }
 /* dedicated rhythm lane under the grid: stems hang down, beams join groups */
