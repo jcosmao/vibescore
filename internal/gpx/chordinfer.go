@@ -111,13 +111,20 @@ func inferChordShapes(
 		if _, done := out[nm]; done {
 			continue
 		}
-	scan:
 		for _, cd := range cands {
+			// Aggregate the WHOLE bar per string: an arpeggio walks the strings
+			// one by one while the hand holds the position, so the union is the
+			// voicing (a bare first-beat stack misses e.g. a maj7's seventh).
+			// Per string, the duration-heaviest fret wins.
+			type fw struct {
+				fret int
+				w    float64
+			}
+			held := make(map[int]map[int]float64, len(cd.tuning))
 			for _, b := range voiceBeats(barFor(mb, cd.pos)) {
 				if b == nil {
 					continue
 				}
-				var stack []TabNote
 				for _, nid := range fields(findtext(b, "Notes")) {
 					nn := notes[nid]
 					if nn == nil {
@@ -125,23 +132,78 @@ func inferChordShapes(
 					}
 					if note, ok := parseTabNote(nn); ok && !note.Dead &&
 						note.String >= 0 && note.String < len(cd.tuning) {
-						stack = append(stack, note)
+						if held[note.String] == nil {
+							held[note.String] = map[int]float64{}
+						}
+						held[note.String][note.Fret]++
 					}
 				}
-				if len(stack) < 3 {
-					continue
-				}
-				frets := make([]*int, len(cd.tuning))
-				for _, n := range stack {
-					v := n.Fret
-					frets[n.String] = &v
-				}
-				out[nm] = Chord{Frets: frets, BaseFret: 0}
-				break scan
 			}
+			if len(held) < 3 {
+				continue
+			}
+			frets := make([]*int, len(cd.tuning))
+			for s, fs := range held {
+				best := fw{-1, -1}
+				for f, w := range fs {
+					if w > best.w {
+						best = fw{f, w}
+					}
+				}
+				v := best.fret
+				frets[s] = &v
+			}
+			// only publish a voicing that really SPELLS the named chord —
+			// otherwise the generic library shape (which does) is less wrong.
+			if !voicingMatches(nm, frets, cd.tuning) {
+				continue
+			}
+			out[nm] = Chord{Frets: frets, BaseFret: 0}
+			break
 		}
 	}
 	return out
+}
+
+// voicingMatches reports whether the fretted pitch classes cover every tone of
+// the named chord (root + quality template). Unknown qualities only require
+// the root to be present.
+func voicingMatches(name string, frets []*int, tuning []int) bool {
+	m := rootRe.FindStringSubmatch(name)
+	if m == nil {
+		return false
+	}
+	root, ok := noteBase[m[1][0]]
+	if !ok {
+		return false
+	}
+	for _, c := range m[2] {
+		if c == '#' {
+			root++
+		} else if c == 'b' {
+			root--
+		}
+	}
+	root = ((root % 12) + 12) % 12
+	var pcs [12]bool
+	for s, f := range frets {
+		if f != nil && s < len(tuning) {
+			pcs[((tuning[s]+*f)%12+12)%12] = true
+		}
+	}
+	suffix := name[len(m[0]):]
+	for _, tpl := range chordTemplates {
+		if tpl.suffix != suffix {
+			continue
+		}
+		for _, iv := range tpl.intervals {
+			if !pcs[(root+iv)%12] {
+				return false
+			}
+		}
+		return true
+	}
+	return pcs[root] // unknown quality: at least the root must sound
 }
 
 // chord templates: intervals from the root, tried in order (plain triads
