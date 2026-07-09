@@ -87,56 +87,88 @@ func TestSeparateChannelsResolvesDrumCollision(t *testing.T) {
 	t.Logf("resolved: %d drum channels now independent", drums)
 }
 
-// Regression for the "Comfortably Numb Solo 2" detune: spessasynth assigns
-// channel offsets by FIRST port-meta appearance and pins meta-less ports to
-// offset 0. If only the moved tracks carry a port meta, port 1 is seen first,
-// takes offset 0, and collapses back onto the port-0 channels — so EVERY track
-// with channel messages must carry an explicit port meta after separation.
-func TestSeparateChannelsTagsEveryTrackWithAPort(t *testing.T) {
-	mk := func(ch byte) []byte { // one-note track on channel ch
-		return []byte{
-			'M', 'T', 'r', 'k', 0, 0, 0, 12,
-			0x00, 0x90 | ch, 0x3C, 0x40,
-			0x60, 0x80 | ch, 0x3C, 0x00,
-			0x00, 0xFF, 0x2F, 0x00,
-		}
+// one-note single-channel track body, wrapped as a full MTrk.
+func mkTrack(ch byte) []byte {
+	return []byte{
+		'M', 'T', 'r', 'k', 0, 0, 0, 12,
+		0x00, 0x90 | ch, 0x3C, 0x40,
+		0x60, 0x80 | ch, 0x3C, 0x00,
+		0x00, 0xFF, 0x2F, 0x00,
 	}
-	// two tracks colliding on channel 6 (plus one clean on 0)
-	data := []byte{'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 1, 0, 3, 0, 96}
-	data = append(data, mk(0)...)
-	data = append(data, mk(6)...)
-	data = append(data, mk(6)...)
+}
 
-	out := SeparateChannels(data)
-	tracks, ok := parseTracks(out)
-	if !ok || len(tracks) != 3 {
-		t.Fatalf("parse failed after separation")
+func portsOf(t *testing.T, data []byte) []int {
+	t.Helper()
+	tracks, ok := parseTracks(data)
+	if !ok {
+		t.Fatal("parseTracks failed")
 	}
-	// every track must start with a port meta; simulate spessasynth's
-	// first-appearance offset map and require distinct offsets for ports 0/1.
-	offmap := map[int]int{}
-	next := 0
+	out := make([]int, len(tracks))
 	for ti, evs := range tracks {
-		port := -1
+		out[ti] = -1
 		for _, e := range evs {
 			if len(e.b) >= 4 && e.b[0] == 0xFF && e.b[1] == 0x21 {
-				port = int(e.b[3])
+				out[ti] = int(e.b[3])
 				break
 			}
 		}
-		if port < 0 {
-			t.Fatalf("track %d has no MIDI-port meta after separation", ti)
-		}
-		if _, seen := offmap[port]; !seen {
-			offmap[port] = next
-			next += 16
+	}
+	return out
+}
+
+// Colliding MELODIC tracks must be remapped onto a free channel nibble of
+// port 0 (not spilled to another port): the synth's per-channel outputs wrap
+// modulo 16, so a ported twin would share the first track's audio output —
+// pedal inserts and VU meters would hit both parts.
+func TestSeparateChannelsRemapsToFreeNibble(t *testing.T) {
+	data := []byte{'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 1, 0, 3, 0, 96}
+	data = append(data, mkTrack(0)...)
+	data = append(data, mkTrack(6)...)
+	data = append(data, mkTrack(6)...)
+
+	out := SeparateChannels(data)
+	gc := globalChans(t, out)
+	owner := map[int]int{}
+	for ti, set := range gc {
+		for g := range set {
+			if prev, dup := owner[g]; dup {
+				t.Fatalf("global channel %d still shared by tracks %d and %d", g, prev, ti)
+			}
+			owner[g] = ti
+			if g >= 16 {
+				t.Fatalf("melodic collision spilled to a port (global channel %d) instead of a free nibble", g)
+			}
+			if g%16 == 9 {
+				t.Fatalf("melodic track remapped onto the percussion nibble")
+			}
 		}
 	}
-	if offmap[0] == offmap[1] {
-		t.Fatalf("ports 0 and 1 collapsed onto the same channel offset: %v", offmap)
+	for ti, p := range portsOf(t, out) {
+		if p != 0 {
+			t.Fatalf("track %d: want port meta 0, got %d", ti, p)
+		}
 	}
-	if offmap[0] != 0 || offmap[1] != 16 {
-		t.Fatalf("unexpected offset map (want 0->0, 1->16): %v", offmap)
+	if countNoteOns(out) != countNoteOns(data) {
+		t.Fatalf("note-ons changed")
+	}
+}
+
+// Two percussion tracks (nibble 9) can't be renibbled — the second must go to
+// port 1, and every track carries an explicit port meta so spessasynth's
+// first-appearance offset map stays deterministic (0->0, 1->16).
+func TestSeparateChannelsPortFallbackForDrums(t *testing.T) {
+	data := []byte{'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 1, 0, 2, 0, 96}
+	data = append(data, mkTrack(9)...)
+	data = append(data, mkTrack(9)...)
+
+	out := SeparateChannels(data)
+	ports := portsOf(t, out)
+	if len(ports) != 2 || ports[0] != 0 || ports[1] != 1 {
+		t.Fatalf("want port metas [0 1], got %v", ports)
+	}
+	gc := globalChans(t, out)
+	if !gc[0][9] || !gc[1][25] {
+		t.Fatalf("drum channels wrong: %v", gc)
 	}
 }
 
