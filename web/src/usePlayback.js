@@ -1502,8 +1502,10 @@ export function usePlayback({ props, view, meta, emit }) {
   // delay: {on,time,fb,mix} } — per-channel insert chain (all knobs 0..100)
   const midiPedal = {}
   const PEDAL_DEFAULTS = {
-    drive: { on: false, drive: 50, tone: 60, level: 50 },
     comp: { on: false, amount: 50, sustain: 40 },
+    drive: { on: false, drive: 50, tone: 60, level: 50 },
+    tube: { on: false, drive: 50, tone: 60, level: 50 },
+    vol: { on: false, level: 50 },
     delay: { on: false, time: 45, fb: 35, mix: 35 },
     reverb: { on: false, size: 50, mix: 35 },
   }
@@ -1613,6 +1615,8 @@ export function usePlayback({ props, view, meta, emit }) {
           co: { o: midiPedal[g].comp.on ? 1 : 0, a: midiPedal[g].comp.amount, s: midiPedal[g].comp.sustain },
           dl: { o: midiPedal[g].delay.on ? 1 : 0, t: midiPedal[g].delay.time, f: midiPedal[g].delay.fb, m: midiPedal[g].delay.mix },
           rv: { o: midiPedal[g].reverb.on ? 1 : 0, s: midiPedal[g].reverb.size, m: midiPedal[g].reverb.mix },
+          tb: { o: midiPedal[g].tube.on ? 1 : 0, d: midiPedal[g].tube.drive, t: midiPedal[g].tube.tone, l: midiPedal[g].tube.level },
+          vl: { o: midiPedal[g].vol.on ? 1 : 0, l: midiPedal[g].vol.level },
         } : undefined,
       }
     }
@@ -1679,12 +1683,14 @@ export function usePlayback({ props, view, meta, emit }) {
       if (c.dc != null) midiDecay[g] = c.dc
       if (c.fxp) {
         const f = c.fxp
-        midiPedal[g] = (f.dr || f.co || f.dl || f.rv)
+        midiPedal[g] = (f.dr || f.co || f.dl || f.rv || f.tb || f.vl)
           ? normPedal({
             drive: f.dr ? { on: !!f.dr.o, drive: f.dr.d, tone: f.dr.t, level: f.dr.l } : null,
             comp: f.co ? { on: !!f.co.o, amount: f.co.a, sustain: f.co.s } : null,
             delay: f.dl ? { on: !!f.dl.o, time: f.dl.t, fb: f.dl.f, mix: f.dl.m } : null,
             reverb: f.rv ? { on: !!f.rv.o, size: f.rv.s, mix: f.rv.m } : null,
+            tube: f.tb ? { on: !!f.tb.o, drive: f.tb.d, tone: f.tb.t, level: f.tb.l } : null,
+            vol: f.vl ? { on: !!f.vl.o, level: f.vl.l } : null,
           })
           // legacy flat shape (drive-only pedal)
           : normPedal({ drive: { on: !!f.o, drive: f.d, tone: f.t, level: f.l } })

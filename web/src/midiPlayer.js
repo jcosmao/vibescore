@@ -206,6 +206,19 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     }
     return c
   }
+  // tube curve: soft asymmetric rational clip — the negative lobe saturates
+  // earlier (even-harmonic warmth), far gentler than the tanh drive.
+  function tubeCurve(amount) {
+    const n = 1024
+    const c = new Float32Array(n)
+    const k = 1 + amount * 6
+    for (let i = 0; i < n; i++) {
+      const x = (i / (n - 1)) * 2 - 1
+      const kk = x >= 0 ? k : k * 1.6
+      c[i] = x / (1 + Math.abs(x) * kk) * (1 + kk * 0.5)
+    }
+    return c
+  }
   function pedalFor(idx) {
     let p = pedals.get(idx)
     if (!p) {
@@ -236,20 +249,38 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       const rev = ctx.createConvolver()
       const revWet = ctx.createGain()
       rev.connect(revWet)
+      // tube stage (soft asymmetric saturation)
+      const tpre = ctx.createGain()
+      const tshaper = ctx.createWaveShaper()
+      tshaper.oversample = '4x'
+      const ttone = ctx.createBiquadFilter()
+      ttone.type = 'lowpass'
+      ttone.Q.value = 0.5
+      const tlevel = ctx.createGain()
+      tpre.connect(tshaper)
+      tshaper.connect(ttone)
+      ttone.connect(tlevel)
+      // volume pedal + dry gain (compensates the energy the wet paths add)
+      const vol = ctx.createGain()
+      const dry = ctx.createGain()
       const out = ctx.createGain()
       out.connect(busGain)
-      p = { input, comp, compMakeup, pre, shaper, tone, level, delay, fb, wet, rev, revWet, revSize: -1, out, routed: false }
+      p = {
+        input, comp, compMakeup, pre, shaper, tone, level,
+        tpre, tshaper, ttone, tlevel, vol, dry,
+        delay, fb, wet, rev, revWet, revSize: -1, out, routed: false,
+      }
       pedals.set(idx, p)
     }
     return p
   }
   // (re)wire the board's chain from the enabled stages:
-  // comp -> drive -> (dry + delay wet + reverb wet).
+  // comp -> drive -> tube -> volume -> dry + (delay wet + reverb wet).
   function wireBoard(p, cfg) {
     // tear down every inter-stage link (the intra-stage ones torn down here —
-    // comp->makeup, delay->fb/wet — are rebuilt just below; pre->shaper->tone
-    // ->level, fb->delay and rev->revWet are never disconnected)
-    for (const n of [p.input, p.comp, p.compMakeup, p.level, p.wet, p.delay, p.revWet]) {
+    // comp->makeup, delay->fb/wet — are rebuilt just below; the drive and tube
+    // internals, fb->delay and rev->revWet are never disconnected)
+    for (const n of [p.input, p.comp, p.compMakeup, p.level, p.tlevel, p.vol, p.dry, p.wet, p.delay, p.revWet]) {
       try { n.disconnect() } catch { /* ignore */ }
     }
     p.comp.connect(p.compMakeup)
@@ -258,7 +289,10 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     let cur = p.input
     if (cfg.comp && cfg.comp.on) { cur.connect(p.comp); cur = p.compMakeup }
     if (cfg.drive && cfg.drive.on) { cur.connect(p.pre); cur = p.level }
-    cur.connect(p.out) // dry-through
+    if (cfg.tube && cfg.tube.on) { cur.connect(p.tpre); cur = p.tlevel }
+    if (cfg.vol && cfg.vol.on) { cur.connect(p.vol); cur = p.vol }
+    cur.connect(p.dry)
+    p.dry.connect(p.out) // dry-through (gain compensates the wet energy)
     if (cfg.delay && cfg.delay.on) { cur.connect(p.delay); p.wet.connect(p.out) }
     if (cfg.reverb && cfg.reverb.on) { cur.connect(p.rev); p.revWet.connect(p.out) }
   }
@@ -382,9 +416,12 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     // (CC71). 64 = neutral; lower darkens, higher opens up. Useful to make weak
     // voice/pad patches cut through. Decay (CC72 release) lengthens note tails.
     // Pedalboard insert on a channel. cfg (all knobs 0..100):
-    //   { drive: { on, drive, tone, level (50 = unity) },
-    //     comp:  { on, amount, sustain },
-    //     delay: { on, time, fb, mix } }
+    //   { comp:  { on, amount, sustain },
+    //     drive: { on, drive, tone, level (50 = unity) },
+    //     tube:  { on, drive, tone, level (50 = unity) },
+    //     vol:   { on, level (50 = unity, up to 2x) },
+    //     delay: { on, time, fb, mix },
+    //     reverb:{ on, size, mix } }
     // null / all-off restores the dry routing.
     setChannelPedal(g, cfg) {
       const idx = (g % 16) + 1
@@ -411,12 +448,24 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
         p.comp.attack.value = 0.004
         p.comp.release.value = 0.1 + s * 0.5
         // conservative auto-makeup: engaging the pedal must not read as louder
-        p.compMakeup.gain.value = Math.pow(10, (a * 5 + s * 3) / 20)
+        p.compMakeup.gain.value = Math.pow(10, (a * 4 + s * 2) / 20)
       }
+      if (c.tube && c.tube.on) {
+        const d = k01(c.tube.drive, 50)
+        p.tpre.gain.value = 1 + d * 10
+        p.tshaper.curve = tubeCurve(d)
+        p.ttone.frequency.value = 900 * Math.pow(10, k01(c.tube.tone, 60)) // 900 Hz .. 9 kHz
+        p.tlevel.gain.value = (k01(c.tube.level, 50) * 2) * (0.45 / (1 + d))
+      }
+      if (c.vol && c.vol.on) {
+        p.vol.gain.value = k01(c.vol.level, 50) * 2 // 0..2x, 50 = unity
+      }
+      let wetSum = 0
       if (c.delay && c.delay.on) {
         p.delay.delayTime.value = 0.06 + Math.pow(k01(c.delay.time, 45), 1.6) * 0.74 // 60 ms .. 800 ms
         p.fb.gain.value = k01(c.delay.fb, 35) * 0.65
         p.wet.gain.value = k01(c.delay.mix, 35) * 0.9
+        wetSum += p.wet.gain.value
       }
       if (c.reverb && c.reverb.on) {
         const size = k01(c.reverb.size, 50)
@@ -426,8 +475,15 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
           p.revSize = bucket
         }
         p.revWet.gain.value = k01(c.reverb.mix, 35) * 0.9
+        wetSum += p.revWet.gain.value
       }
-      const on = !!((c.drive && c.drive.on) || (c.comp && c.comp.on) || (c.delay && c.delay.on) || (c.reverb && c.reverb.on))
+      // gain staging: the wet paths ADD energy on top of the dry signal, so the
+      // dry level backs off as wets stack — engaging more pedals must not read
+      // as simply louder.
+      p.dry.gain.value = 1 / (1 + 0.6 * wetSum)
+      const on = !!((c.drive && c.drive.on) || (c.comp && c.comp.on) ||
+        (c.tube && c.tube.on) || (c.vol && c.vol.on) ||
+        (c.delay && c.delay.on) || (c.reverb && c.reverb.on))
       try {
         if (on) wireBoard(p, c)
         if (on !== p.routed) {
@@ -535,7 +591,9 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
         try { n.disconnect() } catch { /* ignore */ }
       }
       for (const p of pedals.values()) {
-        for (const n of [p.input, p.comp, p.compMakeup, p.pre, p.shaper, p.tone, p.level, p.delay, p.fb, p.wet, p.rev, p.revWet, p.out]) {
+        for (const n of [p.input, p.comp, p.compMakeup, p.pre, p.shaper, p.tone, p.level,
+          p.tpre, p.tshaper, p.ttone, p.tlevel, p.vol, p.dry,
+          p.delay, p.fb, p.wet, p.rev, p.revWet, p.out]) {
           try { n.disconnect() } catch { /* ignore */ }
         }
       }

@@ -556,15 +556,18 @@ function pickOverride(tid) { bindOverride(overridePickCh.value, tid); closeOverr
 // pedalboard per channel (comp/sustain -> drive -> delay): FX button opens it
 const pedalOpenG = ref(null)
 const PEDAL_DEF = {
-  drive: { on: false, drive: 50, tone: 60, level: 50 },
   comp: { on: false, amount: 50, sustain: 40 },
+  drive: { on: false, drive: 50, tone: 60, level: 50 },
+  tube: { on: false, drive: 50, tone: 60, level: 50 },
+  vol: { on: false, level: 50 },
   delay: { on: false, time: 45, fb: 35, mix: 35 },
   reverb: { on: false, size: 50, mix: 35 },
 }
 function pedalCfg(ch) { return ch.pedal || PEDAL_DEF }
 function pedalActive(ch) {
   const p = ch.pedal
-  return !!(p && (p.drive.on || p.comp.on || p.delay.on || (p.reverb && p.reverb.on)))
+  if (!p) return false
+  return ['comp', 'drive', 'tube', 'vol', 'delay', 'reverb'].some((k) => p[k] && p[k].on)
 }
 function patchPedal(ch, stage, part) {
   const cur = pedalCfg(ch)
@@ -1092,6 +1095,22 @@ function tokenizeRow(row) {
             :min="0" :max="100" :default="60" color="var(--deg-2)" title="Tone — lowpass (left = darker)" /><b>Tone</b></span>
           <span class="fxk"><Knob :model-value="pedalCfg(ch).drive.level" @update:model-value="patchPedal(ch, 'drive', { level: $event })"
             :min="0" :max="100" :default="50" color="var(--deg-1)" title="Level — output volume (50 = unity)" /><b>Level</b></span>
+        </span>
+        <span class="fxpedal" :class="{ on: pedalCfg(ch).tube.on }">
+          <button class="toggle" :class="{ on: pedalCfg(ch).tube.on }"
+            @click="patchPedal(ch, 'tube', { on: !pedalCfg(ch).tube.on })">Tube</button>
+          <span class="fxk"><Knob :model-value="pedalCfg(ch).tube.drive" @update:model-value="patchPedal(ch, 'tube', { drive: $event })"
+            :min="0" :max="100" :default="50" color="var(--deg-0)" title="Tube drive — warm asymmetric saturation" /><b>Drive</b></span>
+          <span class="fxk"><Knob :model-value="pedalCfg(ch).tube.tone" @update:model-value="patchPedal(ch, 'tube', { tone: $event })"
+            :min="0" :max="100" :default="60" color="var(--deg-2)" title="Tone — lowpass (left = darker)" /><b>Tone</b></span>
+          <span class="fxk"><Knob :model-value="pedalCfg(ch).tube.level" @update:model-value="patchPedal(ch, 'tube', { level: $event })"
+            :min="0" :max="100" :default="50" color="var(--deg-1)" title="Level — output volume (50 = unity)" /><b>Level</b></span>
+        </span>
+        <span class="fxpedal" :class="{ on: pedalCfg(ch).vol.on }">
+          <button class="toggle" :class="{ on: pedalCfg(ch).vol.on }"
+            @click="patchPedal(ch, 'vol', { on: !pedalCfg(ch).vol.on })">Vol</button>
+          <span class="fxk"><Knob :model-value="pedalCfg(ch).vol.level" @update:model-value="patchPedal(ch, 'vol', { level: $event })"
+            :min="0" :max="100" :default="50" color="var(--deg-3)" title="Volume pedal — 50 = unity, up to 2x (the deliberate boost)" /><b>Level</b></span>
         </span>
         <span class="fxpedal" :class="{ on: pedalCfg(ch).delay.on }">
           <button class="toggle" :class="{ on: pedalCfg(ch).delay.on }"
