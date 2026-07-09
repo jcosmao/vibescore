@@ -195,12 +195,11 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
   // busGain — a real insert, the dry channel leaves the mix. NOTE: outputs
   // wrap modulo 16, so a board on channel g also processes a port-2 sibling.
   const pedals = new Map() // output index -> node bag (see pedalFor)
-  // drive = CLEAN BOOST: mostly linear gain with a gentle knee that only bites
-  // near full scale — grit appears progressively at high Drive settings.
+  // drive: hard tanh knee — the boost/crunch overdrive
   function driveCurve(amount) {
     const n = 1024
     const c = new Float32Array(n)
-    const k = 1 + amount * 3.5
+    const k = 3 + amount * 22
     const norm = Math.tanh(k)
     for (let i = 0; i < n; i++) {
       const x = (i / (n - 1)) * 2 - 1
@@ -208,17 +207,16 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     }
     return c
   }
-  // tube = FUZZ: huge gain into a near-square asymmetric clip, with a crossover
-  // notch that chokes tiny signals for the classic spitty fuzz decay.
+  // tube: soft asymmetric rational clip — the negative lobe saturates earlier
+  // (even-harmonic warmth), noticeably rounder than the tanh drive.
   function tubeCurve(amount) {
-    const n = 2048
+    const n = 1024
     const c = new Float32Array(n)
-    const k = 6 + amount * 30
+    const k = 1 + amount * 6
     for (let i = 0; i < n; i++) {
       const x = (i / (n - 1)) * 2 - 1
-      const base = x >= 0 ? Math.tanh(k * x) : Math.tanh(k * 1.8 * x)
-      const gate = Math.min(1, Math.abs(x) / 0.03)
-      c[i] = base * (0.35 + 0.65 * gate)
+      const kk = x >= 0 ? k : k * 1.6
+      c[i] = x / (1 + Math.abs(x) * kk) * (1 + kk * 0.5)
     }
     return c
   }
@@ -433,11 +431,12 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       const k01 = (v, d) => Math.max(0, Math.min(1, (v == null ? d : v) / 100))
       if (c.drive && c.drive.on) {
         const drive = k01(c.drive.drive, 50)
-        // clean boost: moderate input gain, gentle knee — mostly loudness/body
-        p.pre.gain.value = 1 + drive * 6
+        // hot input into the hard knee: the crunch comes from the curve, the
+        // output lands at (or just under) the dry loudness
+        p.pre.gain.value = 1 + drive * 24
         p.shaper.curve = driveCurve(drive)
         p.tone.frequency.value = 700 * Math.pow(12, k01(c.drive.tone, 60)) // 700 Hz .. ~8.4 kHz
-        p.level.gain.value = (k01(c.drive.level, 50) * 2) * (0.7 / (1 + drive * 0.8))
+        p.level.gain.value = (k01(c.drive.level, 50) * 2) * (0.25 / (1 + drive))
       }
       if (c.comp && c.comp.on) {
         const a = k01(c.comp.amount, 50)   // squash: threshold down, ratio up
@@ -452,11 +451,11 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       }
       if (c.tube && c.tube.on) {
         const d = k01(c.tube.drive, 50)
-        // fuzz: slam the input, near-square clip — output firmly attenuated
-        p.tpre.gain.value = 1 + d * 30
+        // warm stage: moderate gain into the soft asymmetric clip
+        p.tpre.gain.value = 1 + d * 10
         p.tshaper.curve = tubeCurve(d)
         p.ttone.frequency.value = 900 * Math.pow(10, k01(c.tube.tone, 60)) // 900 Hz .. 9 kHz
-        p.tlevel.gain.value = (k01(c.tube.level, 50) * 2) * (0.2 / (1 + d))
+        p.tlevel.gain.value = (k01(c.tube.level, 50) * 2) * (0.4 / (1 + d))
       }
       if (c.vol && c.vol.on) {
         p.vol.gain.value = k01(c.vol.level, 50) * 2 // 0..2x, 50 = unity

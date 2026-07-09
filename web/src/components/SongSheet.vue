@@ -1119,10 +1119,10 @@ function tokenizeRow(row) {
           </span>
           <span class="fxpedal" :class="{ on: pedalCfg(ch).drive.on }">
             <button class="fxhead" @click="patchPedal(ch, 'drive', { on: !pedalCfg(ch).drive.on })"
-              title="Clean boost — grit only at high Drive">Boost</button>
+              title="Drive — boost/crunch overdrive">Drive</button>
             <span class="fxknobs">
               <span class="fxk"><Knob :model-value="pedalCfg(ch).drive.drive" @update:model-value="patchPedal(ch, 'drive', { drive: $event })"
-                :min="0" :max="100" :default="50" color="var(--deg-4)" title="Drive — gain, grit at the top" /><b>Drive</b></span>
+                :min="0" :max="100" :default="50" color="var(--deg-4)" title="Drive — saturation amount" /><b>Drive</b></span>
               <span class="fxk"><Knob :model-value="pedalCfg(ch).drive.tone" @update:model-value="patchPedal(ch, 'drive', { tone: $event })"
                 :min="0" :max="100" :default="60" color="var(--deg-2)" title="Tone — lowpass (left = darker)" /><b>Tone</b></span>
               <span class="fxk"><Knob :model-value="pedalCfg(ch).drive.level" @update:model-value="patchPedal(ch, 'drive', { level: $event })"
@@ -1131,10 +1131,10 @@ function tokenizeRow(row) {
           </span>
           <span class="fxpedal" :class="{ on: pedalCfg(ch).tube.on }">
             <button class="fxhead" @click="patchPedal(ch, 'tube', { on: !pedalCfg(ch).tube.on })"
-              title="Fuzz — near-square asymmetric clip">Fuzz</button>
+              title="Tube — warm asymmetric saturation">Tube</button>
             <span class="fxknobs">
               <span class="fxk"><Knob :model-value="pedalCfg(ch).tube.drive" @update:model-value="patchPedal(ch, 'tube', { drive: $event })"
-                :min="0" :max="100" :default="50" color="var(--deg-0)" title="Fuzz — input slam" /><b>Fuzz</b></span>
+                :min="0" :max="100" :default="50" color="var(--deg-0)" title="Tube drive — warmth amount" /><b>Drive</b></span>
               <span class="fxk"><Knob :model-value="pedalCfg(ch).tube.tone" @update:model-value="patchPedal(ch, 'tube', { tone: $event })"
                 :min="0" :max="100" :default="60" color="var(--deg-2)" title="Tone — lowpass (left = darker)" /><b>Tone</b></span>
               <span class="fxk"><Knob :model-value="pedalCfg(ch).tube.level" @update:model-value="patchPedal(ch, 'tube', { level: $event })"
