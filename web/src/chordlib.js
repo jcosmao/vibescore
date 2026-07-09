@@ -42,8 +42,56 @@ function dimShape(pc) {
   return [null, r, r + 1, r + 2, r + 1, null]
 }
 
+// movable-shape helpers: open fingerings where they exist, else the A-form
+// barre (root on the A string), spilling to the E-form high up the neck.
+function aFormRoot(pc) { return ((pc - 9) % 12 + 12) % 12 }
+function eFormRoot(pc) { return ((pc - 4) % 12 + 12) % 12 }
+function movable(pc, open, aForm, eForm) {
+  if (open[pc]) return open[pc]
+  const r = aFormRoot(pc)
+  if (r >= 1 && r <= 6) return aForm(r)
+  return eForm(eFormRoot(pc))
+}
+
+// dominant 7 / minor 7 / major 7 / sus shapes (for inferred chords the file
+// carries no diagram for)
+function shape7(pc) {
+  return movable(pc, {
+    0: [null, 3, 2, 3, 1, 0], 2: [null, null, 0, 2, 1, 2], 4: [0, 2, 0, 1, 0, 0],
+    7: [3, 2, 0, 0, 0, 1], 9: [null, 0, 2, 0, 2, 0], 11: [null, 2, 1, 2, 0, 2],
+  }, (r) => [null, r, r + 2, r, r + 2, r], (e) => [e, e + 2, e, e + 1, e, e])
+}
+function shapeM7(pc) {
+  return movable(pc, {
+    2: [null, null, 0, 2, 1, 1], 4: [0, 2, 0, 0, 0, 0], 9: [null, 0, 2, 0, 1, 0],
+  }, (r) => [null, r, r + 2, r, r + 1, r], (e) => [e, e + 2, e, e, e, e])
+}
+function shapeMaj7(pc) {
+  return movable(pc, {
+    0: [null, 3, 2, 0, 0, 0], 2: [null, null, 0, 2, 2, 2], 5: [null, null, 3, 2, 1, 0],
+    7: [3, 2, 0, 0, 0, 2], 9: [null, 0, 2, 1, 2, 0],
+  }, (r) => [null, r, r + 2, r + 1, r + 2, r], (e) => [e, e + 2, e + 1, e + 1, e, e])
+}
+function shapeSus4(pc) {
+  return movable(pc, {
+    2: [null, null, 0, 2, 3, 3], 4: [0, 2, 2, 2, 0, 0], 9: [null, 0, 2, 2, 3, 0],
+  }, (r) => [null, r, r + 2, r + 2, r + 3, r], (e) => [e, e + 2, e + 2, e + 2, e, e])
+}
+function shapeSus2(pc) {
+  return movable(pc, {
+    2: [null, null, 0, 2, 3, 0], 9: [null, 0, 2, 2, 0, 0],
+  }, (r) => [null, r, r + 2, r + 2, r, r], (e) => [e, e + 2, e + 2, e + 1, e, e])
+}
+// power chord: root + fifth (+octave)
+function shape5(pc) {
+  const r = aFormRoot(pc)
+  if (r >= 0 && r <= 7) return [null, r, r + 2, r + 2, null, null]
+  const e = eFormRoot(pc)
+  return [e, e + 2, e + 2, null, null, null]
+}
+
 // chordShape returns { frets, base_fret } for a chord symbol, or null if its
-// root can't be parsed. 7ths/sus fall back to the underlying triad.
+// root can't be parsed. Unknown qualities fall back to the underlying triad.
 export function chordShape(name) {
   const root = chordRoot(name)
   if (!root) return null
@@ -52,6 +100,12 @@ export function chordShape(name) {
   const rest = name.slice(root.length)
   let frets
   if (/^(dim|°)/.test(rest)) frets = dimShape(pc)
+  else if (/^maj7/.test(rest)) frets = shapeMaj7(pc)
+  else if (/^(m|min)7/.test(rest)) frets = shapeM7(pc)
+  else if (/^7/.test(rest)) frets = shape7(pc)
+  else if (/^sus4/.test(rest)) frets = shapeSus4(pc)
+  else if (/^sus2/.test(rest)) frets = shapeSus2(pc)
+  else if (/^5\b/.test(rest)) frets = shape5(pc)
   else if (/^(m(?!aj)|min)/.test(rest)) frets = MINOR[pc]
   else frets = MAJOR[pc]
   return { frets, base_fret: 0 }

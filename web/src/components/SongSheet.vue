@@ -60,13 +60,16 @@ const openBar = ref(null) // bar whose editor is open
 const editing = ref(false)
 const form = reactive({ text: '', name: '', frets: '', base: '' })
 
-// Diagram shown in a chip's hover popover: the bar's annotation override if any,
-// otherwise the chord's own diagram. null if neither exists.
+// Diagram shown in a chip's hover popover: the bar's annotation override, else
+// the chord's own (GP) diagram, else a standard library shape — inferred
+// chords (Amaj7…) aren't in the file's dictionary but still get a diagram.
 function popDiagram(bar, chord) {
   const a = annMap[bar]
   if (a && a.diagram) return a.diagram
   const c = chordMap.value[chord]
   if (c) return { name: chord, frets: c.frets, base_fret: c.base_fret }
+  const s = chordShape(chord)
+  if (s) return { name: chord, frets: s.frets, base_fret: s.base_fret }
   return null
 }
 
@@ -142,9 +145,23 @@ async function removeAnn() {
 }
 const chordMap = computed(() => view.value.chords || {})
 // Song chords ordered by scale degree (I..VII first, then non-diatonic).
-const chordEntries = computed(() =>
-  Object.entries(view.value.chords || {}).sort(
-    (a, b) => degreeRank(meta.value.key, a[0]) - degreeRank(meta.value.key, b[0])))
+// Chords the grid uses but the file's dictionary lacks (inferred harmonies)
+// are appended with a standard library shape, so the strip shows every chord.
+const chordEntries = computed(() => {
+  const entries = { ...(view.value.chords || {}) }
+  for (const sec of view.value.sections || []) {
+    for (const b of sec.bars || []) {
+      for (const nm of b.chords || []) {
+        if (!(nm in entries)) {
+          const s = chordShape(nm)
+          if (s) entries[nm] = { frets: s.frets, base_fret: s.base_fret }
+        }
+      }
+    }
+  }
+  return Object.entries(entries).sort(
+    (a, b) => degreeRank(meta.value.key, a[0]) - degreeRank(meta.value.key, b[0]))
+})
 const overriddenSet = computed(() => new Set(view.value.chord_overrides || []))
 
 // Diatonic chords (I..VII) of the song key, for the scale strip at the top.
