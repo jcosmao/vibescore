@@ -224,9 +224,11 @@ var chordTemplates = []struct {
 }
 
 
-// matchChord scores every root x template against the bar's pitch-class
-// profile: covered weight minus out-of-chord weight, with a bonus when the
-// root is the bar's bass note. Returns "" when nothing is convincing.
+// matchChord names the DOMINANT harmony of the bar: it looks for the best
+// plain major/minor triad first (several tracks play different parts, so the
+// profile is noisy — keep it simple), then upgrades to a 7/maj7 color or a
+// sus/power quality only when that tone is unmistakably prominent. Returns ""
+// when nothing is convincing.
 func matchChord(w [12]float64, bass int) string {
 	total := 0.0
 	distinct := 0
@@ -243,44 +245,77 @@ func matchChord(w [12]float64, bass int) string {
 	if bass < 1<<30 {
 		bassPC = ((bass % 12) + 12) % 12
 	}
+	at := func(root, iv int) float64 { return w[(root+iv)%12] }
+
+	// 1) the dominant triad: root + third mandatory, fifth helps
 	bestScore := 0.0
-	bestName := ""
+	bestRoot := -1
+	bestMinor := false
 	for root := 0; root < 12; root++ {
-		for _, tpl := range chordTemplates {
-			in := 0.0
-			rootW := 0.0
-			covered := 0
-			for _, iv := range tpl.intervals {
-				v := w[(root+iv)%12]
-				in += v
-				if v > 0 {
-					covered++
-				}
-				if iv == 0 {
-					rootW = v
-				}
+		for _, minor := range [2]bool{false, true} {
+			third := 4
+			if minor {
+				third = 3
 			}
-			if rootW <= 0 || covered < len(tpl.intervals) {
-				continue // every chord tone must actually be played
-			}
-			// power chords are ambiguous: only with the root in the bass
-			if tpl.suffix == "5" && root != bassPC {
+			rootW, thirdW, fifthW := at(root, 0), at(root, third), at(root, 7)
+			if rootW <= 0 || thirdW <= 0 {
 				continue
 			}
-			score := (in - 1.2*(total-in)) / total
+			in := rootW + thirdW + fifthW
+			score := (in - (total - in)) / total
 			if root == bassPC {
-				score += 0.15
+				score += 0.2
 			}
-			// slight preference for simpler qualities on near-ties
-			score -= 0.01 * float64(len(tpl.intervals))
+			if fifthW <= 0 {
+				score -= 0.08 // fifth missing: still fine on guitar, small malus
+			}
 			if score > bestScore {
-				bestScore = score
-				bestName = pcNames[root] + tpl.suffix
+				bestScore, bestRoot, bestMinor = score, root, minor
 			}
 		}
 	}
-	if bestScore < 0.45 {
-		return "" // too much foreign material: don't invent a name
+
+	// no credible triad: try sus (no third at all) or a bass-anchored power chord
+	if bestRoot < 0 || bestScore < 0.25 {
+		for root := 0; root < 12; root++ {
+			if root != bassPC || at(root, 0) <= 0 || at(root, 7) <= 0 {
+				continue
+			}
+			if at(root, 3)+at(root, 4) > 0.05*total {
+				continue // a third sounds somewhere: not a sus/power bar
+			}
+			switch {
+			case at(root, 5) >= 0.15*total:
+				return pcNames[root] + "sus4"
+			case at(root, 2) >= 0.15*total:
+				return pcNames[root] + "sus2"
+			case at(root, 0)+at(root, 7) >= 0.7*total:
+				return pcNames[root] + "5"
+			}
+		}
+		return ""
 	}
-	return bestName
+
+	// 2) color upgrades only when the tone is OBVIOUS: at least half the
+	// third's weight and a real share of the bar.
+	name := pcNames[bestRoot]
+	if bestMinor {
+		name += "m"
+	}
+	thirdIv := 4
+	if bestMinor {
+		thirdIv = 3
+	}
+	thirdW := at(bestRoot, thirdIv)
+	obvious := func(v float64) bool { return v >= 0.5*thirdW && v >= 0.12*total }
+	min7, maj7 := at(bestRoot, 10), at(bestRoot, 11)
+	switch {
+	case bestMinor && obvious(min7):
+		return name + "7"
+	case !bestMinor && obvious(min7) && min7 > maj7:
+		return name + "7"
+	case !bestMinor && obvious(maj7) && maj7 > min7:
+		return name + "maj7"
+	}
+	return name
 }
