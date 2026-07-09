@@ -485,6 +485,25 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 		}
 	}
 
+	// ---- effective per-bar chords for the GRID: a bar with no chord of its
+	// own repeats the previous bar wholesale — that's what GP's % simile
+	// means (|G C|%| plays G C again, not a held C). barChords itself keeps
+	// only the real changes: the lyric chord line anchors on those and must
+	// not gain repeats.
+	barFill := map[int][]string{}
+	barFillDurs := map[int][]float64{}
+	{
+		var lastSeq []string
+		var lastDurs []float64
+		for bi := range masterBars {
+			if len(barChords[bi]) > 0 {
+				lastSeq, lastDurs = barChords[bi], barDurs[bi]
+			}
+			barFill[bi] = lastSeq
+			barFillDurs[bi] = lastDurs
+		}
+	}
+
 	// ---- sections (structure) ----
 	var sections []Section
 	cur := -1
@@ -503,7 +522,7 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 			sections = append(sections, Section{Name: label, StartBar: bi + 1, Bars: []Bar{}})
 			cur = len(sections) - 1
 		}
-		bc := barChords[bi]
+		bc := barFill[bi]
 		if bc == nil {
 			bc = []string{}
 		}
@@ -513,7 +532,7 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 		if sig == "4/4" {
 			sig = ""
 		}
-		sections[cur].Bars = append(sections[cur].Bars, Bar{Bar: bi + 1, Chords: bc, Durs: barDurs[bi], Sig: sig})
+		sections[cur].Bars = append(sections[cur].Bars, Bar{Bar: bi + 1, Chords: bc, Durs: barFillDurs[bi], Sig: sig})
 	}
 
 	// ---- attach lyrics to each section, by the bar each syllable sits in ----
