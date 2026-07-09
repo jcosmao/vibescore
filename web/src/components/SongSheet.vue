@@ -259,7 +259,7 @@ const {
   masterVol, masterMuted, setMasterVolume, toggleMasterMuted,
   masterDur, masterCur, seekMaster,
   speed, setSpeed, tabs, activeVariant, selectVariant, addVariant, removeVariant,
-  detectTempo, onLoadTrack, removeTrack, markSection, clearMarker, setMarker,
+  onLoadTrack, removeTrack, markSection, clearMarker, setMarker,
   theoTime, fmtTime,
   audioPos, seekAudio, getBuffer, ensureBuffers, beatsPerBar, seekPeaks,
   sectionMarks, sectionColors, loopRange, loopFromRange, jumpTo,
@@ -657,11 +657,8 @@ const offsetMs = computed({
   get: () => Math.round(offset.value * 1000),
   set: (v) => { const n = parseFloat(v); offset.value = isFinite(n) ? n / 1000 : 0 },
 })
-// tempo as a plain text field (validated, no spinner arrows).
-const trackBpmText = computed({
-  get: () => trackBpm.value,
-  set: (v) => { const n = parseFloat(v); if (isFinite(n) && n > 0) trackBpm.value = Math.round(n) },
-})
+// (track tempo + BPM detection moved out of the panel: the sync editor and
+// the tempo map own that now — trackBpm stays driven by usePlayback)
 const vFocus = { mounted: (el) => el.focus() }
 
 // Port of lyricBlock(): align chord names above each visual lyric line, but
@@ -1181,9 +1178,6 @@ function tokenizeRow(row) {
     <div class="trow" v-if="source === 'track'"><span class="muted">{{ playing ? '▶' : '⏸' }} {{ posText }}</span></div>
     <div class="trow fields">
       <label>Offset <input class="txtfield" type="text" inputmode="numeric" v-model="offsetMs" :disabled="!cw" /> ms</label>
-      <label>Tempo <input class="txtfield" type="text" inputmode="numeric" v-model="trackBpmText" :disabled="!cw" /> bpm</label>
-      <button @click="detectTempo" :disabled="!cw"
-        title="Estimate the track's tempo (BPM) from the audio and fill the Tempo field. The tempo maps audio time to the bar grid + drives the metronome, so the bars line up with what you hear.">Detect BPM</button>
       <button class="toggle" :class="{ on: syncEditOpen }" @click="syncEditOpen = !syncEditOpen"
         title="Waveform sync editor — align the bar grid on the audio to build the tempo map (applies to MIDI playback too)">
         <svg class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -1685,7 +1679,7 @@ h3.fold.open .caret { transform: rotate(90deg); }
    transport buttons stay neutral. */
 .playbar.mode-midi { --modec: color-mix(in srgb, var(--deg-3) 70%, var(--border)); }
 .playbar.mode-track { --modec: color-mix(in srgb, var(--deg-1) 70%, var(--border)); }
-.playbar.view-chords { --viewc: var(--accent); }
+.playbar.view-chords { --viewc: var(--deg-2); } /* purple */
 .playbar.view-tab { --viewc: var(--deg-4); }
 /* strips docked above the bar (tab track picker, metronome settings) */
 .secstrip {
