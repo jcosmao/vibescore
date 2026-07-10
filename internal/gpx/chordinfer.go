@@ -330,8 +330,27 @@ func matchChord(w [12]float64, bassPC int, prev string) string {
 			distinct++
 		}
 	}
-	if total <= 0 || distinct < 2 {
-		return "" // silence or a single repeated pitch: no harmony to name
+	if total <= 0 {
+		return "" // silence: carry the previous harmony
+	}
+	if distinct == 1 {
+		// a single repeated pitch — typically a solo bass pedal spelling the
+		// progression's roots (JLH's intro walks A / E / B / D alone). Same
+		// note as the previous chord's root: keep that chord; a NEW note is a
+		// new harmony — name it (bare major, the tonal default).
+		pc := 0
+		for i, v := range w {
+			if v > 0 {
+				pc = i
+				break
+			}
+		}
+		if prev != "" {
+			if pr, _, ok := parseTriadName(prev); ok && pr == pc {
+				return ""
+			}
+		}
+		return pcNames[pc]
 	}
 	at := func(root, iv int) float64 { return w[(root+iv)%12] }
 
