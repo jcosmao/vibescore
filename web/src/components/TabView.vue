@@ -146,7 +146,6 @@ function collectDom() {
   const root = rootEl.value
   if (!root) return
   for (const el of root.querySelectorAll('.bar')) {
-    el.classList.remove('active')
     barByIdx.set(Number(el.dataset.idx), { el, grid: el.querySelector('.grid') })
   }
   for (const lane of root.querySelectorAll('.linelyrics')) {
@@ -171,14 +170,9 @@ function paintFrame(f, all = false) {
   if (!root) return
   const cur = props.currentBarIdx
   const entry = barByIdx.get(cur)
-  // active-bar highlight
-  if (cur !== lastActive) {
-    const prev = barByIdx.get(lastActive)
-    if (prev) prev.el.classList.remove('active')
-    if (entry) entry.el.classList.add('active')
-    lastActive = cur
-    all = true
-  }
+  // repaint all lyric lanes on a bar change (cursor marks the current bar; no
+  // bar-background highlight)
+  if (cur !== lastActive) { lastActive = cur; all = true }
   // cursor (single absolute element over the whole tab)
   const c = cursorEl.value
   if (c) {
@@ -347,7 +341,6 @@ const vLyricfit = {
   font-size: 11px; font-weight: 600; line-height: 1; color: var(--muted); }
 .bar { flex: 1; cursor: pointer; }
 .bar:last-child .grid { border-right: 1px solid var(--border); }
-.bar.active .grid { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 /* the fret grid (string lines) */
 .grid { position: relative; height: calc(var(--strings) * 16px); border-left: 1px solid var(--border); }
 .sline { position: absolute; left: 0; right: 0; height: 1px; background: var(--border); transform: translateY(-50%); }
