@@ -381,9 +381,13 @@ func matchChord(w [12]float64, bassPC int, prev string) string {
 	// full triad (A+E+F# reading as F#m).
 	noThird := func(root int) bool { return at(root, 3)+at(root, 4) <= 0.05*total }
 	if prev != "" {
+		// The previous chord's root dominating a thirdless bar (root+fifth
+		// riff, or a melody/bass run circling the root — London Calling's
+		// chorus turnaround is all D over a chromatic bass walk) keeps that
+		// chord: no third means the bar never contradicts it.
 		if pr, _, ok := parseTriadName(prev); ok &&
 			noThird(pr) &&
-			at(pr, 0) > 0 && at(pr, 7) > 0 && at(pr, 0)+at(pr, 7) >= 0.5*total {
+			at(pr, 0) > 0 && at(pr, 0)+at(pr, 7) >= 0.5*total {
 			return prev
 		}
 	}
