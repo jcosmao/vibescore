@@ -916,12 +916,21 @@ export function usePlayback({ props, view, meta, emit }) {
   // Raw anchors (no offset): bar 1 at 0 by tempo, plus each section marker pinning
   // its bar to a tapped time. `offset` is then a GLOBAL shift applied on top, so it
   // always moves the whole grid — with or without markers.
+  // a marker keyed one past the LAST bar pins the song's END (the sync
+  // editor's END line), stretching the final segment to the real audio end.
+  function anchorIdxOf(bar) {
+    const i = idxOfBar(bar)
+    if (i >= 0) return i
+    const fb = flatBars.value
+    if (fb.length && bar === fb[fb.length - 1].absBar + 1) return fb.length
+    return -1
+  }
   function rawAnchors() {
     const a = []
-    const hasBar0 = Object.keys(markers).some((b) => idxOfBar(Number(b)) === 0)
+    const hasBar0 = Object.keys(markers).some((b) => anchorIdxOf(Number(b)) === 0)
     if (!hasBar0) a.push({ time: 0, idx: 0 })
     for (const bar of Object.keys(markers)) {
-      const i = idxOfBar(Number(bar))
+      const i = anchorIdxOf(Number(bar))
       if (i >= 0) a.push({ time: markers[bar], idx: i })
     }
     a.sort((x, y) => x.time - y.time)

@@ -62,18 +62,49 @@ function cancel() { seedDraft(); drawGrid() }
 // indexToTime: markers are anchors in the GRID domain (audio time + offset),
 // bar 1 pinned at 0 unless a marker overrides it, constant tempo elsewhere.
 function idxOfBar(absBar) { return props.flatBars.findIndex((b) => b.absBar === absBar) }
+// the END anchor is keyed one past the last bar; its grid index is fb.length
+const endBar = computed(() => {
+  const fb = props.flatBars
+  return fb.length ? fb[fb.length - 1].absBar + 1 : -1
+})
+function barOfIdx(i) {
+  return i < props.flatBars.length ? props.flatBars[i].absBar : endBar.value
+}
+function anchorIdxOf(bar) {
+  const i = idxOfBar(bar)
+  if (i >= 0) return i
+  if (bar === endBar.value) return props.flatBars.length
+  return -1
+}
 function anchors() {
   const m = draftMarkers.value
   const a = []
   let hasBar0 = false
   for (const bar of Object.keys(m)) {
-    const i = idxOfBar(Number(bar))
+    const i = anchorIdxOf(Number(bar))
     if (i >= 0) { a.push({ time: m[bar], idx: i }); if (i === 0) hasBar0 = true }
   }
   if (!hasBar0) a.push({ time: 0, idx: 0 })
   a.sort((x, y) => x.time - y.time)
   return a
 }
+// effective tempo over the whole mapped grid (start -> END line): total
+// quarter-note beats against the audio time they span, live on the draft.
+const mapBpm = computed(() => {
+  const fb = props.flatBars
+  if (!fb.length) return 0
+  // touch the draft so the readout follows edits
+  void draftMarkers.value
+  void draftOffset.value
+  let quarters = 0
+  for (const b of fb) {
+    const p = String(b.sig || '4/4').split('/').map(Number)
+    quarters += (p[0] > 0 ? p[0] : 4) * (4 / (p[1] > 0 ? p[1] : 4))
+  }
+  const span = idxToTime(fb.length) - idxToTime(0)
+  if (!(span > 1)) return 0
+  return quarters / (span / 60)
+})
 function barDur() { return (60 / Math.max(1, props.trackBpm)) * Math.max(1, props.beatsPerBar) }
 function idxToTime(idx) {
   const a = anchors()
@@ -257,6 +288,24 @@ function drawGrid() {
       }
     }
   }
+  // END line: the song's end anchor, draggable like a bar line
+  {
+    const xe = xOf(idxToTime(fb.length))
+    if (xe >= -20 && xe <= w + 20) {
+      const marked = draftMarkers.value[endBar.value] != null
+      ctx.strokeStyle = marked ? accent : fg
+      ctx.globalAlpha = marked ? 0.95 : 0.6
+      ctx.lineWidth = 2
+      ctx.beginPath(); ctx.moveTo(xe, 0); ctx.lineTo(xe, h); ctx.stroke()
+      ctx.globalAlpha = 1
+      ctx.fillStyle = marked ? accent : fg
+      ctx.font = '600 10px system-ui, sans-serif'
+      ctx.fillText('END', xe + 4, 9)
+      if (marked) {
+        ctx.beginPath(); ctx.moveTo(xe - 5, BANDS); ctx.lineTo(xe + 5, BANDS); ctx.lineTo(xe, BANDS + 7); ctx.closePath(); ctx.fill()
+      }
+    }
+  }
   // playhead
   const px = xOf(props.audioPos)
   if (px >= 0 && px <= w) {
@@ -288,7 +337,7 @@ function barLineAt(x, maxD = 6) {
   const fb = props.flatBars
   let best = null
   let bestD = maxD + 1
-  for (let i = 0; i < fb.length; i++) {
+  for (let i = 0; i <= fb.length; i++) { // fb.length = the END line
     const d = Math.abs(xOf(idxToTime(i)) - x)
     if (d < bestD) { bestD = d; best = i }
   }
@@ -299,7 +348,7 @@ function barLineAt(x, maxD = 6) {
 function pinNearestBar(x) {
   const i = barLineAt(x, 1e9) // nearest, unlimited distance
   if (i == null) return
-  const bar = props.flatBars[i].absBar
+  const bar = barOfIdx(i)
   draftMarkers.value = { ...draftMarkers.value, [bar]: +(tOf(x) + draftOffset.value).toFixed(3) }
   dirty.value = true
   drawGrid()
@@ -307,7 +356,7 @@ function pinNearestBar(x) {
 function removeMarkerAt(x) {
   const i = barLineAt(x, 12)
   if (i == null) return
-  const bar = props.flatBars[i].absBar
+  const bar = barOfIdx(i)
   if (draftMarkers.value[bar] == null) return
   const m = { ...draftMarkers.value }
   delete m[bar]
@@ -351,7 +400,7 @@ function onMove(e) {
   } else if (drag.mode === 'bar') {
     drag.moved = true
     // marker value lives in the GRID domain (audio time + offset)
-    const bar = props.flatBars[drag.idx].absBar
+    const bar = barOfIdx(drag.idx)
     draftMarkers.value = { ...draftMarkers.value, [bar]: +(tOf(x) + draftOffset.value).toFixed(3) }
     dirty.value = true
     drawGrid()
@@ -455,6 +504,7 @@ onUnmounted(() => {
           <span><i>click</i> pin the nearest bar at the clicked time</span>
           <span><i>right-click</i> remove that bar's marker</span>
           <span><i>drag a bar line</i> fine-adjust it</span>
+          <span><i>drag the END line</i> pin where the song really ends</span>
           <span><i>shift-drag</i> slide the whole grid (offset)</span>
           <span><i>wheel</i> zoom · <i>drag</i> pan</span>
           <span><i>click labels / ruler</i> seek playback</span>
@@ -462,6 +512,9 @@ onUnmounted(() => {
         </span>
       </span>
       <span class="se-spacer"></span>
+      <!-- effective tempo of the mapped grid (start -> END anchor), draft-live -->
+      <span v-if="mapBpm > 0" class="se-bpm" title="Average tempo recomputed from the tempo map (start to END)">
+        map ≈ <b>{{ mapBpm.toFixed(1) }}</b> bpm</span>
       <span v-if="busy" class="muted small">rendering…</span>
       <button class="se-btn" @click="fitView" title="Fit the whole track">fit</button>
       <template v-if="editable">
@@ -495,6 +548,8 @@ onUnmounted(() => {
 .se-btn:hover:not(:disabled) { border-color: var(--accent); }
 .se-btn:disabled { opacity: 0.45; cursor: default; }
 .se-btn.on { border-color: var(--accent); color: var(--accent); }
+.se-bpm { font-size: 12px; color: var(--muted); }
+.se-bpm b { color: var(--accent); font-variant-numeric: tabular-nums; }
 .se-save.dirty { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 /* gesture legend: an ⓘ icon whose hover opens a styled tooltip card */
 .se-info { position: relative; display: inline-flex; color: var(--muted); cursor: help; }
