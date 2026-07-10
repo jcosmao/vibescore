@@ -105,6 +105,34 @@ const mapBpm = computed(() => {
   if (!(span > 1)) return 0
   return quarters / (span / 60)
 })
+// cumulative quarter-note beats up to grid index i (sig-aware), for per-
+// segment tempo readouts
+function quartersAt() {
+  const fb = props.flatBars
+  const q = new Array(fb.length + 1)
+  q[0] = 0
+  for (let i = 0; i < fb.length; i++) {
+    const p = String(fb[i].sig || '4/4').split('/').map(Number)
+    q[i + 1] = q[i] + (p[0] > 0 ? p[0] : 4) * (4 / (p[1] > 0 ? p[1] : 4))
+  }
+  return q
+}
+// tempo of each anchored segment: [{ idx, bpm }] — the bpm that applies FROM
+// this anchor's line to the next one.
+function segmentBpms() {
+  const a = anchors()
+  if (a.length < 2) return []
+  const q = quartersAt()
+  const out = []
+  for (let i = 0; i < a.length - 1; i++) {
+    const s = a[i]
+    const e = a[i + 1]
+    const beats = (q[Math.min(e.idx, q.length - 1)] || 0) - (q[Math.min(s.idx, q.length - 1)] || 0)
+    const span = e.time - s.time
+    if (beats > 0 && span > 0.1) out.push({ idx: s.idx, bpm: beats / (span / 60) })
+  }
+  return out
+}
 function barDur() { return (60 / Math.max(1, props.trackBpm)) * Math.max(1, props.beatsPerBar) }
 function idxToTime(idx) {
   const a = anchors()
@@ -287,6 +315,17 @@ function drawGrid() {
         ctx.fillText(nm, cx, 24)
       }
     }
+  }
+  // per-segment tempo readout at every anchor line (marker or implicit start):
+  // the bpm that applies from this line to the next anchor
+  ctx.font = '600 10px system-ui, sans-serif'
+  for (const s of segmentBpms()) {
+    const x = xOf(idxToTime(s.idx))
+    if (x < -40 || x > w + 40) continue
+    ctx.fillStyle = accent
+    ctx.globalAlpha = 0.9
+    ctx.fillText(s.bpm.toFixed(1), x + 4, BANDS + 15)
+    ctx.globalAlpha = 1
   }
   // END line: the song's end anchor, draggable like a bar line
   {
