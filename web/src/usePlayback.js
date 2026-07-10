@@ -825,7 +825,9 @@ export function usePlayback({ props, view, meta, emit }) {
       } else {
         const ab = midiBarFromTime(tt)
         startBar.value = ab; currentBar.value = ab
-        currentBarIdx.value = Math.max(0, idxOfBar(ab))
+        const f = midiFracIndex(tt)
+        currentBarIdx.value = Math.max(0, Math.floor(f + 1e-3))
+        playheadFrac.value = Math.min(1, Math.max(0, f - Math.floor(f + 1e-3)))
         midiCur.value = tt
       }
     } else if (source.value === 'track' && hasBacking.value) {
@@ -1388,6 +1390,13 @@ export function usePlayback({ props, view, meta, emit }) {
     const tt = Math.max(0, t || 0)
     if (source.value === 'midi') seekSong(midiTimeOfIndex(Math.max(0, timeToIndex(tt))))
     else seekTo(tt)
+  }
+  // Seek to a fractional play-order bar index (a click INSIDE a tab bar:
+  // index + fraction of the bar), live or paused, on either source.
+  function seekIndex(fi) {
+    const f = Math.max(0, fi || 0)
+    if (source.value === 'midi') seekSong(midiTimeOfIndex(f))
+    else seekTo(Math.max(0, indexToTime(f)))
   }
 
   // --- global tempo map applied to MIDI playback ----------------------------
@@ -2351,7 +2360,7 @@ export function usePlayback({ props, view, meta, emit }) {
     theoTime, fmtTime, stopBacking, resyncClicks,
     // sync editor: audio-timeline position (any source), the grid mapping, and
     // access to the decoded stems for the spectrogram.
-    audioPos, indexToTime, timeToIndex, beatsPerBar, seekAudio, seekPeaks,
+    audioPos, indexToTime, timeToIndex, beatsPerBar, seekAudio, seekIndex, seekPeaks,
     // section labels on the transport timeline + loop-as-time-range helpers
     sectionMarks, sectionColors, loopRange, loopFromRange, jumpTo,
     getBuffer: (tid) => buffers.get(tid) || null,

@@ -361,10 +361,10 @@ function toggleTabTrack(i) {
   const sel = tabSelected.value
   tabSelected.value = sel.includes(i) ? sel.filter((x) => x !== i) : [...sel, i].sort((a, b) => a - b)
 }
-// Click a tab bar -> seek there (play-order index -> absBar via the bar grid).
-function onTabSeek(barIdx) {
+// Click anywhere in a tab bar -> seek to that exact spot (bar + fraction).
+function onTabSeek(barIdx, frac = 0) {
   const fb = flatBars.value
-  if (barIdx >= 0 && barIdx < fb.length) onBarClick(fb[barIdx].absBar)
+  if (barIdx >= 0 && barIdx < fb.length) seekIndex(barIdx + frac)
 }
 
 // --- instrument picker (General MIDI + every uploaded soundfont) ---------- //

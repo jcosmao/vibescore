@@ -5,7 +5,7 @@
 // grouped per beat, like Ultimate Guitar), and a vertical cursor that glides
 // across the current bar driven by the playback head. GP string index 0 is the
 // LOWEST string (drawn at the bottom).
-import { ref, computed, watch, nextTick } from 'vue'
+import { ref, computed, watch, nextTick, onMounted } from 'vue'
 
 const props = defineProps({
   tracks: { type: Array, default: () => [] }, // selected track objects (with .color)
@@ -19,7 +19,7 @@ const props = defineProps({
   autoscroll: { type: Boolean, default: true },
   barsPerLine: { type: Number, default: 4 },
 })
-const emit = defineEmits(['seek']) // play-order bar index
+const emit = defineEmits(['seek']) // (play-order bar index, fraction within the bar)
 
 const staffStrings = computed(() =>
   props.tracks.reduce((m, t) => Math.max(m, t.tuning.length), 0) || 6)
@@ -129,43 +129,100 @@ const lineOf = (barIdx) => Math.floor(barIdx / props.barsPerLine)
 // whether the song exposes any structure tags at all (else the lane is hidden)
 const hasSections = computed(() => props.sectionsByBar.some(Boolean))
 
-// --- cursor (imperative) + autoscroll -------------------------------------- //
-// The cursor is positioned by directly setting its style each frame, so the (large)
-// tab template never re-renders on playhead changes — that was the jank source.
-const activeBarEl = ref(null)
-const cursorEl = ref(null)
-function setActive(el, idx) { if (idx === props.currentBarIdx) activeBarEl.value = el }
-function setCursor(el) {
-  cursorEl.value = el
-  if (el) el.style.left = (props.playheadFrac * 100) + '%'
-}
-// karaoke on the lyric lanes: recolour imperatively per frame (like the
-// cursor) so the big tab template never re-renders on the playhead. A word is
-// sung once its bar is past, or its onset fraction is reached in the active bar.
+// --- playback painting: FULLY imperative ------------------------------------ //
+// The template renders ONCE per song/track change and never re-renders during
+// playback: no reactive read of currentBarIdx/playheadFrac in the template.
+// Everything per-frame (cursor position, active-bar highlight, karaoke) works
+// on cached DOM nodes — that's what keeps big tabs fluid.
 const rootEl = ref(null)
-function paintSyls(f) {
-  if (!rootEl.value) return
-  const cur = props.currentBarIdx
-  const on = props.playing
-  for (const s of rootEl.value.querySelectorAll('.linelyrics .syl')) {
-    const b = Number(s.dataset.bar)
-    s.classList.toggle('sung', on && (b < cur || (b === cur && parseFloat(s.dataset.frac || '0') <= f)))
+const cursorEl = ref(null)
+let barByIdx = new Map()   // bar idx -> { el, grid }
+let sylsByLine = []        // line -> [{ el, bar, frac, sung }]
+let lastActive = -1
+function collectDom() {
+  barByIdx = new Map()
+  sylsByLine = []
+  lastActive = -1
+  const root = rootEl.value
+  if (!root) return
+  for (const el of root.querySelectorAll('.bar')) {
+    el.classList.remove('active')
+    barByIdx.set(Number(el.dataset.idx), { el, grid: el.querySelector('.grid') })
+  }
+  for (const lane of root.querySelectorAll('.linelyrics')) {
+    const arr = []
+    for (const s of lane.querySelectorAll('.syl')) {
+      s.classList.remove('sung')
+      arr.push({ el: s, bar: Number(s.dataset.bar), frac: parseFloat(s.dataset.frac || '0'), sung: false })
+    }
+    sylsByLine.push(arr)
+  }
+  paintFrame(props.playheadFrac, true)
+}
+// diff-based karaoke: only touch classList when a syllable's state changes
+function paintLine(arr, cur, f, on) {
+  for (const s of arr) {
+    const want = on && (s.bar < cur || (s.bar === cur && s.frac <= f))
+    if (want !== s.sung) { s.el.classList.toggle('sung', want); s.sung = want }
   }
 }
-watch(() => props.playheadFrac, (f) => {
-  if (cursorEl.value) cursorEl.value.style.left = (f * 100) + '%'
-  paintSyls(f)
-})
-watch(() => props.playing, () => paintSyls(props.playheadFrac))
+function paintFrame(f, all = false) {
+  const root = rootEl.value
+  if (!root) return
+  const cur = props.currentBarIdx
+  const entry = barByIdx.get(cur)
+  // active-bar highlight
+  if (cur !== lastActive) {
+    const prev = barByIdx.get(lastActive)
+    if (prev) prev.el.classList.remove('active')
+    if (entry) entry.el.classList.add('active')
+    lastActive = cur
+    all = true
+  }
+  // cursor (single absolute element over the whole tab)
+  const c = cursorEl.value
+  if (c) {
+    if (entry && entry.grid) {
+      const rr = root.getBoundingClientRect()
+      const gr = entry.grid.getBoundingClientRect()
+      c.style.display = 'block'
+      c.style.transform = `translate(${gr.left - rr.left + f * gr.width}px, ${gr.top - rr.top}px)`
+      c.style.height = gr.height + 'px'
+    } else {
+      c.style.display = 'none'
+    }
+  }
+  // karaoke: the active line every frame, every line on bar changes only
+  const on = props.playing
+  if (all) {
+    for (const arr of sylsByLine) paintLine(arr, cur, f, on)
+  } else {
+    const li = lineOf(cur)
+    if (sylsByLine[li]) paintLine(sylsByLine[li], cur, f, on)
+  }
+}
+watch(() => props.playheadFrac, (f) => paintFrame(f))
+watch(() => props.currentBarIdx, () => paintFrame(props.playheadFrac))
+watch(() => props.playing, () => paintFrame(props.playheadFrac, true))
+// re-collect when the rendered content actually changes (track/song switch)
+watch([lines, lineLyrics], () => nextTick(collectDom))
+onMounted(() => nextTick(collectDom))
 // Scroll only when the active line changes (not every bar/frame). A jump of
 // two or more lines is a deliberate navigation (section label, bar click) —
 // follow it even when auto-scroll is off.
 watch(() => lineOf(props.currentBarIdx), (nl, ol) => {
   if (!props.autoscroll && Math.abs(nl - (ol || 0)) < 2) return
   nextTick(() => {
-    if (activeBarEl.value) activeBarEl.value.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    const e = barByIdx.get(props.currentBarIdx)
+    if (e) e.el.scrollIntoView({ block: 'center', behavior: 'smooth' })
   })
 })
+// click anywhere in a bar: seek to that exact spot (bar + fraction)
+function onBarClick(bar, e) {
+  const r = e.currentTarget.getBoundingClientRect()
+  const frac = r.width > 0 ? Math.max(0, Math.min(0.999, (e.clientX - r.left) / r.width)) : 0
+  emit('seek', bar.idx, frac)
+}
 
 // --- lyric collision avoidance --------------------------------------------- //
 // Syllables are absolutely placed by their musical onset; when onsets are close
@@ -197,8 +254,7 @@ function fitLyrics(el) {
 }
 const vLyricfit = {
   mounted(el) { el.__sig = el.textContent; fitLyrics(el); const ro = new ResizeObserver(() => fitLyrics(el)); ro.observe(el); el.__ro = ro },
-  // the template re-renders every bar advance; only re-fit when the syllables
-  // themselves changed (track/song switch), not on playback position.
+  // only re-fit when the syllables themselves changed (track/song switch)
   updated(el) { if (el.textContent !== el.__sig) { el.__sig = el.textContent; fitLyrics(el) } },
   unmounted(el) { if (el.__ro) el.__ro.disconnect() },
 }
@@ -206,13 +262,14 @@ const vLyricfit = {
 
 <template>
   <div class="tabview" v-if="tracks.length" ref="rootEl">
+    <!-- single playback cursor for the whole tab, moved imperatively -->
+    <i class="cursor" ref="cursorEl" style="display: none" />
     <div class="line" v-for="(ln, li) in lines" :key="li">
       <div class="staff" :style="{ '--strings': staffStrings }">
         <div
           v-for="(bar, bxi) in ln" :key="bar.idx"
-          class="bar" :class="{ active: bar.idx === currentBarIdx }"
-          :ref="(el) => setActive(el, bar.idx)"
-          @click="emit('seek', bar.idx)"
+          class="bar" :data-idx="bar.idx"
+          @click="onBarClick(bar, $event)"
           :title="'Bar ' + (bar.idx + 1)"
         >
           <!-- structure lane: a tag (Intro / Verse / Chorus / Solo…) on a section's
@@ -241,7 +298,6 @@ const vLyricfit = {
                 >{{ fretLabel(n) }}</span>
               </template>
             </template>
-            <i v-if="bar.idx === currentBarIdx" class="cursor" :ref="setCursor" />
           </div>
           <!-- rhythm lane (memoised per bar) -->
           <div class="rhythm">
@@ -255,7 +311,7 @@ const vLyricfit = {
         </div>
       </div>
       <!-- lyric lane for the whole line: onset-placed words, de-overlapped by
-           v-lyricfit across bar boundaries; karaoke colours via paintSyls -->
+           v-lyricfit across bar boundaries; karaoke colours via paintFrame -->
       <div class="linelyrics" v-if="lineLyrics[li].length" v-lyricfit>
         <span v-for="(ly, yi) in lineLyrics[li]" :key="yi" class="syl"
           :data-left="ly.left" :data-bar="ly.bar" :data-frac="ly.frac.toFixed(4)"
@@ -271,7 +327,7 @@ const vLyricfit = {
 </template>
 
 <style scoped>
-.tabview { display: flex; flex-direction: column; gap: 26px; padding: 8px 0; }
+.tabview { display: flex; flex-direction: column; gap: 26px; padding: 8px 0; position: relative; }
 /* left padding = gutter for the string-name labels (which live inside the first
    bar's grid at left:-16px, so they share the lines' exact coordinates) */
 .staff { display: flex; align-items: flex-start; padding-left: 18px; }
@@ -304,10 +360,8 @@ const vLyricfit = {
 .lg-fret { font-style: normal; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
   border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; line-height: 1.3; color: var(--fg); }
 .lg-fret.tied { opacity: 0.5; }
-.cursor { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--accent); transform: translateX(-0.5px);
-  pointer-events: none; will-change: left;
-  /* bridge the discrete per-frame samples so motion looks continuous */
-  transition: left 0.07s linear; }
+.cursor { position: absolute; top: 0; left: 0; width: 1px; background: #e05555; /* same red as the sync editor playhead */
+  pointer-events: none; will-change: transform; z-index: 2; }
 /* dedicated rhythm lane under the grid: stems hang down, beams join groups */
 .rhythm { position: relative; height: 18px; }
 .stem { position: absolute; bottom: 2px; width: 1px; height: 14px; background: var(--muted); transform: translateX(-50%); }
