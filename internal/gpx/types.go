@@ -1,12 +1,9 @@
 // Package gpx decodes Guitar Pro files (.gpx / .gp) into a structured,
 // JSON-serialisable song sheet: metadata, chord diagrams, and sections whose
 // per-bar chords and lyrics are aligned on an absolute musical timeline.
-//
-// It is a faithful Go port of the reference/gpx2json.py proof of concept.
 package gpx
 
-// Metadata is the lightweight header extracted for the search index. Its JSON
-// shape matches the Python converter's "metadata" object exactly.
+// Metadata is the lightweight header extracted for the search index.
 type Metadata struct {
 	Title          string   `json:"title"`
 	Artist         string   `json:"artist"`

@@ -42,9 +42,9 @@ func parseRoot(doc []byte) (*etree.Element, error) {
 	return xdoc.Root(), nil
 }
 
-// --- small ElementTree-style helpers -------------------------------------- //
+// --- small XML-tree helpers ----------------------------------------------- //
 
-// text returns the stripped direct text of an element (Python _text / .text).
+// text returns the stripped direct text of an element.
 func text(el *etree.Element) string {
 	if el == nil {
 		return ""
@@ -52,7 +52,7 @@ func text(el *etree.Element) string {
 	return strings.TrimSpace(el.Text())
 }
 
-// findtext returns the raw text of a direct child (Python findtext).
+// findtext returns the raw text of a direct child.
 func findtext(el *etree.Element, tag string) string {
 	if el == nil {
 		return ""

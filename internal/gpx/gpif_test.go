@@ -8,14 +8,14 @@ import (
 	"testing"
 )
 
-// goldenCases are reference .gpx files paired with the JSON the Python converter
-// produced for them. The Go port must reproduce these exactly.
+// goldenCases are reference .gpx files paired with the golden JSON they parse
+// to. The parser must reproduce these exactly.
 var goldenCases = []string{
 	"david-bowie_heroes-official-2457982",
 	"david-bowie_rebel-rebel-official-2085319",
 }
 
-func TestParseSongMatchesPython(t *testing.T) {
+func TestParseSongMatchesGolden(t *testing.T) {
 	dir := filepath.Join("..", "..", "testdata")
 	for _, name := range goldenCases {
 		t.Run(name, func(t *testing.T) {

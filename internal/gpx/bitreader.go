@@ -1,7 +1,6 @@
 package gpx
 
 // bitReader reads individual bits from a byte slice, MSB first within each byte.
-// Port of the Python _BitReader.
 type bitReader struct {
 	data []byte
 	pos  int // bit position

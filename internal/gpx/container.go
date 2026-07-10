@@ -29,8 +29,7 @@ func rint(data []byte, o int) int {
 	return int(int32(binary.LittleEndian.Uint32(data[o : o+4])))
 }
 
-// bcfzDecompress inflates a BCFZ (compressed GP6) container. Port of the Python
-// _bcfz_decompress.
+// bcfzDecompress inflates a BCFZ (compressed GP6) container.
 // maxBCFZ caps the decompressed size to bound memory against a crafted header
 // (the declared length is attacker-controlled). 256 MiB dwarfs any real score.
 const maxBCFZ = 256 << 20
@@ -69,8 +68,7 @@ func bcfzDecompress(data []byte) []byte {
 	return out
 }
 
-// bcfsFiles parses the BCFS pseudo-filesystem into name -> contents. Port of the
-// Python _bcfs_files.
+// bcfsFiles parses the BCFS pseudo-filesystem into name -> contents.
 func bcfsFiles(data []byte) map[string][]byte {
 	files := map[string][]byte{}
 	off := sector
@@ -121,8 +119,7 @@ func decodeLatin1(b []byte) string {
 }
 
 // ReadGPIF reads any supported Guitar Pro file and returns the inner score.gpif
-// XML bytes together with a label for the physical container format. Port of the
-// Python read_gpif.
+// XML bytes together with a label for the physical container format.
 func ReadGPIF(path string) ([]byte, string, error) {
 	raw, err := os.ReadFile(path) // #nosec G304 -- path is a server-resolved collection file (root + indexed rel_path), not raw client input
 	if err != nil {
