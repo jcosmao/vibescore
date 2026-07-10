@@ -18,6 +18,45 @@ var noteBase = map[byte]int{'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B':
 
 var pcNames = []string{"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"}
 
+// Enharmonic spelling follows the key: in G#m the v is "D#m", never "Ebm"
+// (Eb reads as the 6th degree's letter). Flat keys spell the other way.
+var pcSharp = []string{"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"}
+var pcFlat = []string{"C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"}
+
+// keyUsesFlats reports whether a key ("Eb Major", "C Minor", "G#m"…) is
+// spelled with flats: any flat tonic, F major, and the flat minor keys.
+func keyUsesFlats(key string) bool {
+	k := strings.TrimSpace(key)
+	minor := false
+	switch {
+	case strings.HasSuffix(k, " Minor"):
+		minor, k = true, strings.TrimSuffix(k, " Minor")
+	case strings.HasSuffix(k, " Major"):
+		k = strings.TrimSuffix(k, " Major")
+	case strings.HasSuffix(k, "m"):
+		minor, k = true, strings.TrimSuffix(k, "m")
+	}
+	if strings.Contains(k, "b") {
+		return true
+	}
+	if minor {
+		switch k {
+		case "D", "G", "C", "F": // 1..4 flats
+			return true
+		}
+		return false
+	}
+	return k == "F"
+}
+
+// keyNames returns the pitch-class spelling table matching the key.
+func keyNames(key string) []string {
+	if keyUsesFlats(key) {
+		return pcFlat
+	}
+	return pcSharp
+}
+
 var rootRe = regexp.MustCompile(`^([A-G])([#b]*)`)
 
 // Diatonic triad quality per scale degree, keyed by semitone above the tonic.
@@ -136,10 +175,14 @@ func detectKeyFromSequence(seq []string) string {
 		consider(tonic, true, minorScale)
 	}
 	if bestMinor {
-		return pcNames[bestTonic] + " Minor"
+		return pcNamesMinorKey[bestTonic] + " Minor"
 	}
 	return pcNames[bestTonic] + " Major"
 }
+
+// Minor keys follow guitarist convention: sharp tonics (G#m has 5 sharps vs
+// Abm's 7 flats; D#m matches how players spell that key), Bbm stays flat.
+var pcNamesMinorKey = []string{"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "Bb", "B"}
 
 // chordSequence returns the chords as played on the chord-bearing track, in bar
 // order, deduplicating immediate repeats within a bar. This is the exact set the

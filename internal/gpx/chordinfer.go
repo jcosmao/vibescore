@@ -19,7 +19,9 @@ func inferBarChords(
 	duration func(string) float64,
 	notes map[string]*etree.Element,
 	marked map[int][]string, // the file's own chords, for harmonic inertia
+	key string, // detected key: drives the enharmonic spelling (D#m vs Ebm)
 ) []string {
+	names := keyNames(key)
 	nBars := len(masterBars)
 	type played struct {
 		pitch int
@@ -107,7 +109,7 @@ func inferBarChords(
 				}
 			}
 		}
-		out[bi] = matchChord(w, bassPC, prev)
+		out[bi] = matchChord(w, bassPC, prev, names)
 		if out[bi] != "" {
 			prev = out[bi]
 		}
@@ -321,7 +323,7 @@ var chordTemplates = []struct {
 // profile is noisy — keep it simple), then upgrades to a 7/maj7 color or a
 // sus/power quality only when that tone is unmistakably prominent. Returns ""
 // when nothing is convincing.
-func matchChord(w [12]float64, bassPC int, prev string) string {
+func matchChord(w [12]float64, bassPC int, prev string, names []string) string {
 	total := 0.0
 	distinct := 0
 	for _, v := range w {
@@ -350,7 +352,7 @@ func matchChord(w [12]float64, bassPC int, prev string) string {
 				return ""
 			}
 		}
-		return pcNames[pc]
+		return names[pc]
 	}
 	at := func(root, iv int) float64 { return w[(root+iv)%12] }
 
@@ -395,11 +397,11 @@ func matchChord(w [12]float64, bassPC int, prev string) string {
 	if bassPC >= 0 && at(bassPC, 0) > 0 && at(bassPC, 7) > 0 && noThird(bassPC) {
 		switch {
 		case at(bassPC, 5) >= 0.15*total:
-			return pcNames[bassPC] + "sus4"
+			return names[bassPC] + "sus4"
 		case at(bassPC, 2) >= 0.15*total:
-			return pcNames[bassPC] + "sus2"
+			return names[bassPC] + "sus2"
 		case at(bassPC, 0)+at(bassPC, 7) >= 0.6*total:
-			return pcNames[bassPC] + "5"
+			return names[bassPC] + "5"
 		}
 	}
 
@@ -449,11 +451,11 @@ func matchChord(w [12]float64, bassPC int, prev string) string {
 			}
 			switch {
 			case at(root, 5) >= 0.15*total:
-				return pcNames[root] + "sus4"
+				return names[root] + "sus4"
 			case at(root, 2) >= 0.15*total:
-				return pcNames[root] + "sus2"
+				return names[root] + "sus2"
 			case at(root, 0)+at(root, 7) >= 0.7*total:
-				return pcNames[root] + "5"
+				return names[root] + "5"
 			}
 		}
 		return ""
@@ -461,7 +463,7 @@ func matchChord(w [12]float64, bassPC int, prev string) string {
 
 	// 2) color upgrades only when the tone is OBVIOUS: at least half the
 	// third's weight and a real share of the bar.
-	name := pcNames[bestRoot]
+	name := names[bestRoot]
 	if bestMinor {
 		name += "m"
 	}
