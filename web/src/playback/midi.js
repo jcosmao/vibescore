@@ -149,18 +149,24 @@ export function createMidi(pb) {
   function stopMidiClock() { if (midiRaf) { cancelAnimationFrame(midiRaf); midiRaf = null } }
   function midiClock() {
     if (!pb.midiPlayer || !pb.playing.value) { midiRaf = null; return }
-    midiCur.value = pb.midiPlayer.currentTime
+    // Two clocks: `auth` (audio-clock accurate) drives the sync/warp/loop logic
+    // and the MP3-override anchoring; `vis` (smoothed with performance.now) drives
+    // the on-screen bar highlight + tab cursor so they glide instead of stepping
+    // in the worklet's coarse time updates. midiCur (the reactive the UI reads) is
+    // the visual one — the sync-editor playhead should be smooth too.
+    const auth = pb.midiPlayer.currentTime
+    midiCur.value = pb.midiPlayer.visualTime
     // tempo-map warp: re-aim the sequencer rate at the current bar's ratio.
     // Cheap (one map lookup); only pushed to the worklet on a real change.
     if (warpActive()) {
-      const r = midiUserFactor() * midiWarpRate(midiCur.value)
+      const r = midiUserFactor() * midiWarpRate(auth)
       if (!(Math.abs(r - pb.lastWarpRate) < 0.002)) { pb.midiPlayer.setTempo(r); pb.lastWarpRate = r }
       // drift guard for MP3 overrides: the warp is exact per bar but rate
       // changes land on frame boundaries, so tiny errors can accumulate on long
       // songs. Compare where the override audio IS vs where the map says it
       // SHOULD be, and re-anchor past 60ms (at most once per second).
       if (pb.ovAnchor && pb.overrideNodes.size && pb.actx && pb.actx.currentTime - pb.lastDriftFix > 1) {
-        const exp = pb.indexToTime(midiFracIndex(midiCur.value))
+        const exp = pb.indexToTime(midiFracIndex(auth))
         const act = pb.ovAnchor.audioAt + (pb.actx.currentTime - pb.ovAnchor.ctxT) * pb.ovAnchor.rate
         if (isFinite(exp) && Math.abs(act - exp) > 0.06) { pb.lastDriftFix = pb.actx.currentTime; pb.startOverrides() }
       } else if (!pb.overrideNodes.size && pb.overrideOf.value.size && pb.actx && pb.actx.currentTime - pb.lastDriftFix > 1) {
@@ -168,7 +174,7 @@ export function createMidi(pb) {
         // was anchored on a stale sequencer position and skipped past the buffer
         // end. Restart as long as an audible binding should be sounding here.
         const anySolo = midiSoloSet.size > 0
-        const exp = pb.indexToTime(midiFracIndex(midiCur.value))
+        const exp = pb.indexToTime(midiFracIndex(auth))
         for (const [g, t] of pb.overrideOf.value) {
           if (midiMute.has(g) || (anySolo && !midiSoloSet.has(g))) continue
           const buf = pb.buffers.get(t.id)
@@ -180,14 +186,15 @@ export function createMidi(pb) {
         }
       }
     }
-    // loop region: seek back to the region start once past its end.
+    // loop region: seek back to the region start once past its end (authoritative
+    // time so the jump fires exactly at the boundary, not on the smoothed clock).
     if (pb.hasLoop.value) {
       const ei = pb.idxOfBar(pb.loopEnd.value)
       const endT = (ei + 1 < pb.midiBarTimes.length) ? pb.midiBarTimes[ei + 1] : midiDur.value
-      if (midiCur.value >= endT - 0.01) {
+      if (auth >= endT - 0.01) {
         midiLiveSeek(midiBarTime(pb.loopStart.value))
       }
-    } else if (pb.isPattern.value && midiDur.value > 0 && midiCur.value >= midiDur.value - 0.08) {
+    } else if (pb.isPattern.value && midiDur.value > 0 && auth >= midiDur.value - 0.08) {
       // patterns loop the whole file forever — seek back just before the end so
       // the sequencer doesn't pause on reaching it.
       midiLiveSeek(0)

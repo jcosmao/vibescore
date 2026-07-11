@@ -396,7 +396,14 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     // tick -> seconds on the file's own timeline (accounts for tempo changes).
     ticksToSeconds(ticks) { return mid.midiTicksToSeconds(ticks) },
     get duration() { return seq.duration || mid.duration || 0 },
+    // Authoritative playback time (audio-clock based). Use for sync/warp/loop
+    // logic that must line up with the MP3 overrides.
     get currentTime() { return seq.currentTime },
+    // Smoothed playback time for VISUALS ONLY: seq.currentTime advances in the
+    // worklet's coarse steps (audio-block cadence), which makes a per-frame cursor
+    // stutter. currentHighResolutionTime interpolates it with performance.now(),
+    // correcting slowly toward the audio clock. Stateful — read once per frame.
+    get visualTime() { return seq.currentHighResolutionTime },
     setLoop(on) { seq.loopCount = on ? -1 : 0 }, // -1 = infinite
     setTempo(rate) { seq.playbackRate = Math.max(0.25, Math.min(3, rate || 1)) },
     // Master mastering controls. Gain rides the bus before the limiter; reverb/
