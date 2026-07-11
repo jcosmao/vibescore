@@ -291,7 +291,6 @@ function fitLyrics(el) {
 }
 const vLyricfit = {
   mounted(el) {
-    el.__sig = el.textContent
     fitLyrics(el)
     // Re-fit once the web font swaps in: glyph widths change after load, and a
     // stale (fallback-font) measurement under-spaces the syllables so they
@@ -299,8 +298,11 @@ const vLyricfit = {
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitLyrics(el))
     const ro = new ResizeObserver(() => fitLyrics(el)); ro.observe(el); el.__ro = ro
   },
-  // only re-fit when the syllables themselves changed (track/song switch)
-  updated(el) { if (el.textContent !== el.__sig) { el.__sig = el.textContent; fitLyrics(el) } },
+  // Re-fit after every patch: fitLyrics owns `left` (no reactive binding
+  // restores it), so a re-render that leaves the px positions untouched is fine,
+  // but one that reorders/replaces syllables needs a fresh pass. It's idempotent
+  // and the lane patches rarely (only on a track/song switch).
+  updated(el) { fitLyrics(el) },
   unmounted(el) { if (el.__ro) el.__ro.disconnect() },
 }
 </script>
@@ -356,11 +358,13 @@ const vLyricfit = {
         </div>
       </div>
       <!-- lyric lane for the whole line: onset-placed words, de-overlapped by
-           v-lyricfit across bar boundaries; karaoke colours via paintFrame -->
+           v-lyricfit across bar boundaries; karaoke colours via paintFrame.
+           NOTE: `left` is owned entirely by fitLyrics (written in px). It must NOT
+           be a reactive :style binding — Vue would re-apply the raw onset % on any
+           re-render, reverting the de-overlap so close syllables pile up again. -->
       <div class="linelyrics" v-if="lineLyrics[li].length" v-lyricfit>
         <span v-for="(ly, yi) in lineLyrics[li]" :key="yi" class="syl"
-          :data-left="ly.left" :data-bar="ly.bar" :data-frac="ly.frac.toFixed(4)"
-          :style="{ left: ly.left + '%' }">{{ ly.text }}</span>
+          :data-left="ly.left" :data-bar="ly.bar" :data-frac="ly.frac.toFixed(4)">{{ ly.text }}</span>
       </div>
     </div>
     <div class="tab-legend muted">
