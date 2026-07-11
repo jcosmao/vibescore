@@ -293,8 +293,8 @@ const {
   speed, setSpeed, tabs, activeVariant, selectVariant, addVariant, removeVariant,
   onLoadTrack, removeTrack, markSection, clearMarker, setMarker,
   theoTime, fmtTime,
-  audioPos, seekAudio, getBuffer, ensureBuffers, beatsPerBar, seekPeaks,
-  sectionMarks, sectionColors, loopRange, loopFromRange, jumpTo,
+  audioPos, seekAudio, seekIndex, getBuffer, ensureBuffers, beatsPerBar, seekPeaks,
+  sectionMarks, sectionColors, loopRange, loopFromRange, loopFromBars, jumpTo,
   hasMidi, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
   midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
   setMidiVolume, setMidiReverb, setMidiChorus, setMidiPan, setMidiOctave, setMidiProgram, gmInstruments, refreshMidiChannels, moveMidiChannel,
@@ -345,6 +345,19 @@ const chordsByBar = computed(() => flatBars.value.map((b) => {
 const sectionsByBar = computed(() => flatBars.value.map((b) => b.section || ''))
 // same per-bar section names resolved to their color (for the tab's tags)
 const sectionColorByBar = computed(() => flatBars.value.map((b) => (b.section ? sectionColors.value[b.section] || '' : '')))
+// loop region as play-order bar indices (the tab shades that span); null = none
+const loopIdxRange = computed(() => {
+  if (!hasLoop.value) return null
+  const fb = flatBars.value
+  let a = -1, b = -1
+  fb.forEach((bar, i) => {
+    if (bar.absBar >= loopStart.value && bar.absBar <= loopEnd.value) {
+      if (a < 0) a = i
+      b = i
+    }
+  })
+  return a < 0 ? null : { a, b }
+})
 async function toggleTab() {
   tabMode.value = !tabMode.value
   if (tabMode.value && !tabData.value && (props.songId != null || props.publicToken)) {
@@ -365,6 +378,11 @@ function toggleTabTrack(i) {
 function onTabSeek(barIdx, frac = 0) {
   const fb = flatBars.value
   if (barIdx >= 0 && barIdx < fb.length) seekIndex(barIdx + frac)
+}
+// Drag across tab bars -> set the loop region (play-order indices).
+function onTabLoop(a, b) {
+  loopFromBars(a, b)
+  loopEnabled.value = true
 }
 
 // --- instrument picker (General MIDI + every uploaded soundfont) ---------- //
@@ -1319,7 +1337,8 @@ function tokenizeRow(row) {
     :tracks="tabTracks" :chords-by-bar="chordsByBar" :lyrics="(tabData && tabData.lyrics) || []"
     :sections-by-bar="sectionsByBar" :section-color-by-bar="sectionColorByBar"
     :current-bar-idx="currentBarIdx" :playhead-frac="playheadFrac"
-    :playing="playing" :autoscroll="autoscroll" @seek="onTabSeek" />
+    :loop-range="loopIdxRange"
+    :playing="playing" :autoscroll="autoscroll" @seek="onTabSeek" @loop="onTabLoop" />
 
   <template v-if="!tabMode">
   <div class="section" v-for="(sec, si) in view.sections" :key="si">

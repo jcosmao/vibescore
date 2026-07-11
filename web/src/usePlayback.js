@@ -763,6 +763,13 @@ export function usePlayback({ props, view, meta, emit }) {
     })())
     setLoopRegion(barOf(Math.min(tA, tB)), barOf(Math.max(tA, tB)))
   }
+  // set the loop from a pair of play-order bar indices (dragged across the tab)
+  function loopFromBars(iA, iB) {
+    const fb = flatBars.value
+    if (!fb.length) return
+    const clamp = (i) => Math.max(0, Math.min(fb.length - 1, i))
+    setLoopRegion(fb[clamp(iA)].absBar, fb[clamp(iB)].absBar)
+  }
 
   // Position on the AUDIO timeline whatever the source: the sync editor draws its
   // playhead over the spectrogram with this. For MIDI, map the sequencer position
@@ -2362,7 +2369,7 @@ export function usePlayback({ props, view, meta, emit }) {
     // access to the decoded stems for the spectrogram.
     audioPos, indexToTime, timeToIndex, beatsPerBar, seekAudio, seekIndex, seekPeaks,
     // section labels on the transport timeline + loop-as-time-range helpers
-    sectionMarks, sectionColors, loopRange, loopFromRange, jumpTo,
+    sectionMarks, sectionColors, loopRange, loopFromRange, loopFromBars, jumpTo,
     getBuffer: (tid) => buffers.get(tid) || null,
     ensureBuffers: () => loadBuffers(),
     // MIDI backing

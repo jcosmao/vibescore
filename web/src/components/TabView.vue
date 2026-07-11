@@ -18,8 +18,9 @@ const props = defineProps({
   playing: { type: Boolean, default: false },
   autoscroll: { type: Boolean, default: true },
   barsPerLine: { type: Number, default: 4 },
+  loopRange: { type: Object, default: null }, // { a, b } play-order bar indices, inclusive
 })
-const emit = defineEmits(['seek']) // (play-order bar index, fraction within the bar)
+const emit = defineEmits(['seek', 'loop']) // seek:(barIdx, frac) · loop:(idxA, idxB)
 
 const staffStrings = computed(() =>
   props.tracks.reduce((m, t) => Math.max(m, t.tuning.length), 0) || 6)
@@ -157,6 +158,15 @@ function collectDom() {
     sylsByLine.push(arr)
   }
   paintFrame(props.playheadFrac, true)
+  paintLoop()
+}
+// shade the bars inside the loop region (imperative: rare change, no re-render)
+function paintLoop() {
+  const lr = props.loopRange
+  for (const [idx, entry] of barByIdx) {
+    const on = lr != null && idx >= lr.a && idx <= lr.b
+    entry.el.classList.toggle('inloop', on)
+  }
 }
 // diff-based karaoke: only touch classList when a syllable's state changes
 function paintLine(arr, cur, f, on) {
@@ -198,6 +208,7 @@ function paintFrame(f, all = false) {
 watch(() => props.playheadFrac, (f) => paintFrame(f))
 watch(() => props.currentBarIdx, () => paintFrame(props.playheadFrac))
 watch(() => props.playing, () => paintFrame(props.playheadFrac, true))
+watch(() => props.loopRange, () => paintLoop(), { deep: true })
 // re-collect when the rendered content actually changes (track/song switch)
 watch([lines, lineLyrics], () => nextTick(collectDom))
 onMounted(() => nextTick(collectDom))
@@ -211,11 +222,35 @@ watch(() => lineOf(props.currentBarIdx), (nl, ol) => {
     if (e) e.el.scrollIntoView({ block: 'center', behavior: 'smooth' })
   })
 })
-// click anywhere in a bar: seek to that exact spot (bar + fraction)
-function onBarClick(bar, e) {
-  const r = e.currentTarget.getBoundingClientRect()
-  const frac = r.width > 0 ? Math.max(0, Math.min(0.999, (e.clientX - r.left) / r.width)) : 0
-  emit('seek', bar.idx, frac)
+// Pointer interaction on the staff: a plain click seeks to the exact spot
+// (bar + fraction); a drag across bars selects a loop region. Bars carry
+// data-idx, so we resolve the bar under the pointer from the event target.
+let dragAnchor = -1  // play-order idx where a drag started (-1 = none)
+function barIdxAt(e) {
+  const el = e.target.closest ? e.target.closest('.bar') : null
+  return el ? Number(el.dataset.idx) : -1
+}
+function onStaffDown(e) {
+  if (e.button !== 0) return
+  dragAnchor = barIdxAt(e)
+}
+function onStaffMove(e) {
+  if (dragAnchor < 0) return
+  const i = barIdxAt(e)
+  if (i >= 0 && i !== dragAnchor) emit('loop', dragAnchor, i) // live update while dragging
+}
+function onStaffUp(e) {
+  if (dragAnchor < 0) return
+  const i = barIdxAt(e)
+  const bar = barByIdx.get(dragAnchor)
+  if (i === dragAnchor && bar) { // no drag -> seek to the clicked fraction
+    const r = bar.el.getBoundingClientRect()
+    const frac = r.width > 0 ? Math.max(0, Math.min(0.999, (e.clientX - r.left) / r.width)) : 0
+    emit('seek', dragAnchor, frac)
+  } else if (i >= 0) {
+    emit('loop', dragAnchor, i)
+  }
+  dragAnchor = -1
 }
 
 // --- lyric collision avoidance --------------------------------------------- //
@@ -223,27 +258,31 @@ function onBarClick(bar, e) {
 // their (nowrap) boxes overlap. This pass keeps the onset position but nudges any
 // syllable right so it never overlaps the previous one. Onset positions are static
 // per bar, so it runs on mount + on width changes (ResizeObserver) — NOT per frame.
+const LYR_GAP = 4 // min px between adjacent syllable boxes
 function fitLyrics(el) {
   const W = el.clientWidth || 1
   const kids = [...el.children]
+  if (!kids.length) return
+  // Forward pass: keep each syllable at its musical onset, but push it right so
+  // it never overlaps the previous one. Order is preserved; onsets only drift
+  // right, which is fine — approximate placement beats overlapping text.
   let prevRight = -Infinity
   for (const k of kids) {
     const pct = parseFloat(k.dataset.left || '0')
     let leftPx = (pct / 100) * W
-    if (leftPx < prevRight + 3) leftPx = prevRight + 3 // min 3px gap
+    if (leftPx < prevRight + LYR_GAP) leftPx = prevRight + LYR_GAP
     k.style.left = leftPx + 'px'
     prevRight = leftPx + k.offsetWidth
   }
-  // clamp back INSIDE the bar (right-to-left): a syllable near the bar end must
-  // not spill over the next bar's lane — bunch up against the bar edge instead.
-  let nextLeft = W + 2
-  for (let i = kids.length - 1; i >= 0; i--) {
-    const k = kids[i]
-    let left = parseFloat(k.style.left) || 0
-    const kw = k.offsetWidth
-    if (left + kw > nextLeft - 3) left = Math.max(0, nextLeft - 3 - kw)
-    k.style.left = left + 'px'
-    nextLeft = left
+  // If the run spilled past the line end, slide the WHOLE run left by the
+  // overflow (never below 0) — this shifts without re-introducing overlaps, so
+  // the last word tucks back inside the line.
+  const last = kids[kids.length - 1]
+  const overflow = (parseFloat(last.style.left) + last.offsetWidth) - W
+  if (overflow > 0) {
+    const firstLeft = parseFloat(kids[0].style.left)
+    const shift = Math.min(overflow, firstLeft) // don't push the first past 0
+    if (shift > 0) for (const k of kids) k.style.left = (parseFloat(k.style.left) - shift) + 'px'
   }
 }
 const vLyricfit = {
@@ -259,11 +298,11 @@ const vLyricfit = {
     <!-- single playback cursor for the whole tab, moved imperatively -->
     <i class="cursor" ref="cursorEl" style="display: none" />
     <div class="line" v-for="(ln, li) in lines" :key="li">
-      <div class="staff" :style="{ '--strings': staffStrings }">
+      <div class="staff" :style="{ '--strings': staffStrings }"
+        @pointerdown="onStaffDown" @pointermove="onStaffMove" @pointerup="onStaffUp" @pointerleave="onStaffUp">
         <div
           v-for="(bar, bxi) in ln" :key="bar.idx"
           class="bar" :data-idx="bar.idx"
-          @click="onBarClick(bar, $event)"
           :title="'Bar ' + (bar.idx + 1)"
         >
           <!-- structure lane: a tag (Intro / Verse / Chorus / Solo…) on a section's
@@ -341,6 +380,7 @@ const vLyricfit = {
   font-size: 11px; font-weight: 600; line-height: 1; color: var(--muted); }
 .bar { flex: 1; cursor: pointer; }
 .bar:last-child .grid { border-right: 1px solid var(--border); }
+.bar.inloop .grid { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 /* the fret grid (string lines) */
 .grid { position: relative; height: calc(var(--strings) * 16px); border-left: 1px solid var(--border); }
 .sline { position: absolute; left: 0; right: 0; height: 1px; background: var(--border); transform: translateY(-50%); }
