@@ -169,6 +169,7 @@ func (s *Server) Register(e *echo.Echo) {
 		"/api/config":               true, // admin: set MIDI generation defaults
 		"/api/soundfont/upload":     true, // admin: upload a soundfont
 		"/api/soundfont/select":     true, // admin: set the global default
+		"/api/soundfont/kind":       true, // admin: classify a font gm/specific
 		"/api/soundfont/file/:name": true, // DELETE is admin (GET is open: handled first)
 	}, map[string]bool{
 		// read-only callers may trigger MIDI generation so they can play a song
@@ -218,6 +219,7 @@ func (s *Server) Register(e *echo.Echo) {
 	g.GET("/soundfont/jobs", s.soundfontJobs)
 	g.POST("/soundfont/upload", s.uploadSoundfont)
 	g.POST("/soundfont/select", s.selectSoundfont)
+	g.POST("/soundfont/kind", s.setSoundfontKind)
 	g.POST("/soundfont/tags", s.setSoundfontTags)
 	g.POST("/soundfont/rename", s.renameSoundfont)
 	g.GET("/presets/channel", s.listChannelPresets)
@@ -1022,10 +1024,15 @@ func (s *Server) selectedSoundfont() string {
 	if b, err := os.ReadFile(s.selPath()); err == nil {
 		name := strings.TrimSpace(string(b))
 		for _, f := range list {
-			if f == name {
+			// a persisted default that has since been reclassified as specific
+			// (override-only) no longer qualifies — fall through to a GM font.
+			if f == name && s.kindOf(name, s.loadSfMeta()) == "gm" {
 				return name
 			}
 		}
+	}
+	if gm := s.firstGMSoundfont(); gm != "" {
+		return gm
 	}
 	return list[0]
 }
@@ -1036,6 +1043,7 @@ func (s *Server) soundfontList(c echo.Context) error {
 		"files":    s.listSoundfonts(),
 		"selected": s.selectedSoundfont(),
 		"tags":     s.soundfontTags(),
+		"kinds":    s.soundfontKinds(),
 	})
 }
 
@@ -1047,6 +1055,7 @@ func (s *Server) soundfontInfo(c echo.Context) error {
 		"selected": sel,
 		"files":    s.listSoundfonts(),
 		"tags":     s.soundfontTags(),
+		"kinds":    s.soundfontKinds(),
 	})
 }
 
@@ -1067,6 +1076,10 @@ func (s *Server) selectSoundfont(c echo.Context) error {
 	}
 	if !ok {
 		return echo.NewHTTPError(http.StatusBadRequest, "unknown soundfont")
+	}
+	// only a full GM font may be the global default; subset fonts are override-only.
+	if s.kindOf(body.Name, s.loadSfMeta()) != "gm" {
+		return echo.NewHTTPError(http.StatusBadRequest, "this soundfont is a subset (override-only) and cannot be the default")
 	}
 	if s.selPath() == "" {
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "storage not configured")

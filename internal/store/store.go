@@ -266,9 +266,11 @@ func (s *Store) AuditLog(user string, limit, offset int) ([]AuditEntry, int, err
 		args = append(args, user)
 	}
 	total := 0
+	// #nosec G202 -- `where` is a constant (""/ " WHERE user = ?"); the user value is a bound "?" in args.
 	if err := s.db.QueryRow(`SELECT COUNT(*) FROM audit_log`+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
+	// #nosec G202 -- `where` is a constant (""/ " WHERE user = ?"); the user value is a bound "?" in args.
 	rows, err := s.db.Query(`SELECT id, ts, user, ip, method, path, status FROM audit_log`+where+
 		` ORDER BY id DESC LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if err != nil {
@@ -286,6 +288,7 @@ func (s *Store) AuditExport(user string) ([]AuditEntry, error) {
 		where = " WHERE user = ?"
 		args = append(args, user)
 	}
+	// #nosec G202 -- `where` is a constant (""/ " WHERE user = ?"); the user value is a bound "?" in args.
 	rows, err := s.db.Query(`SELECT id, ts, user, ip, method, path, status FROM audit_log`+where+` ORDER BY id DESC`, args...)
 	if err != nil {
 		return nil, err

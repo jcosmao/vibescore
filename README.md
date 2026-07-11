@@ -27,9 +27,12 @@ grid, and chords aligned above the lyrics — all colored by scale degree.
   the bars. The transport is tinted by the active source (MIDI/track) and view
   (chords/tab); in tab mode a section strip sits right above it.
 - **In-browser MIDI synth** (SpessaSynth): upload **.sf2 / .sf3 / .dls** sound
-  banks (SFZ isn't supported by the synth — convert to sf2 with Polyphone),
-  switch the global default, and pick any preset of any uploaded bank per
-  mixer channel via a fuzzy-search modal. Each channel also has a **pedalboard
+  banks (SFZ isn't supported by the synth — convert to sf2 with Polyphone).
+  Fonts are typed **GM** (a full General-MIDI set — eligible as the one global
+  default that renders every song) or **specific** (a subset: one voice/
+  instrument — override-only, never the default); the type auto-detects from the
+  preset coverage and can be forced in Config. Pick any preset of any uploaded
+  bank per mixer channel via a fuzzy-search modal. Each channel also has a **pedalboard
   insert** (FX button): comp/sustain → boost/crunch drive → delay, patched into
   that channel's audio path only, each pedal toggleable with its own knobs.
   A row's whole sound (instrument + sends + pedalboard) can be saved as a

@@ -35,7 +35,7 @@ func readChunkHeader(r io.Reader) (id string, size uint32, err error) {
 // just `pdta/phdr`, so it never loads the whole (potentially huge) file. The pdta
 // layout is identical in .sf2 and .sf3 — only sample encoding differs.
 func parseSoundfontPresets(path string) ([]sfPreset, error) {
-	f, err := os.Open(path) // #nosec G304 -- path is built from a vetted soundfont name
+	f, err := os.Open(path) // #nosec G304 G703 -- path is built from a vetted (listed) soundfont name
 	if err != nil {
 		return nil, err
 	}

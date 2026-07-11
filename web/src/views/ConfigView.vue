@@ -1,8 +1,8 @@
 <script setup>
 // Global configuration (admin): the default MIDI soundfont and reindexing.
 // More settings will land here later.
-import { ref, onMounted, onUnmounted } from 'vue'
-import { reindex, reindexStatus, clearCache, prefetchSoundfont, soundfontInfo, selectSoundfont, uploadSoundfont, deleteSoundfont, soundfontJobs, getMidiConfig, setMidiConfig, fetchAuditLog, auditDownloadUrl } from '../api.js'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { reindex, reindexStatus, clearCache, prefetchSoundfont, soundfontInfo, selectSoundfont, setSoundfontKind, uploadSoundfont, deleteSoundfont, soundfontJobs, getMidiConfig, setMidiConfig, fetchAuditLog, auditDownloadUrl } from '../api.js'
 import { auth } from '../auth.js'
 
 // --- MIDI generation defaults ----------------------------------------------
@@ -73,9 +73,18 @@ async function onUploadSf(e) {
   catch (err) { alert(String(err)) }
   finally { sfBusy.value = false }
 }
-async function onDeleteSf() {
-  if (!sf.value.selected || !confirm('Delete soundfont ' + sf.value.selected + '?')) return
-  try { await deleteSoundfont(sf.value.selected); await refreshSf(); prefetchSoundfont() }
+async function onDeleteSf(name) {
+  const target = name || sf.value.selected
+  if (!target || !confirm('Delete soundfont ' + target + '?')) return
+  try { await deleteSoundfont(target); await refreshSf(); prefetchSoundfont() }
+  catch (err) { alert(String(err)) }
+}
+// a font's effective kind: 'gm' (full set, default-eligible) or 'specific'
+// (subset, override-only). Only GM fonts appear in the default selector.
+const kindOf = (f) => (sf.value.kinds && sf.value.kinds[f]) || 'gm'
+const gmFiles = computed(() => (sf.value.files || []).filter((f) => kindOf(f) === 'gm'))
+async function onSetKind(name, kind) {
+  try { await setSoundfontKind(name, kind); await refreshSf(); prefetchSoundfont() }
   catch (err) { alert(String(err)) }
 }
 
@@ -116,16 +125,16 @@ onUnmounted(() => poll && clearInterval(poll))
     <template v-else>
       <section>
         <h3>Default MIDI soundfont</h3>
-        <p class="muted small">The soundfont used to render MIDI playback (can be overridden per song).</p>
+        <p class="muted small">The GM soundfont used to render every song's MIDI. Subset fonts
+          (a voice, one instrument…) are <b>override-only</b> — pick them per channel in a song's mixer.</p>
         <div class="row">
-          <select v-if="sf.files.length" :value="sf.selected" @change="onSelectSf">
-            <option v-for="f in sf.files" :key="f" :value="f">{{ f }}</option>
+          <select v-if="gmFiles.length" :value="sf.selected" @change="onSelectSf">
+            <option v-for="f in gmFiles" :key="f" :value="f">{{ f }}</option>
           </select>
-          <span v-else class="muted">no soundfont installed</span>
+          <span v-else class="muted">no GM soundfont installed</span>
           <label class="btn" :class="{ busy: sfBusy }">Upload .sf2/.sf3/.dls
             <input type="file" accept=".sf2,.sf3,.dls" @change="onUploadSf" hidden />
           </label>
-          <button v-if="sf.selected" class="btn danger" @click="onDeleteSf">Delete selected</button>
         </div>
         <label class="chk"><input type="checkbox" v-model="convertSf2" />
           Compress uploaded .sf2 to .sf3 (Ogg Vorbis — much smaller; runs in the background)</label>
@@ -138,6 +147,24 @@ onUnmounted(() => poll && clearInterval(poll))
             <span class="st">{{ j.state === 'converting' ? 'compressing to .sf3…' : (j.state === 'done' ? 'compressed' : ('failed: ' + (j.error || ''))) }}</span>
           </li>
         </ul>
+        <!-- font library: classify each font (GM = default-eligible, Specific =
+             override-only) and delete unused ones. Kind auto-detects from the
+             preset coverage; the selector forces it. -->
+        <table class="sflist" v-if="sf.files.length">
+          <thead><tr><th>soundfont</th><th>type</th><th></th></tr></thead>
+          <tbody>
+            <tr v-for="f in sf.files" :key="f" :class="{ sel: f === sf.selected }">
+              <td class="nowrap">{{ f }}<span v-if="f === sf.selected" class="pill">default</span></td>
+              <td>
+                <select :value="kindOf(f)" @change="onSetKind(f, $event.target.value)" title="GM = full set (default-eligible); Specific = subset (override-only)">
+                  <option value="gm">GM (full)</option>
+                  <option value="specific">Specific (override-only)</option>
+                </select>
+              </td>
+              <td><button class="btn danger sm" @click="onDeleteSf(f)">Delete</button></td>
+            </tr>
+          </tbody>
+        </table>
       </section>
 
       <section>
@@ -215,6 +242,14 @@ onUnmounted(() => poll && clearInterval(poll))
 .audit .pathcell { font-family: ui-monospace, monospace; word-break: break-all; }
 .audit tr.err td { color: #e2555a; }
 .config .btn.danger:hover { border-color: #e2555a; color: #e2555a; }
+.config .btn.sm { padding: 3px 10px; font-size: 12px; }
+/* soundfont library list */
+.sflist { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 13px; }
+.sflist th { text-align: left; color: var(--muted); font-weight: 600; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--border); }
+.sflist td { padding: 5px 8px 5px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 45%, transparent); vertical-align: middle; }
+.sflist .nowrap { white-space: nowrap; }
+.sflist tr.sel td { font-weight: 600; }
+.sflist .pill { margin-left: 8px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: 1px 7px; }
 .config .chk { display: flex; align-items: center; gap: 7px; margin-top: 10px; font-size: 13px; color: var(--muted); cursor: pointer; }
 .config .jobs { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-direction: column; gap: 4px; }
 .config .jobs li { display: flex; align-items: center; gap: 8px; font-size: 13px; }

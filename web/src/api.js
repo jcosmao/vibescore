@@ -214,10 +214,16 @@ export function soundfontFileUrl(name) {
   return '/api/soundfont/file/' + encodeURIComponent(name)
 }
 export function soundfontInfo() {
-  return getJSON('/api/soundfont/info', 'soundfont info failed') // { present, selected, files, tags: { name: [..] } }
+  // { present, selected, files, tags: { name: [..] }, kinds: { name: 'gm'|'specific' } }
+  return getJSON('/api/soundfont/info', 'soundfont info failed')
 }
 export function renameSoundfont(from, to) {
   return getJSON('/api/soundfont/rename', 'soundfont rename failed', jsonOpts({ from, to })) // { files, selected, tags }
+}
+// Admin: classify a font. kind 'gm' = full set (default-eligible), 'specific' =
+// subset (override-only), '' or 'auto' = auto-detect from preset coverage.
+export function setSoundfontKind(name, kind) {
+  return getJSON('/api/soundfont/kind', 'soundfont kind failed', jsonOpts({ name, kind })) // { kinds }
 }
 // Admin: audit trail of mutating actions (user / ip / path / status). A non-empty
 // `user` filters to that user; the response also lists the distinct users.

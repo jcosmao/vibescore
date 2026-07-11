@@ -300,9 +300,8 @@ const {
   setMidiVolume, setMidiReverb, setMidiChorus, setMidiPan, setMidiOctave, setMidiProgram, gmInstruments, refreshMidiChannels, moveMidiChannel,
   setMidiBrightness, setMidiDecay, setMidiPedal, resetMidiChannel,
   channelPresets, saveChannelPresetAs, removeChannelPreset, applyChannelPreset,
-  soundfontList, soundfontSel, soundfontBusy, loadSoundfonts, switchSoundfont,
+  soundfontSel, loadSoundfonts, // font label + global default (no per-song switcher)
   soundfontCatalog, setChannelInstrument, shortFont,
-  midiFx,
   loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
   togglePlay, restart, onBarClick, navBar, navSection,
   playheadFrac, currentBarIdx, flatBars,
@@ -599,6 +598,25 @@ const busy = computed(() => loading.value || midiLoading.value)
 // per-song MIDI regeneration: humanizer on/off (one engine, so no engine picker)
 const regenHuman = ref(true)
 onMounted(() => { if (!props.publicToken) loadSoundfonts() })
+
+// --- VU meters: imperative per-frame painting ------------------------------ //
+// The MIDI/backing mixers refresh their level meters every animation frame. A
+// reactive width binding made the whole mixer row re-render each frame, which
+// dismissed an open native <select> (channel preset) or instrument picker the
+// instant playback advanced. Instead paint the fills straight to the DOM from a
+// watcher (watchers don't trigger re-render), so open dropdowns stay put.
+const midiMixerEl = ref(null)
+const trackMixerEl = ref(null)
+function paintVU(rootEl, levels, attr) {
+  const root = rootEl.value
+  if (!root) return
+  for (const el of root.querySelectorAll('.vu-fill[' + attr + ']')) {
+    const lvl = levels[el.getAttribute(attr)] || 0
+    el.style.width = Math.round(lvl * 100) + '%'
+  }
+}
+watch(midiLevels, (lv) => paintVU(midiMixerEl, lv, 'data-vg'))
+watch(trackLevels, (lv) => paintVU(trackMixerEl, lv, 'data-vt'))
 
 // Whether the caller may modify/delete a given stem: admins (and the
 // single-user/local case) can touch any; an RW user only their own uploads.
@@ -1078,34 +1096,22 @@ function tokenizeRow(row) {
     <p v-if="!hasMidi && !midiLoading" class="muted small">
       No MIDI yet — Regenerate below, or upload one with “Replace .mid”.
     </p>
-    <div class="trow fields">
-      <label class="sfpick" title="Soundfont used to render MIDI playback">SoundFont
-        <select v-if="soundfontList.length" :value="soundfontSel"
-          @change="switchSoundfont($event.target.value)" :disabled="soundfontBusy || midiLoading">
-          <option v-for="f in soundfontList" :key="f" :value="f">{{ f }}</option>
-        </select>
-        <span v-else class="muted">none installed</span>
-      </label>
-      <span v-if="midiLoading || soundfontBusy" class="muted">Loading soundfont…</span>
+    <div class="trow fields" v-if="midiLoading || midiErr">
+      <span v-if="midiLoading" class="muted">Loading soundfont…</span>
       <span v-if="midiErr" class="midi-err">{{ midiErr }}</span>
-    </div>
-    <!-- master EQ/FX (output volume lives on the floating bar's second line) -->
-    <div class="midi-master">
-      <span class="mk"><Knob :model-value="midiFx.bass" @update:model-value="midiFx.bass = $event" :min="0" :max="127" :default="64" color="var(--deg-4)" title="Master bass — low-shelf cut/boost" /><b>Bass</b></span>
-      <span class="mk"><Knob :model-value="midiFx.tone" @update:model-value="midiFx.tone = $event" :min="0" :max="127" :default="64" color="var(--deg-2)" title="Master tone — left darker, right brighter" /><b>Tone</b></span>
-      <span class="mk"><Knob :model-value="midiFx.reverb" @update:model-value="midiFx.reverb = $event" :min="0" :max="2" :default="1" title="Master reverb" /><b>Rev</b></span>
-      <span class="mk"><Knob :model-value="midiFx.chorus" @update:model-value="midiFx.chorus = $event" :min="0" :max="2" :default="1" title="Master chorus" /><b>Cho</b></span>
     </div>
     <div class="midi-headrow"><span></span><span></span><span></span><span></span><span>track</span><span>instrument</span><span>oct</span><span>vol</span><span>pan</span><span>rev</span><span>cho</span><span>bri</span><span>dec</span><span>fx</span><span></span><span>audio</span></div>
     <!-- per-instrument mixer: colour / mute / solo / VU / instrument / octave / volume / pan / reverb / chorus -->
-    <div class="midi-mixer" v-if="midiChannels.length">
+    <div class="midi-mixer" v-if="midiChannels.length" ref="midiMixerEl">
       <template v-for="(ch, i) in midiChannels" :key="ch.g">
       <div class="mrow" :class="{ off: ch.muted, drop: midiDragIdx != null && midiDragIdx !== i }"
         @dragover.prevent @drop="onMidiDrop(i)">
         <span class="grip" draggable="true" @dragstart="midiDragIdx = i" @dragend="midiDragIdx = null" title="Drag to reorder">⠿</span>
         <button class="chbtn" :class="{ on: ch.muted }" @click="toggleMidiMute(ch.g)" title="Mute">M</button>
         <button class="chbtn" :class="{ on: ch.solo }" @click="toggleMidiSolo(ch.g)" title="Solo">S</button>
-        <span class="vu" :title="'Output level'"><span class="vu-fill" :style="{ width: Math.round((midiLevels[ch.g] || 0) * 100) + '%' }"></span></span>
+        <!-- VU fill painted imperatively (see paintVU): a reactive per-frame level
+             binding re-rendered the row and dismissed any open dropdown/picker. -->
+        <span class="vu" :title="'Output level'"><span class="vu-fill" :data-vg="ch.g"></span></span>
         <span class="pill mtrack" :style="{ background: colorFor(ch.trackName) }" :title="ch.trackName">{{ ch.trackName }}</span>
         <span v-if="ch.drum" class="mname">percussion</span>
         <button v-else class="minst minst-btn" @click="openInstPicker(ch)"
@@ -1267,7 +1273,7 @@ function tokenizeRow(row) {
     <div class="col-title">Backing tracks</div>
     <div class="tpanel-body">
     <div class="tpanel-main">
-    <div class="mixer">
+    <div class="mixer" ref="trackMixerEl">
       <!-- every stem lives here; a stem also bound as a MIDI override stays intact
            (it plays in track mode too) and just gets a 🎹 hint. -->
       <div class="stem" v-for="(t, i) in tracks" :key="t.id" :class="{ drop: dragIdx != null && dragIdx !== i }"
@@ -1275,7 +1281,7 @@ function tokenizeRow(row) {
         <span class="grip" :draggable="cw" @dragstart="dragIdx = i" @dragend="dragIdx = null" title="Drag to reorder">⠿</span>
         <button class="chbtn" :class="{ on: trackMuted[t.id] }" @click="toggleTrackMuted(t.id)" :title="trackMuted[t.id] ? 'Unmute' : 'Mute'">M</button>
         <button class="chbtn" :class="{ on: trackSolo[t.id] }" @click="toggleTrackSolo(t.id)" title="Solo">S</button>
-        <span class="vu" title="Output level"><span class="vu-fill" :style="{ width: Math.round((trackLevels[t.id] || 0) * 100) + '%' }"></span></span>
+        <span class="vu" title="Output level"><span class="vu-fill" :data-vt="t.id"></span></span>
         <input v-if="editingTid === t.id" class="stem-name" :value="trackName[t.id]"
           @input="renameTrack(t.id, $event.target.value)"
           @keydown.enter="commitEditStem(t.id, $event.target.value)" @blur="commitEditStem(t.id, $event.target.value)"
@@ -1987,8 +1993,6 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .loadtrack.disabled { opacity: .4; cursor: not-allowed; }
 .midi-badge { font-size: 10px; font-weight: 700; letter-spacing: .5px; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; }
 .midi-err { color: #e2555a; font-size: 12px; }
-.sfpick { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
-.sfpick select { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; font-size: 12px; max-width: 220px; }
 /* on/off toggle button (humanizer) */
 .toggle { padding: 3px 10px; border: 1px solid var(--border); background: var(--bg); color: var(--muted); border-radius: 7px; cursor: pointer; font-size: 12px; }
 .toggle.on { border-color: var(--accent); color: var(--accent); }
@@ -2108,10 +2112,6 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .ovr-modal-list button:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .ovr-modal-list .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .ovr-modal-empty { color: var(--muted); font-size: 13px; padding: 12px 10px; }
-.midi-master { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; margin: 4px 0 8px; max-width: 560px; }
-.midi-master label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
-.midi-master input[type=range] { width: 110px; }
-.midi-master .mk { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); }
 /* M / S channel buttons — shared by the MIDI and backing-track mixers */
 .chbtn {
   width: 24px; height: 22px; padding: 0; border-radius: 6px; cursor: pointer;

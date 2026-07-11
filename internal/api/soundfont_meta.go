@@ -6,18 +6,40 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/labstack/echo/v4"
 )
 
 // Soundfont metadata sidecar: user tags per file, searchable in the per-track
-// instrument picker (fuzzy search matches "font tags preset"). Lives next to
-// the fonts as <soundfontDir>/soundfont.meta.json:
+// instrument picker (fuzzy search matches "font tags preset"), plus an optional
+// kind override. Lives next to the fonts as <soundfontDir>/soundfont.meta.json:
 //
-//	{ "<filename>": { "tags": ["clean", "guitar"] } }
+//	{ "<filename>": { "tags": ["clean", "guitar"], "kind": "specific" } }
+//
+// kind classifies a font: "gm" = a full General-MIDI set (eligible as the global
+// default); "specific" = a subset (a few instruments / a voice) usable only as a
+// per-channel override, never the default. Empty = auto-detect from the preset
+// coverage. A stored value forces the classification.
 type sfMeta struct {
 	Tags []string `json:"tags,omitempty"`
+	Kind string   `json:"kind,omitempty"` // "", "gm", "specific"
 }
+
+// gmProgramThreshold: a font covering at least this many distinct melodic
+// programs is auto-classified "gm" (a full GM bank has 128). Guitar/vocal subset
+// fonts carry only a handful, so they fall under it and read as "specific".
+const gmProgramThreshold = 24
+
+// autoKind cache: parsing a font's presets is cheap but not free, so remember the
+// result per file, invalidated on mtime change.
+var (
+	sfKindMu    sync.Mutex
+	sfKindCache = map[string]struct {
+		mtime int64
+		kind  string
+	}{}
+)
 
 func (s *Server) sfMetaPath() string { return filepath.Join(s.soundfontDir, "soundfont.meta.json") }
 
@@ -53,6 +75,111 @@ func (s *Server) soundfontTags() map[string][]string {
 		}
 	}
 	return out
+}
+
+// autoKind classifies a font by its melodic-program coverage (cached by mtime).
+// Returns "gm" for a broad set, "specific" for a subset. A parse failure defaults
+// to "gm" so a broken read never silently blocks a font from being the default.
+func (s *Server) autoKind(name string) string {
+	path := filepath.Join(s.soundfontDir, name)
+	fi, err := os.Stat(path) // #nosec G304 G703 -- callers pass a listed soundfont name (validated), never raw input
+	if err != nil {
+		return "gm"
+	}
+	sfKindMu.Lock()
+	if c, ok := sfKindCache[name]; ok && c.mtime == fi.ModTime().UnixNano() {
+		sfKindMu.Unlock()
+		return c.kind
+	}
+	sfKindMu.Unlock()
+
+	kind := "gm"
+	if presets, err := parseSoundfontPresets(path); err == nil {
+		progs := map[int]bool{}
+		for _, p := range presets {
+			if !p.Drum {
+				progs[p.Program] = true
+			}
+		}
+		if len(progs) < gmProgramThreshold {
+			kind = "specific"
+		}
+	}
+	sfKindMu.Lock()
+	sfKindCache[name] = struct {
+		mtime int64
+		kind  string
+	}{fi.ModTime().UnixNano(), kind}
+	sfKindMu.Unlock()
+	return kind
+}
+
+// kindOf returns the effective kind of a font: the sidecar override if set, else
+// the auto-detected kind.
+func (s *Server) kindOf(name string, m map[string]sfMeta) string {
+	if e, ok := m[name]; ok && e.Kind != "" {
+		return e.Kind
+	}
+	return s.autoKind(name)
+}
+
+// soundfontKinds returns the effective kind ("gm" | "specific") of every listed
+// font, for the config UI and the default-selection guard.
+func (s *Server) soundfontKinds() map[string]string {
+	m := s.loadSfMeta()
+	out := map[string]string{}
+	for _, f := range s.listSoundfonts() {
+		out[f] = s.kindOf(f, m)
+	}
+	return out
+}
+
+// firstGMSoundfont returns the first listed font classified "gm" ("" if none),
+// used to fall back when the persisted default is a specific (override-only) font.
+func (s *Server) firstGMSoundfont() string {
+	m := s.loadSfMeta()
+	for _, f := range s.listSoundfonts() {
+		if s.kindOf(f, m) == "gm" {
+			return f
+		}
+	}
+	return ""
+}
+
+// setSoundfontKind stores a font's kind override ("gm" | "specific"); "" or "auto"
+// clears it back to auto-detection.
+func (s *Server) setSoundfontKind(c echo.Context) error {
+	var body struct {
+		Name string `json:"name"`
+		Kind string `json:"kind"`
+	}
+	if err := c.Bind(&body); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
+	}
+	if !s.isListedSoundfont(body.Name) {
+		return echo.NewHTTPError(http.StatusBadRequest, "unknown soundfont")
+	}
+	switch body.Kind {
+	case "", "auto", "gm", "specific": // ok
+	default:
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid kind")
+	}
+	m := s.loadSfMeta()
+	e := m[body.Name]
+	if body.Kind == "" || body.Kind == "auto" {
+		e.Kind = ""
+	} else {
+		e.Kind = body.Kind
+	}
+	if len(e.Tags) == 0 && e.Kind == "" {
+		delete(m, body.Name)
+	} else {
+		m[body.Name] = e
+	}
+	if err := s.saveSfMeta(m); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]any{"kinds": s.soundfontKinds()})
 }
 
 // normTags cleans a tag list: trimmed, deduplicated (case-insensitive), capped
@@ -92,10 +219,12 @@ func (s *Server) setSoundfontTags(c echo.Context) error {
 	}
 	m := s.loadSfMeta()
 	tags := normTags(body.Tags)
-	if len(tags) == 0 {
+	e := m[body.Name]
+	e.Tags = tags // preserve any kind override on the same entry
+	if len(e.Tags) == 0 && e.Kind == "" {
 		delete(m, body.Name)
 	} else {
-		m[body.Name] = sfMeta{Tags: tags}
+		m[body.Name] = e
 	}
 	if err := s.saveSfMeta(m); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
