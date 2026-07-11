@@ -611,8 +611,12 @@ function paintVU(rootEl, levels, attr) {
   const root = rootEl.value
   if (!root) return
   for (const el of root.querySelectorAll('.vu-fill[' + attr + ']')) {
-    const lvl = levels[el.getAttribute(attr)] || 0
-    el.style.width = Math.round(lvl * 100) + '%'
+    // quantise to 1% steps and scaleX (composited, no reflow); skip redundant
+    // writes so an idle meter doesn't touch the DOM every frame.
+    const pct = Math.round((levels[el.getAttribute(attr)] || 0) * 100)
+    if (el.__vu === pct) continue
+    el.__vu = pct
+    el.style.transform = 'scaleX(' + (pct / 100) + ')'
   }
 }
 watch(midiLevels, (lv) => paintVU(midiMixerEl, lv, 'data-vg'))
@@ -1164,7 +1168,11 @@ function tokenizeRow(row) {
         <!-- presets first: this row's whole sound, named + reusable everywhere -->
         <div class="fxpresets" v-if="!publicToken">
           <span class="muted small">Presets</span>
-          <select class="fxpsel" v-model="presetSel" title="Channel presets (instrument + fx, all songs)">
+          <!-- :value + @change, NOT v-model: the sheet re-renders every frame during
+               playback, and v-model's select directive re-runs setSelected on every
+               patch — mutating option.selected each frame flickered the open popup.
+               A :value binding only touches the DOM when presetSel actually changes. -->
+          <select class="fxpsel" :value="presetSel" @change="presetSel = $event.target.value" title="Channel presets (instrument + fx, all songs)">
             <option value="">preset…</option>
             <option v-for="p in channelPresets" :key="p.id" :value="p.id">{{ p.name }}</option>
           </select>
@@ -2075,7 +2083,10 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .midi-headrow span { text-align: center; }
 /* VU meter — shared by the MIDI and backing-track mixers */
 .vu { display: inline-block; width: 34px; height: 8px; border-radius: 3px; background: var(--border); overflow: hidden; }
-.vu .vu-fill { display: block; height: 100%; background: linear-gradient(90deg, var(--deg-1), var(--accent)); transition: width .05s linear; }
+/* full-width bar scaled from the left by paintVU: transform is composited, so the
+   per-frame level update never triggers a layout reflow (a width animation did,
+   and the reflow made an open FX preset dropdown flicker during playback). */
+.vu .vu-fill { display: block; width: 100%; height: 100%; transform-origin: left center; transform: scaleX(0); background: linear-gradient(90deg, var(--deg-1), var(--accent)); transition: transform .05s linear; }
 .midi-mixer .mname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .midi-mixer .mrow.off .mname { opacity: .4; }
 .midi-mixer .mvol { width: 100%; }
