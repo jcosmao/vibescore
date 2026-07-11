@@ -5,7 +5,7 @@
 // grouped per beat, like Ultimate Guitar), and a vertical cursor that glides
 // across the current bar driven by the playback head. GP string index 0 is the
 // LOWEST string (drawn at the bottom).
-import { ref, computed, watch, nextTick, onMounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 
 const props = defineProps({
   tracks: { type: Array, default: () => [] }, // selected track objects (with .color)
@@ -138,6 +138,7 @@ const hasSections = computed(() => props.sectionsByBar.some(Boolean))
 const rootEl = ref(null)
 const cursorEl = ref(null)
 let barByIdx = new Map()   // bar idx -> { el, grid }
+let barGeom = new Map()    // bar idx -> { x, y, w, h } grid box relative to the root
 let sylsByLine = []        // line -> [{ el, bar, frac, sung }]
 let lastActive = -1
 function collectDom() {
@@ -157,8 +158,38 @@ function collectDom() {
     }
     sylsByLine.push(arr)
   }
-  paintFrame(props.playheadFrac, true)
+  measureGeom()
+  paintKaraoke(props.currentBarIdx, true)
+  positionCursor(props.currentBarIdx, props.playheadFrac)
   paintLoop()
+}
+// Cache every bar's grid box RELATIVE to the root (scroll-invariant: both boxes
+// move together, so the difference is stable while the page scrolls). The cursor
+// then positions with pure arithmetic — no per-frame getBoundingClientRect, which
+// forced a synchronous layout reflow every frame and made the cursor stutter.
+// Recomputed only when the layout can actually change (content / resize).
+function measureGeom() {
+  barGeom = new Map()
+  const root = rootEl.value
+  if (!root) return
+  const rr = root.getBoundingClientRect()
+  for (const [idx, entry] of barByIdx) {
+    if (!entry.grid) continue
+    const gr = entry.grid.getBoundingClientRect()
+    barGeom.set(idx, { x: gr.left - rr.left, y: gr.top - rr.top, w: gr.width, h: gr.height })
+  }
+}
+// Place the cursor at play-order bar `idx`, fraction `f` through it. Cheap: one
+// map lookup + a composited transform (no layout read/write).
+function positionCursor(idx, f) {
+  const c = cursorEl.value
+  if (!c) return
+  const g = barGeom.get(idx)
+  if (!g) { c.style.display = 'none'; return }
+  const frac = f < 0 ? 0 : f > 1 ? 1 : f
+  c.style.display = 'block'
+  c.style.height = g.h + 'px'
+  c.style.transform = `translate(${g.x + frac * g.w}px, ${g.y}px)`
 }
 // shade the bars inside the loop region (imperative: rare change, no re-render)
 function paintLoop() {
@@ -179,28 +210,8 @@ function paintLine(arr, cur, on) {
     if (want !== s.sung) { s.el.classList.toggle('sung', want); s.sung = want }
   }
 }
-function paintFrame(f, all = false) {
-  const root = rootEl.value
-  if (!root) return
-  const cur = props.currentBarIdx
-  const entry = barByIdx.get(cur)
-  // repaint all lyric lanes on a bar change (cursor marks the current bar; no
-  // bar-background highlight)
+function paintKaraoke(cur, all = false) {
   if (cur !== lastActive) { lastActive = cur; all = true }
-  // cursor (single absolute element over the whole tab)
-  const c = cursorEl.value
-  if (c) {
-    if (entry && entry.grid) {
-      const rr = root.getBoundingClientRect()
-      const gr = entry.grid.getBoundingClientRect()
-      c.style.display = 'block'
-      c.style.transform = `translate(${gr.left - rr.left + f * gr.width}px, ${gr.top - rr.top}px)`
-      c.style.height = gr.height + 'px'
-    } else {
-      c.style.display = 'none'
-    }
-  }
-  // karaoke: the active line every frame, every line on bar changes only
   const on = props.playing
   if (all) {
     for (const arr of sylsByLine) paintLine(arr, cur, on)
@@ -209,13 +220,47 @@ function paintFrame(f, all = false) {
     if (sylsByLine[li]) paintLine(sylsByLine[li], cur, on)
   }
 }
-watch(() => props.playheadFrac, (f) => paintFrame(f))
-watch(() => props.currentBarIdx, () => paintFrame(props.playheadFrac))
-watch(() => props.playing, () => paintFrame(props.playheadFrac, true))
+// Cursor is driven by its OWN rAF while playing, reading the latest playhead
+// directly each frame. This runs in step with the compositor (unlike a Vue
+// watcher, which fires on the async scheduler flush — decoupled from paint, the
+// other half of the stutter). When paused, the watchers below place it once.
+let cursorRaf = null
+function cursorTick() {
+  if (!props.playing) { cursorRaf = null; return }
+  positionCursor(props.currentBarIdx, props.playheadFrac)
+  paintKaraoke(props.currentBarIdx)
+  cursorRaf = requestAnimationFrame(cursorTick)
+}
+watch(() => props.playing, (p) => {
+  paintKaraoke(props.currentBarIdx, true)
+  if (p) { if (!cursorRaf) cursorRaf = requestAnimationFrame(cursorTick) }
+  else positionCursor(props.currentBarIdx, props.playheadFrac) // settle at the stop point
+})
+// While paused, a seek / bar click still moves the cursor + karaoke; while
+// playing the rAF already owns them, so skip to avoid double work.
+watch(() => props.currentBarIdx, () => {
+  if (props.playing) return
+  positionCursor(props.currentBarIdx, props.playheadFrac)
+  paintKaraoke(props.currentBarIdx)
+})
+watch(() => props.playheadFrac, () => { if (!props.playing) positionCursor(props.currentBarIdx, props.playheadFrac) })
 watch(() => props.loopRange, () => paintLoop(), { deep: true })
 // re-collect when the rendered content actually changes (track/song switch)
 watch([lines, lineLyrics], () => nextTick(collectDom))
-onMounted(() => nextTick(collectDom))
+let geomRO = null
+onMounted(() => nextTick(() => {
+  collectDom()
+  // Re-measure on any layout change of the tab (window resize, font swap, wrap):
+  // the cached geometry would otherwise go stale and misplace the cursor.
+  if (rootEl.value && 'ResizeObserver' in window) {
+    geomRO = new ResizeObserver(() => { measureGeom(); positionCursor(props.currentBarIdx, props.playheadFrac) })
+    geomRO.observe(rootEl.value)
+  }
+}))
+onUnmounted(() => {
+  if (cursorRaf) cancelAnimationFrame(cursorRaf)
+  if (geomRO) geomRO.disconnect()
+})
 // Scroll only when the active line changes (not every bar/frame). A jump of
 // two or more lines is a deliberate navigation (section label, bar click) —
 // follow it even when auto-scroll is off.
@@ -358,7 +403,7 @@ const vLyricfit = {
         </div>
       </div>
       <!-- lyric lane for the whole line: onset-placed words, de-overlapped by
-           v-lyricfit across bar boundaries; karaoke colours via paintFrame.
+           v-lyricfit across bar boundaries; karaoke colours via paintKaraoke.
            NOTE: `left` is owned entirely by fitLyrics (written in px). It must NOT
            be a reactive :style binding — Vue would re-apply the raw onset % on any
            re-render, reverting the de-overlap so close syllables pile up again. -->
