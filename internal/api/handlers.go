@@ -178,6 +178,7 @@ func (s *Server) Register(e *echo.Echo) {
 	g.Use(s.auditMiddleware()) // logs every mutating call (user / ip / path / status)
 	g.GET("/me", s.getMe)
 	g.GET("/admin/audit", s.getAuditLog)
+	g.GET("/admin/audit/download", s.downloadAuditLog)
 	g.GET("/songs", s.searchSongs)
 	g.GET("/songs/:id", s.getSong)
 	g.POST("/songs/upload", s.uploadSong)

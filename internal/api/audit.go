@@ -50,16 +50,43 @@ func (s *Server) auditMiddleware() echo.MiddlewareFunc {
 }
 
 // getAuditLog serves the audit trail (admin only — enforced here because the
-// auth middleware waves all GETs through).
+// auth middleware waves all GETs through). An optional `user` query param filters
+// to one user; the distinct user list is returned alongside so the UI can offer
+// a filter dropdown.
 func (s *Server) getAuditLog(c echo.Context) error {
 	if !s.auth.canAdmin(identityFromCtx(c).Role) {
 		return echo.NewHTTPError(http.StatusForbidden, "admin access required")
 	}
 	limit, _ := strconv.Atoi(c.QueryParam("limit"))
 	offset, _ := strconv.Atoi(c.QueryParam("offset"))
-	entries, total, err := s.st.AuditLog(limit, offset)
+	user := c.QueryParam("user")
+	entries, total, err := s.st.AuditLog(user, limit, offset)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
-	return c.JSON(http.StatusOK, map[string]any{"entries": entries, "total": total})
+	users, err := s.st.AuditUsers()
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]any{"entries": entries, "total": total, "users": users})
+}
+
+// downloadAuditLog streams the full audit trail (optionally one user's) as a JSON
+// file attachment. Admin only.
+func (s *Server) downloadAuditLog(c echo.Context) error {
+	if !s.auth.canAdmin(identityFromCtx(c).Role) {
+		return echo.NewHTTPError(http.StatusForbidden, "admin access required")
+	}
+	user := c.QueryParam("user")
+	entries, err := s.st.AuditExport(user)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	name := "audit-log"
+	if user != "" {
+		name += "-" + user
+	}
+	name += "-" + time.Now().Format("20060102") + ".json"
+	c.Response().Header().Set(echo.HeaderContentDisposition, `attachment; filename="`+name+`"`)
+	return c.JSON(http.StatusOK, entries)
 }

@@ -237,32 +237,79 @@ func (s *Store) AddAudit(e AuditEntry) error {
 	return err
 }
 
-// AuditLog returns entries newest-first plus the total count.
-func (s *Store) AuditLog(limit, offset int) ([]AuditEntry, int, error) {
+// scanAuditRows collects audit rows (in the fixed column order) into a slice.
+func scanAuditRows(rows *sql.Rows) ([]AuditEntry, error) {
+	defer rows.Close()
+	out := []AuditEntry{}
+	for rows.Next() {
+		var e AuditEntry
+		if err := rows.Scan(&e.ID, &e.TS, &e.User, &e.IP, &e.Method, &e.Path, &e.Status); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// AuditLog returns entries newest-first plus the matching total count. A non-empty
+// user restricts both to that user (exact match).
+func (s *Store) AuditLog(user string, limit, offset int) ([]AuditEntry, int, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
 	if offset < 0 {
 		offset = 0
 	}
+	where, args := "", []any{}
+	if user != "" {
+		where = " WHERE user = ?"
+		args = append(args, user)
+	}
 	total := 0
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM audit_log`).Scan(&total); err != nil {
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM audit_log`+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := s.db.Query(`SELECT id, ts, user, ip, method, path, status FROM audit_log ORDER BY id DESC LIMIT ? OFFSET ?`, limit, offset)
+	rows, err := s.db.Query(`SELECT id, ts, user, ip, method, path, status FROM audit_log`+where+
+		` ORDER BY id DESC LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
-	out := []AuditEntry{}
-	for rows.Next() {
-		var e AuditEntry
-		if err := rows.Scan(&e.ID, &e.TS, &e.User, &e.IP, &e.Method, &e.Path, &e.Status); err != nil {
-			return nil, 0, err
-		}
-		out = append(out, e)
+	out, err := scanAuditRows(rows)
+	return out, total, err
+}
+
+// AuditExport returns every audit entry (newest-first), optionally filtered to
+// one user, for a full JSON download. Bounded by the table's own 20 000-row cap.
+func (s *Store) AuditExport(user string) ([]AuditEntry, error) {
+	where, args := "", []any{}
+	if user != "" {
+		where = " WHERE user = ?"
+		args = append(args, user)
 	}
-	return out, total, rows.Err()
+	rows, err := s.db.Query(`SELECT id, ts, user, ip, method, path, status FROM audit_log`+where+` ORDER BY id DESC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	return scanAuditRows(rows)
+}
+
+// AuditUsers lists the distinct users that appear in the audit log, for the
+// activity-log filter.
+func (s *Store) AuditUsers() ([]string, error) {
+	rows, err := s.db.Query(`SELECT DISTINCT user FROM audit_log ORDER BY user`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var u string
+		if err := rows.Scan(&u); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
 }
 
 // migrateDropPath rebuilds the songs table without the legacy `path` column when

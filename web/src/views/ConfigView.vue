@@ -2,7 +2,7 @@
 // Global configuration (admin): the default MIDI soundfont and reindexing.
 // More settings will land here later.
 import { ref, onMounted, onUnmounted } from 'vue'
-import { reindex, reindexStatus, clearCache, prefetchSoundfont, soundfontInfo, selectSoundfont, uploadSoundfont, deleteSoundfont, soundfontJobs, getMidiConfig, setMidiConfig, fetchAuditLog } from '../api.js'
+import { reindex, reindexStatus, clearCache, prefetchSoundfont, soundfontInfo, selectSoundfont, uploadSoundfont, deleteSoundfont, soundfontJobs, getMidiConfig, setMidiConfig, fetchAuditLog, auditDownloadUrl } from '../api.js'
 import { auth } from '../auth.js'
 
 // --- MIDI generation defaults ----------------------------------------------
@@ -17,13 +17,19 @@ async function saveMidiCfg() {
 // --- activity log (admin audit trail) ---------------------------------------
 const audit = ref([])
 const auditTotal = ref(0)
+const auditUsers = ref([]) // distinct users, for the filter dropdown
+const auditUser = ref('')  // active user filter ('' = all)
 async function loadAudit(reset) {
   try {
-    const r = await fetchAuditLog(100, reset ? 0 : audit.value.length)
+    const r = await fetchAuditLog(100, reset ? 0 : audit.value.length, auditUser.value)
     audit.value = reset ? (r.entries || []) : audit.value.concat(r.entries || [])
     auditTotal.value = r.total || 0
+    if (r.users) auditUsers.value = r.users
   } catch (e) { alert(String(e)) }
 }
+// changing the user filter reloads from the top.
+function onAuditUser() { loadAudit(true) }
+function downloadAudit() { window.open(auditDownloadUrl(auditUser.value), '_blank') }
 function fmtTs(ts) {
   const d = new Date(ts * 1000)
   return d.toLocaleDateString() + ' ' + d.toLocaleTimeString()
@@ -152,6 +158,11 @@ onUnmounted(() => poll && clearInterval(poll))
         <p class="muted small">Mutating API actions, newest first (user · IP · action · result). Kept to the last 20 000 entries.</p>
         <div class="row">
           <button class="btn" @click="loadAudit(true)">{{ audit.length ? 'Refresh' : 'Load' }}</button>
+          <select v-if="auditUsers.length" v-model="auditUser" @change="onAuditUser" title="Filter by user">
+            <option value="">All users</option>
+            <option v-for="u in auditUsers" :key="u" :value="u">{{ u }}</option>
+          </select>
+          <button class="btn" v-if="audit.length" @click="downloadAudit">Download JSON</button>
           <span class="muted small" v-if="auditTotal">{{ audit.length }} / {{ auditTotal }}</span>
         </div>
         <table class="audit" v-if="audit.length">
