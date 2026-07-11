@@ -46,7 +46,10 @@ grid, and chords aligned above the lyrics — all colored by scale degree.
   level; the row's volume slider stacks on top).
 - **Global tempo map**: the backing-sync grid (offset / tempo / section markers)
   is the song's one timeline — MIDI playback is rate-warped bar by bar to follow
-  it, so synth channels and MP3 overrides stay locked together. A **waveform
+  it, so synth channels and MP3 overrides stay locked together. The transport
+  shows the map's **average tempo** (total beats over the real timeline, so it
+  matches the song exactly rather than the base bpm), and that overrides the GP's
+  embedded tempo on MIDI too. A **waveform
   sync editor** (🌊 in the mixer panels) shows the
   audio Audacity-style with the bar/beat grid, sections and chords overlaid:
   click a transient to pin the nearest bar there (per-bar tempo-map

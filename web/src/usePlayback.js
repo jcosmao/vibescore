@@ -187,27 +187,45 @@ export function usePlayback({ props, view, meta, emit }) {
   // (and which MP3s play) — re-apply the MIDI mix, which also re-syncs overrides.
   watch(pb.overrideOf, () => { pb.applyMidiMix() })
 
-  // Unified playback tempo (bpm) shared across sources: synth -> generator bpm,
-  // midi -> playback rate, track -> pitch-preserving speed relative to its own bpm.
+  // When the song has a backing tempo map, that map is the ONE timeline (the
+  // MIDI is warped to follow it), so its average tempo is the song's real tempo —
+  // for BOTH sources — overriding the GP's embedded tempo. Falls back to trackBpm
+  // (no markers) then 0.
+  const mapBpm = computed(() => (pb.hasBacking.value ? (pb.avgBpm.value || pb.trackBpm.value) : 0))
+  // the MIDI playback-rate factor (1 = the file's own tempo); when a map is active
+  // it's what the map's average is scaled by.
+  const midiFactor = () => (pb.midiTempo.value > 0 && pb.midiBpm.value > 0 ? pb.midiTempo.value / pb.midiBpm.value : (pb.speed.value || 1))
+  // Unified playback tempo (bpm) shown in the transport. Track: the map average ×
+  // the pitch-preserving speed. MIDI: with a map, the map average × the play
+  // factor (so the number matches the warped playback, not the GP tempo); without
+  // a map, the file's playback bpm.
   const tempo = computed({
     get() {
-      if (pb.source.value === 'midi') return pb.midiTempo.value || Math.round(pb.bpm.value)
-      if (pb.source.value === 'track' && pb.hasBacking.value) return Math.round(pb.trackBpm.value * pb.speed.value)
+      if (pb.source.value === 'midi') {
+        if (mapBpm.value > 0) return Math.round(mapBpm.value * midiFactor())
+        return pb.midiTempo.value || Math.round(pb.bpm.value)
+      }
+      if (pb.source.value === 'track' && pb.hasBacking.value) return Math.round((mapBpm.value || pb.trackBpm.value) * pb.speed.value)
       return pb.bpm.value
     },
     set(v) {
       v = Math.max(20, Math.min(300, Math.round(Number(v)) || 0))
       if (!v) return
-      if (pb.source.value === 'midi') pb.midiTempo.value = v
-      else if (pb.source.value === 'track' && pb.hasBacking.value) pb.setSpeed(v / (pb.trackBpm.value || v))
-      else pb.bpm.value = v
+      if (pb.source.value === 'midi') {
+        // with a map, scale the play factor so map-average × factor = v; the warp
+        // keeps the timeline, this just rides on top. Without a map, set the bpm.
+        if (mapBpm.value > 0) pb.midiTempo.value = Math.round(pb.midiBpm.value * (v / mapBpm.value))
+        else pb.midiTempo.value = v
+      } else if (pb.source.value === 'track' && pb.hasBacking.value) {
+        pb.setSpeed(v / (mapBpm.value || pb.trackBpm.value || v))
+      } else pb.bpm.value = v
     },
   })
   pb.tempo = tempo // the metronome's count-in clicks at this rate
   // the source's "original" tempo, for the reset button.
   const tempoBase = computed(() => {
-    if (pb.source.value === 'midi') return Math.round(pb.midiBpm.value)
-    if (pb.source.value === 'track' && pb.hasBacking.value) return Math.round(pb.trackBpm.value)
+    if (pb.source.value === 'midi') return Math.round(mapBpm.value > 0 ? mapBpm.value : pb.midiBpm.value)
+    if (pb.source.value === 'track' && pb.hasBacking.value) return Math.round(mapBpm.value || pb.trackBpm.value)
     return meta.value.tempo_bpm || 90
   })
   function resetTempo() { tempo.value = tempoBase.value }

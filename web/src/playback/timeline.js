@@ -213,10 +213,26 @@ export function createTimeline(pb) {
     setLoopRegion(fb[clamp(iA)].absBar, fb[clamp(iB)].absBar)
   }
 
+  // Average tempo (bpm) the sync map actually implies at speed 1: total beats
+  // over the whole song divided by its real duration on the audio timeline. With
+  // section markers the per-segment tempo varies, so this weighted average is the
+  // song's true tempo — not `trackBpm`, which is only the base bar length used
+  // BETWEEN anchors. 0 until the grid has bars. offset cancels (it shifts both
+  // ends equally), so the value is offset-independent.
+  const avgBpm = computed(() => {
+    const fb = flatBars.value
+    if (!fb.length) return 0
+    const dur = indexToTime(fb.length) - indexToTime(0)
+    if (!(dur > 0)) return 0
+    let beats = 0
+    for (const b of fb) beats += parseSig(b.sig || '4/4')[0]
+    return beats * 60 / dur
+  })
+
   return {
     beatsPerBar, flatBars, idxOfBar, scrollToBar,
     loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
-    trackBpm, offset, markers, barDur, timeToIndex, indexToTime,
+    trackBpm, offset, markers, barDur, timeToIndex, indexToTime, avgBpm,
     markSection, clearMarker, setMarker, theoTime,
     sectionColors, sectionMarks, loopRange, loopFromRange, loopFromBars,
   }
