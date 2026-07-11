@@ -142,22 +142,11 @@ export function usePlayback({ props, view, meta, emit }) {
   const midiFx = reactive({ ...MIDI_FX_DEFAULTS })
   watch(midiFx, () => {
     if (ovrBus) ovrBus.gain.value = midiFx.gain // MP3 overrides ride the MIDI master
-    if (midiPlayer) {
-      midiPlayer.setMasterGain(midiFx.gain)
-      midiPlayer.setMasterReverb(midiFx.reverb)
-      midiPlayer.setMasterChorus(midiFx.chorus)
-      midiPlayer.setMasterTone(midiFx.tone)
-      midiPlayer.setMasterBass(midiFx.bass)
-    }
+    if (midiPlayer) pushMasterFx()
     persistMidiMix()
   }, { deep: true })
 
 
-  // parse "n/d" -> [num, den], defaulting to 4/4.
-  function parseSig(s) {
-    const p = String(s || '4/4').split('/').map(Number)
-    return [p[0] > 0 ? p[0] : 4, p[1] > 0 ? p[1] : 4]
-  }
   // parse "n/d" -> [num, den], defaulting to 4/4.
   function parseSig(s) {
     const p = String(s || '4/4').split('/').map(Number)
@@ -323,20 +312,23 @@ export function usePlayback({ props, view, meta, emit }) {
     for (const t of backingStems.value) { const b = buffers.get(t.id); if (b) d = Math.max(d, b.duration) }
     masterDur.value = d
   }
+  // fetch + decode one stem into `buffers`, computing its loudness makeup and
+  // wiring its gain node. No-op if already decoded. Callers ensureCtx() first.
+  async function decodeStem(tid) {
+    if (buffers.has(tid)) return
+    const res = await fetch(pubTok ? publicBackingAudioUrl(pubTok, tid) : backingTrackAudioUrl(props.songId, tid))
+    const buf = await actx.decodeAudioData(await res.arrayBuffer())
+    buffers.set(tid, buf)
+    ovrMakeup.set(tid, computeMakeup(buf))
+    gainFor(tid)
+    applyTrackAudio(tid)
+  }
   async function loadBuffers() {
     if (!tracks.value.length) return
     ensureCtx()
     loading.value = true
     try {
-      await Promise.all(tracks.value.map(async (t) => {
-        if (buffers.has(t.id)) return
-        const res = await fetch(pubTok ? publicBackingAudioUrl(pubTok, t.id) : backingTrackAudioUrl(props.songId, t.id))
-        const buf = await actx.decodeAudioData(await res.arrayBuffer())
-        buffers.set(t.id, buf)
-        ovrMakeup.set(t.id, computeMakeup(buf))
-        gainFor(t.id)
-        applyTrackAudio(t.id)
-      }))
+      await Promise.all(tracks.value.map((t) => decodeStem(t.id)))
       applyMaster()
       recomputeDur()
       buffersReady.value = true
@@ -354,12 +346,7 @@ export function usePlayback({ props, view, meta, emit }) {
     if (buffers.has(tid)) return
     ensureCtx()
     try {
-      const res = await fetch(pubTok ? publicBackingAudioUrl(pubTok, tid) : backingTrackAudioUrl(props.songId, tid))
-      const buf = await actx.decodeAudioData(await res.arrayBuffer())
-      buffers.set(tid, buf)
-      ovrMakeup.set(tid, computeMakeup(buf))
-      gainFor(tid)
-      applyTrackAudio(tid)
+      await decodeStem(tid)
       resyncOverrides()
     } catch { /* leave it silent rather than break playback */ }
   }
@@ -826,9 +813,7 @@ export function usePlayback({ props, view, meta, emit }) {
     if (source.value === 'midi') {
       const tt = Math.max(0, Math.min(midiDur.value || t, t))
       if (midiPlayer && playing.value) {
-        midiPlayer.seq.currentTime = tt
-        midiCur.value = tt // the getter lags the seek (worklet round-trip)
-        resyncClicks(); resyncOverrides(tt)
+        midiLiveSeek(tt)
       } else {
         const ab = midiBarFromTime(tt)
         startBar.value = ab; currentBar.value = ab
@@ -1281,7 +1266,7 @@ export function usePlayback({ props, view, meta, emit }) {
       }
       for (const file of mids) { // one MIDI per song — the last wins
         await uploadMidi(props.songId, file)
-        if (midiPlayer) { midiPlayer.destroy(); midiPlayer = null }
+        dropMidiPlayer()
         hasMidi.value = true
       }
       if (mids.length && !audio.length) source.value = 'midi'
@@ -1471,19 +1456,12 @@ export function usePlayback({ props, view, meta, emit }) {
       const ei = idxOfBar(loopEnd.value)
       const endT = (ei + 1 < midiBarTimes.length) ? midiBarTimes[ei + 1] : midiDur.value
       if (midiCur.value >= endT - 0.01) {
-        const lt = midiBarTime(loopStart.value)
-        midiPlayer.seq.currentTime = lt
-        midiCur.value = lt // the getter lags the seek (worklet round-trip)
-        resyncClicks()
-        resyncOverrides(lt)
+        midiLiveSeek(midiBarTime(loopStart.value))
       }
     } else if (isPattern.value && midiDur.value > 0 && midiCur.value >= midiDur.value - 0.08) {
       // patterns loop the whole file forever — seek back just before the end so
       // the sequencer doesn't pause on reaching it.
-      midiPlayer.seq.currentTime = 0
-      midiCur.value = 0
-      resyncClicks()
-      resyncOverrides(0)
+      midiLiveSeek(0)
     }
     const ab = midiBarFromTime(midiCur.value)
     if (ab !== currentBar.value) {
@@ -1742,51 +1720,26 @@ export function usePlayback({ props, view, meta, emit }) {
     midiSoloSet.clear()
     applyMidiMix(); persistMidiMix()
   }
+  // One shape for every per-channel knob: clamp, remember in its map, push to
+  // the synth, patch the mixer row in place (no full refresh), persist. `method`
+  // is the midiPlayer method name; `rowKey` the midiChannels row field.
+  function setChannelKnob(g, map, method, rowKey, val) {
+    if (!midiPlayer) return
+    map[g] = val
+    midiPlayer[method](g, val)
+    const row = midiChannels.value.find((r) => r.g === g)
+    if (row) row[rowKey] = val
+    persistMidiMix()
+  }
+  const ccVal = (v) => Math.max(0, Math.min(127, Math.round(v))) // clamp to MIDI CC range
   function setMidiVolume(g, v) {
-    if (!midiPlayer) return
-    v = Math.min(1, Math.max(0, v)) // unity is the ceiling: cut yes, boost no
-    midiVol[g] = v
-    midiPlayer.setVolume(g, v)
-    const row = midiChannels.value.find((r) => r.g === g)
-    if (row) row.gain = v // update the slider without a full refresh
-    persistMidiMix()
+    // unity is the ceiling: cut yes, boost no
+    setChannelKnob(g, midiVol, 'setVolume', 'gain', Math.min(1, Math.max(0, v)))
   }
-  function setMidiReverb(g, v) {
-    if (!midiPlayer) return
-    const val = Math.max(0, Math.min(127, Math.round(v)))
-    midiRev[g] = val
-    midiPlayer.setChannelReverb(g, val)
-    const row = midiChannels.value.find((r) => r.g === g)
-    if (row) row.reverb = val
-    persistMidiMix()
-  }
-  function setMidiChorus(g, v) {
-    if (!midiPlayer) return
-    const val = Math.max(0, Math.min(127, Math.round(v)))
-    midiChorusCh[g] = val
-    midiPlayer.setChannelChorus(g, val)
-    const row = midiChannels.value.find((r) => r.g === g)
-    if (row) row.chorus = val
-    persistMidiMix()
-  }
-  function setMidiBrightness(g, v) {
-    if (!midiPlayer) return
-    const val = Math.max(0, Math.min(127, Math.round(v)))
-    midiBright[g] = val
-    midiPlayer.setChannelBrightness(g, val)
-    const row = midiChannels.value.find((r) => r.g === g)
-    if (row) row.bright = val
-    persistMidiMix()
-  }
-  function setMidiDecay(g, v) {
-    if (!midiPlayer) return
-    const val = Math.max(0, Math.min(127, Math.round(v)))
-    midiDecay[g] = val
-    midiPlayer.setChannelDecay(g, val)
-    const row = midiChannels.value.find((r) => r.g === g)
-    if (row) row.decay = val
-    persistMidiMix()
-  }
+  function setMidiReverb(g, v) { setChannelKnob(g, midiRev, 'setChannelReverb', 'reverb', ccVal(v)) }
+  function setMidiChorus(g, v) { setChannelKnob(g, midiChorusCh, 'setChannelChorus', 'chorus', ccVal(v)) }
+  function setMidiBrightness(g, v) { setChannelKnob(g, midiBright, 'setChannelBrightness', 'bright', ccVal(v)) }
+  function setMidiDecay(g, v) { setChannelKnob(g, midiDecay, 'setChannelDecay', 'decay', ccVal(v)) }
   // --- global channel presets: named instrument+fx bundles ------------------
   // A preset carries the SOUND of a row (cross-font patch or GM program,
   // sends, brightness/decay, pedalboard) — not its mix (volume/pan/mute) —
@@ -1865,24 +1818,8 @@ export function usePlayback({ props, view, meta, emit }) {
     if (row) row.pedal = midiPedal[g] || null
     persistMidiMix()
   }
-  function setMidiPan(g, v) {
-    if (!midiPlayer) return
-    const val = Math.max(-1, Math.min(1, v))
-    midiPan[g] = val
-    midiPlayer.setPan(g, val)
-    const row = midiChannels.value.find((r) => r.g === g)
-    if (row) row.pan = val
-    persistMidiMix()
-  }
-  function setMidiOctave(g, o) {
-    if (!midiPlayer) return
-    const val = Math.max(-2, Math.min(2, Math.round(o)))
-    midiOct[g] = val
-    midiPlayer.setOctave(g, val)
-    const row = midiChannels.value.find((r) => r.g === g)
-    if (row) row.octave = val
-    persistMidiMix()
-  }
+  function setMidiPan(g, v) { setChannelKnob(g, midiPan, 'setPan', 'pan', Math.max(-1, Math.min(1, v))) }
+  function setMidiOctave(g, o) { setChannelKnob(g, midiOct, 'setOctave', 'octave', Math.max(-2, Math.min(2, Math.round(o)))) }
   function setMidiProgram(g, p) {
     if (!midiPlayer) return
     const val = Math.max(0, Math.min(127, p | 0))
@@ -2018,6 +1955,30 @@ export function usePlayback({ props, view, meta, emit }) {
   // Guarded by a shared promise so concurrent callers (a background warm + a Play
   // click) await the SAME build instead of racing two AudioContexts.
   let midiBuildPromise = null
+  // Drop the built player (destroy the synth + worklet) so the next
+  // ensureMidi() fetches and builds fresh — after replacing the .mid or the
+  // soundfont. Safe to call when nothing is built.
+  function dropMidiPlayer() {
+    if (!midiPlayer) return
+    try { midiPlayer.destroy() } catch { /* ignore */ }
+    midiPlayer = null
+  }
+  // Push the master mastering knobs (gain/reverb/chorus/tone/bass) to the synth.
+  function pushMasterFx() {
+    midiPlayer.setMasterGain(midiFx.gain)
+    midiPlayer.setMasterReverb(midiFx.reverb)
+    midiPlayer.setMasterChorus(midiFx.chorus)
+    midiPlayer.setMasterTone(midiFx.tone)
+    midiPlayer.setMasterBass(midiFx.bass)
+  }
+  // Live-seek the playing sequencer: mirror the target in midiCur (the getter
+  // lags a seek — worklet round-trip) and re-anchor clicks + MP3 overrides.
+  function midiLiveSeek(t) {
+    midiPlayer.seq.currentTime = t
+    midiCur.value = t
+    resyncClicks()
+    resyncOverrides(t)
+  }
   async function ensureMidi() {
     if (midiPlayer) return
     if (midiBuildPromise) return midiBuildPromise
@@ -2043,11 +2004,7 @@ export function usePlayback({ props, view, meta, emit }) {
       // restore the per-song saved mixer (master + per-channel), then push master
       // settings to the fresh player.
       applyMidiMixData(props.song && props.song.midi_mix)
-      midiPlayer.setMasterGain(midiFx.gain)
-      midiPlayer.setMasterReverb(midiFx.reverb)
-      midiPlayer.setMasterChorus(midiFx.chorus)
-      midiPlayer.setMasterTone(midiFx.tone)
-      midiPlayer.setMasterBass(midiFx.bass)
+      pushMasterFx()
       midiPlayer.setTranspose((props.song && props.song.transpose) || 0) // match the chart
       midiDur.value = midiPlayer.duration
       midiBpm.value = midiPlayer.midiBpm || 120
@@ -2085,8 +2042,7 @@ export function usePlayback({ props, view, meta, emit }) {
       prefetchSoundfont()
       if (midiPlayer) {
         const snap = midiMixData() // keep the live mix across the rebuild
-        try { midiPlayer.destroy() } catch { /* ignore */ }
-        midiPlayer = null
+        dropMidiPlayer()
         playing.value = false; usingMidi = false; stopMidiClock(); stopClicks()
         await ensureMidi()
         applyMidiMixData(snap)
@@ -2178,7 +2134,7 @@ export function usePlayback({ props, view, meta, emit }) {
     try {
       await uploadMidi(props.songId, file)
       // drop any built player so the next play fetches the new file
-      if (midiPlayer) { midiPlayer.destroy(); midiPlayer = null }
+      dropMidiPlayer()
       hasMidi.value = true
       source.value = 'midi'
     } catch (err) { alert(String(err)) }
@@ -2196,7 +2152,7 @@ export function usePlayback({ props, view, meta, emit }) {
       if (opts.engine) gen.engine = opts.engine
       if (opts.humanizer) gen.humanizer = opts.humanizer
       await generateMidi(props.songId, gen)
-      if (midiPlayer) { midiPlayer.destroy(); midiPlayer = null }
+      dropMidiPlayer()
       hasMidi.value = true
       source.value = 'midi'
     } catch (err) {
@@ -2208,7 +2164,7 @@ export function usePlayback({ props, view, meta, emit }) {
   }
   async function removeMidi() {
     stopMidi()
-    if (midiPlayer) { midiPlayer.destroy(); midiPlayer = null }
+    dropMidiPlayer()
     try { await deleteMidi(props.songId) } catch (err) { alert(String(err)) }
     hasMidi.value = false
     if (source.value === 'midi') source.value = hasBacking.value ? 'track' : 'midi'
@@ -2256,9 +2212,7 @@ export function usePlayback({ props, view, meta, emit }) {
     if (source.value === 'midi') {
       // live-seek only while playing; otherwise startBar drives the next play
       if (midiPlayer && playing.value) {
-        const mt = midiBarTime(absBar)
-        midiPlayer.seq.currentTime = mt
-        resyncClicks(); resyncOverrides(mt)
+        midiLiveSeek(midiBarTime(absBar))
       }
       return
     }
@@ -2328,7 +2282,7 @@ export function usePlayback({ props, view, meta, emit }) {
     window.addEventListener('keydown', onKey)
   })
   onUnmounted(() => {
-    if (midiPlayer) { try { midiPlayer.destroy() } catch { /* ignore */ } }
+    dropMidiPlayer()
     stopMidiClock()
     if (raf) cancelAnimationFrame(raf)
     stopClicks()
@@ -2358,7 +2312,7 @@ export function usePlayback({ props, view, meta, emit }) {
     bindOverride, unbindOverride, isOverrideTid,
     trackName, trackVol, trackMuted, setTrackVolume, toggleTrackMuted, renameTrack,
     trackSolo, toggleTrackSolo, trackLevels, colorFor,
-    moveTrack, colorFor,
+    moveTrack,
     masterVol, masterMuted, setMasterVolume, toggleMasterMuted,
     masterDur, masterCur, seekMaster,
     // tempo snapshots (pitch-preserving)

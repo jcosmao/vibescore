@@ -49,6 +49,16 @@ type Store struct {
 	wmu sync.Mutex
 }
 
+// exec runs one write statement under the write mutex. All simple setters go
+// through it; multi-statement writers (Upsert, ReorderBackingTracks…) take wmu
+// themselves.
+func (s *Store) exec(query string, args ...any) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(query, args...)
+	return err
+}
+
 const schema = `
 CREATE TABLE IF NOT EXISTS songs (
   id               INTEGER PRIMARY KEY,
@@ -551,18 +561,12 @@ func (s *Store) GetByShareToken(token string) (Song, error) {
 
 // SetShareToken sets (or rotates) a song's public share token.
 func (s *Store) SetShareToken(id int64, token string) error {
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, err := s.db.Exec(`UPDATE songs SET share_token = ? WHERE id = ?`, token, id)
-	return err
+	return s.exec(`UPDATE songs SET share_token = ? WHERE id = ?`, token, id)
 }
 
 // ClearShareToken revokes a song's public share token.
 func (s *Store) ClearShareToken(id int64) error {
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, err := s.db.Exec(`UPDATE songs SET share_token = NULL WHERE id = ?`, id)
-	return err
+	return s.exec(`UPDATE songs SET share_token = NULL WHERE id = ?`, id)
 }
 
 // Facets are distinct filter values for the search UI.
@@ -677,10 +681,7 @@ func (s *Store) GetCache(id int64, mtime int64) (string, bool, error) {
 // ClearCaches drops every cached full-song JSON so it is regenerated on next
 // access. Used by full reindex after the conversion output shape changes.
 func (s *Store) ClearCaches() error {
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, err := s.db.Exec(`UPDATE songs SET json_cache = NULL, json_cache_mtime = 0`)
-	return err
+	return s.exec(`UPDATE songs SET json_cache = NULL, json_cache_mtime = 0`)
 }
 
 // IDByRelPath returns the song id for a rel_path (0, sql.ErrNoRows if absent).
@@ -692,18 +693,12 @@ func (s *Store) IDByRelPath(rel string) (int64, error) {
 
 // ClearCache drops one song's cached JSON, so it is re-parsed on the next read.
 func (s *Store) ClearCache(id int64) error {
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, err := s.db.Exec(`UPDATE songs SET json_cache = NULL, json_cache_mtime = 0 WHERE id = ?`, id)
-	return err
+	return s.exec(`UPDATE songs SET json_cache = NULL, json_cache_mtime = 0 WHERE id = ?`, id)
 }
 
 // SetCache stores generated full-song JSON for id, tagged with the file mtime.
 func (s *Store) SetCache(id int64, json string, mtime int64) error {
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, err := s.db.Exec(`UPDATE songs SET json_cache = ?, json_cache_mtime = ? WHERE id = ?`, json, mtime, id)
-	return err
+	return s.exec(`UPDATE songs SET json_cache = ?, json_cache_mtime = ? WHERE id = ?`, json, mtime, id)
 }
 
 // SetStar marks (or unmarks) a song as worked-on. Survives reindex (the column
@@ -721,10 +716,7 @@ func (s *Store) SetStar(id int64, starred bool) error {
 
 // SetBacking stores (or clears) the backing-track filename for a song.
 func (s *Store) SetBacking(id int64, filename string) error {
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, err := s.db.Exec(`UPDATE songs SET backing = ? WHERE id = ?`, filename, id)
-	return err
+	return s.exec(`UPDATE songs SET backing = ? WHERE id = ?`, filename, id)
 }
 
 // BackingTrack is one audio stem of a song's backing (e.g. bass, drums). All
@@ -805,19 +797,13 @@ VALUES (?,?,?,1,0,?,?)`, songID, name, filename, maxSort.Int64+1, addedBy)
 
 // SetBackingTrackFilename updates the on-disk filename of a track.
 func (s *Store) SetBackingTrackFilename(id int64, filename string) error {
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, err := s.db.Exec(`UPDATE backing_tracks SET filename = ? WHERE id = ?`, filename, id)
-	return err
+	return s.exec(`UPDATE backing_tracks SET filename = ? WHERE id = ?`, filename, id)
 }
 
 // UpdateBackingTrack updates a track's name, volume and mute state.
 func (s *Store) UpdateBackingTrack(id int64, name string, volume float64, muted bool) error {
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, err := s.db.Exec(`UPDATE backing_tracks SET name = ?, volume = ?, muted = ? WHERE id = ?`,
+	return s.exec(`UPDATE backing_tracks SET name = ?, volume = ?, muted = ? WHERE id = ?`,
 		name, volume, muted, id)
-	return err
 }
 
 // SetBackingTrackChannel binds (ch non-nil) or unbinds (nil) a track as the
@@ -835,10 +821,7 @@ func (s *Store) SetBackingTrackChannel(id int64, ch *int) error {
 
 // SetBackingTrackOffset sets a track's MP3-vs-MIDI nudge in seconds.
 func (s *Store) SetBackingTrackOffset(id int64, offset float64) error {
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, err := s.db.Exec(`UPDATE backing_tracks SET offset = ? WHERE id = ?`, offset, id)
-	return err
+	return s.exec(`UPDATE backing_tracks SET offset = ? WHERE id = ?`, offset, id)
 }
 
 // ReorderBackingTracks sets each track's sort to its position in ids (tracks not
@@ -861,10 +844,7 @@ func (s *Store) ReorderBackingTracks(songID int64, ids []int64) error {
 
 // DeleteBackingTrack removes a track row by id.
 func (s *Store) DeleteBackingTrack(id int64) error {
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM backing_tracks WHERE id = ?`, id)
-	return err
+	return s.exec(`DELETE FROM backing_tracks WHERE id = ?`, id)
 }
 
 // Video is a per-song recorded clip (memo: the player playing the song). Stored
@@ -922,43 +902,28 @@ VALUES (?,?,?,?,?)`, songID, name, filename, maxSort.Int64+1, addedBy)
 
 // SetVideoFilename updates the on-disk filename of a video.
 func (s *Store) SetVideoFilename(id int64, filename string) error {
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, err := s.db.Exec(`UPDATE videos SET filename = ? WHERE id = ?`, filename, id)
-	return err
+	return s.exec(`UPDATE videos SET filename = ? WHERE id = ?`, filename, id)
 }
 
 // UpdateVideoName renames a video.
 func (s *Store) UpdateVideoName(id int64, name string) error {
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, err := s.db.Exec(`UPDATE videos SET name = ? WHERE id = ?`, name, id)
-	return err
+	return s.exec(`UPDATE videos SET name = ? WHERE id = ?`, name, id)
 }
 
 // DeleteVideo removes a video row.
 func (s *Store) DeleteVideo(id int64) error {
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM videos WHERE id = ?`, id)
-	return err
+	return s.exec(`DELETE FROM videos WHERE id = ?`, id)
 }
 
 // SetBackingSync stores the JSON sync data (offset, bpm, section markers).
 func (s *Store) SetBackingSync(id int64, sync string) error {
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, err := s.db.Exec(`UPDATE songs SET backing_sync = ? WHERE id = ?`, sync, id)
-	return err
+	return s.exec(`UPDATE songs SET backing_sync = ? WHERE id = ?`, sync, id)
 }
 
 // SetMidiMix stores the shared per-song MIDI mixer state (JSON blob). Used as the
 // default seed; live edits go to user_midi_mix via SetUserMidiMix.
 func (s *Store) SetMidiMix(id int64, mix string) error {
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, err := s.db.Exec(`UPDATE songs SET midi_mix = ? WHERE id = ?`, mix, id)
-	return err
+	return s.exec(`UPDATE songs SET midi_mix = ? WHERE id = ?`, mix, id)
 }
 
 // UserMidiMix returns a user's saved MIDI mixer state for a song, if any.
@@ -991,18 +956,12 @@ ON CONFLICT(user, song_id) DO UPDATE SET mix = excluded.mix`, user, songID, mix)
 
 // SetSongNote stores the free-form markdown note for a song.
 func (s *Store) SetSongNote(id int64, note string) error {
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, err := s.db.Exec(`UPDATE songs SET note = ? WHERE id = ?`, note, id)
-	return err
+	return s.exec(`UPDATE songs SET note = ? WHERE id = ?`, note, id)
 }
 
 // SetTranspose stores the display transposition (in semitones) for a song.
 func (s *Store) SetTranspose(id int64, semitones int) error {
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, err := s.db.Exec(`UPDATE songs SET transpose = ? WHERE id = ?`, semitones, id)
-	return err
+	return s.exec(`UPDATE songs SET transpose = ? WHERE id = ?`, semitones, id)
 }
 
 // Annotation is a per-bar note: free text and/or a custom chord diagram. The
@@ -1057,10 +1016,7 @@ ON CONFLICT(song_id, bar) DO UPDATE SET text = excluded.text, diagram_json = exc
 
 // DeleteAnnotation removes the annotation for (song, bar), if any.
 func (s *Store) DeleteAnnotation(songID int64, bar int) error {
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM annotations WHERE song_id = ? AND bar = ?`, songID, bar)
-	return err
+	return s.exec(`DELETE FROM annotations WHERE song_id = ? AND bar = ?`, songID, bar)
 }
 
 // ChordOverrides returns custom fingerings for a song, keyed by chord name. Each
@@ -1099,8 +1055,5 @@ ON CONFLICT(song_id, name) DO UPDATE SET diagram_json = excluded.diagram_json`,
 
 // DeleteChordOverride removes a chord's custom fingering, if any.
 func (s *Store) DeleteChordOverride(songID int64, name string) error {
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM chord_overrides WHERE song_id = ? AND name = ?`, songID, name)
-	return err
+	return s.exec(`DELETE FROM chord_overrides WHERE song_id = ? AND name = ?`, songID, name)
 }
