@@ -1,0 +1,223 @@
+import { computed, reactive, ref } from 'vue'
+import { parseSig, SECTION_PALETTE } from './utils.js'
+
+// The song's bar grid and its mapping to the backing-audio timeline: play-order
+// bars (flatBars), the sync map (offset / trackBpm / section markers) with the
+// audio-time <-> bar-index conversions, the shared loop region, and the section
+// marks drawn on the transport seek bar.
+export function createTimeline(pb) {
+  // beats/bar from the FIRST bar's signature (empty = 4/4). meta.time_signatures
+  // is a sorted set, so its [0] can be a rare meter like "2/4" — don't use it.
+  // Read `view` (not flatBars, which is declared later) to avoid a TDZ on the
+  // immediate clicks watch in the metronome module.
+  const beatsPerBar = computed(() => {
+    const sec = (pb.view.value.sections || [])[0]
+    const first = sec && sec.bars && sec.bars[0]
+    return parseSig((first && first.sig) || '4/4')[0]
+  })
+
+  // Bars in play order with the effective (carried) chord per bar.
+  const flatBars = computed(() => {
+    const out = []
+    for (const sec of pb.view.value.sections || []) {
+      let last = null
+      const bars = sec.bars || []
+      for (let bi = 0; bi < bars.length; bi++) {
+        const ch = bars[bi].chords || []
+        if (ch.length) last = ch[ch.length - 1]
+        // Carry the full chord list so the synth can play each change in the bar;
+        // an empty bar sustains the last chord.
+        out.push({
+          absBar: sec.start_bar + bi,
+          // section name on the section's first bar (Intro/Verse/Chorus/Solo…) so
+          // the tab / grid can tag structure boundaries.
+          section: bi === 0 ? (sec.name || '') : '',
+          chord: ch.length ? ch[0] : last,
+          chords: ch.length ? ch : (last ? [last] : []),
+          durs: bars[bi].durs || [], // per-chord beat durations (for onset placement)
+          sig: bars[bi].sig || '', // per-bar time signature ("" = 4/4)
+        })
+      }
+    }
+    return out
+  })
+  function idxOfBar(absBar) { return flatBars.value.findIndex((b) => b.absBar === absBar) }
+
+  function scrollToBar(absBar) {
+    const el = document.querySelector(`[data-bar="${absBar}"]`)
+    if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }
+
+  // Loop region (shared across synth/track/midi). loopStart/loopEnd are absBars,
+  // inclusive; the loop runs from the start of loopStart to the start of the bar
+  // AFTER loopEnd. In-memory only (a practice tool, not persisted).
+  const loopEnabled = ref(false)
+  const loopStart = ref(0)
+  const loopEnd = ref(0)
+  const hasLoop = computed(() => loopEnabled.value && loopEnd.value >= loopStart.value)
+  function setLoopRegion(a, b) {
+    loopStart.value = Math.min(a, b)
+    loopEnd.value = Math.max(a, b)
+    loopEnabled.value = true
+  }
+  function clearLoop() { loopEnabled.value = false }
+  function toggleLoop() {
+    if (loopEnd.value < loopStart.value) return
+    loopEnabled.value = !loopEnabled.value
+  }
+  // track/midi read the loop region live in their rAF clocks, so no restart is
+  // needed when it changes.
+
+  const trackBpm = ref(120)     // backing-track tempo (metronome + time↔bar mapping)
+  const offset = ref(0) // seconds where bar 1 starts in the audio
+  const markers = reactive({}) // absBar -> time(s)
+
+  const barDur = () => (60 / trackBpm.value) * beatsPerBar.value
+  // Raw anchors (no offset): bar 1 at 0 by tempo, plus each section marker pinning
+  // its bar to a tapped time. `offset` is then a GLOBAL shift applied on top, so it
+  // always moves the whole grid — with or without markers.
+  // a marker keyed one past the LAST bar pins the song's END (the sync
+  // editor's END line), stretching the final segment to the real audio end.
+  function anchorIdxOf(bar) {
+    const i = idxOfBar(bar)
+    if (i >= 0) return i
+    const fb = flatBars.value
+    if (fb.length && bar === fb[fb.length - 1].absBar + 1) return fb.length
+    return -1
+  }
+  function rawAnchors() {
+    const a = []
+    const hasBar0 = Object.keys(markers).some((b) => anchorIdxOf(Number(b)) === 0)
+    if (!hasBar0) a.push({ time: 0, idx: 0 })
+    for (const bar of Object.keys(markers)) {
+      const i = anchorIdxOf(Number(bar))
+      if (i >= 0) a.push({ time: markers[bar], idx: i })
+    }
+    a.sort((x, y) => x.time - y.time)
+    if (!a.length) a.push({ time: 0, idx: 0 })
+    return a
+  }
+  // offset shifts the MP3 vs the bar/click grid: negative = the audio runs ahead
+  // of the clicks, positive = behind. The grid (bars + metronome) stays in sync
+  // with itself; only the audio slides.
+  function timeToIndex(tAudio) {
+    const a = rawAnchors()
+    const bd = barDur()
+    const t = tAudio + offset.value
+    if (t <= a[0].time) return a[0].idx - (a[0].time - t) / bd
+    for (let i = 0; i < a.length - 1; i++) {
+      if (t <= a[i + 1].time) {
+        const s = a[i]
+        const e = a[i + 1]
+        const f = (t - s.time) / Math.max(0.001, e.time - s.time)
+        return s.idx + f * (e.idx - s.idx)
+      }
+    }
+    const last = a[a.length - 1]
+    return last.idx + (t - last.time) / bd
+  }
+  function indexToTime(idx) {
+    const a = rawAnchors()
+    const bd = barDur()
+    let raw
+    if (idx <= a[0].idx) raw = a[0].time - (a[0].idx - idx) * bd
+    else {
+      raw = a[a.length - 1].time + (idx - a[a.length - 1].idx) * bd
+      for (let i = 0; i < a.length - 1; i++) {
+        if (idx <= a[i + 1].idx) {
+          const s = a[i]
+          const e = a[i + 1]
+          const f = (idx - s.idx) / Math.max(0.0001, e.idx - s.idx)
+          raw = s.time + f * (e.time - s.time)
+          break
+        }
+      }
+    }
+    return raw - offset.value
+  }
+
+  // mark a section's start at the current playback time
+  function markSection(absBar) {
+    markers[absBar] = +pb.currentPos().toFixed(2)
+  }
+  function clearMarker(absBar) { delete markers[absBar] }
+  // set a marker by hand (original-timeline seconds); negative/NaN clears it
+  function setMarker(absBar, t) {
+    if (t == null || !isFinite(t) || t < 0) { delete markers[absBar]; return }
+    markers[absBar] = +t.toFixed(2)
+  }
+  // theoretical time of a bar from the tempo, with bar 1 at 0s
+  function theoTime(absBar) {
+    const i = idxOfBar(absBar)
+    return i < 0 ? 0 : i * (60 / trackBpm.value) * beatsPerBar.value
+  }
+
+  // --- section marks on the transport timeline -------------------------------
+  // One colored label per section for the seek bar / tab strip: name, start
+  // bar, start time on the CURRENT source's timeline, and a stable color per
+  // section name (same name = same color).
+  const sectionColors = computed(() => {
+    const m = {}
+    let i = 0
+    for (const sec of pb.view.value.sections || []) {
+      const nm = sec.name || ('#' + sec.start_bar)
+      if (!(nm in m)) m[nm] = SECTION_PALETTE[i++ % SECTION_PALETTE.length]
+    }
+    return m
+  })
+  // time (s) of a play-order bar index on the current source timeline
+  function timeOfIdx(i) {
+    if (pb.source.value === 'midi') {
+      return pb.midiBarTimes[i] != null ? pb.midiBarTimes[i] : pb.midiDur.value
+    }
+    return Math.max(0, indexToTime(i))
+  }
+  const sectionMarks = computed(() => {
+    if (!(pb.songDur.value > 0)) return []
+    const out = []
+    for (const sec of pb.view.value.sections || []) {
+      const i = idxOfBar(sec.start_bar)
+      if (i < 0) continue
+      out.push({
+        name: sec.name || '',
+        bar: sec.start_bar,
+        t: timeOfIdx(i),
+        color: sectionColors.value[sec.name || ('#' + sec.start_bar)],
+      })
+    }
+    return out
+  })
+  // the loop region as a time range on the current source timeline (for the
+  // seek bar overlay); null when no loop is set.
+  const loopRange = computed(() => {
+    if (!hasLoop.value || !(pb.songDur.value > 0)) return null
+    const a = idxOfBar(loopStart.value)
+    const b = idxOfBar(loopEnd.value)
+    if (a < 0 || b < 0) return null
+    return { a: timeOfIdx(a), b: timeOfIdx(b + 1) }
+  })
+  // set the loop from a time range dragged on the seek bar (source timeline)
+  function loopFromRange(tA, tB) {
+    const barOf = (t) => (pb.source.value === 'midi' ? pb.midiBarFromTime(t) : (() => {
+      const fb = flatBars.value
+      const i = Math.max(0, Math.min(fb.length - 1, Math.floor(timeToIndex(Math.max(0, t)) + 1e-3)))
+      return fb.length ? fb[i].absBar : 0
+    })())
+    setLoopRegion(barOf(Math.min(tA, tB)), barOf(Math.max(tA, tB)))
+  }
+  // set the loop from a pair of play-order bar indices (dragged across the tab)
+  function loopFromBars(iA, iB) {
+    const fb = flatBars.value
+    if (!fb.length) return
+    const clamp = (i) => Math.max(0, Math.min(fb.length - 1, i))
+    setLoopRegion(fb[clamp(iA)].absBar, fb[clamp(iB)].absBar)
+  }
+
+  return {
+    beatsPerBar, flatBars, idxOfBar, scrollToBar,
+    loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
+    trackBpm, offset, markers, barDur, timeToIndex, indexToTime,
+    markSection, clearMarker, setMarker, theoTime,
+    sectionColors, sectionMarks, loopRange, loopFromRange, loopFromBars,
+  }
+}
