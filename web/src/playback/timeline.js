@@ -43,8 +43,12 @@ export function createTimeline(pb) {
   })
   function idxOfBar(absBar) { return flatBars.value.findIndex((b) => b.absBar === absBar) }
 
+  // Center a bar in the chords/lyrics view (fired every bar by the playback
+  // clock). `:not(.syl)` skips the tab lyric syllables, which also carry data-bar:
+  // in tab mode this then matches nothing, so TabView owns its own (per-line)
+  // scrolling — otherwise the two fought and the page bounced up/down every bar.
   function scrollToBar(absBar) {
-    const el = document.querySelector(`[data-bar="${absBar}"]`)
+    const el = document.querySelector(`[data-bar="${absBar}"]:not(.syl)`)
     if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }
 
