@@ -168,10 +168,14 @@ function paintLoop() {
     entry.el.classList.toggle('inloop', on)
   }
 }
-// diff-based karaoke: only touch classList when a syllable's state changes
-function paintLine(arr, cur, f, on) {
+// diff-based karaoke: only touch classList when a syllable's state changes.
+// Colour a bar's syllables all at once when the cursor REACHES that bar (at its
+// start), not progressively across it: the words are de-overlapped so their
+// on-screen order no longer matches musical onsets, and a late in-bar onset made
+// the highlight land near the end of the measure instead of the beginning.
+function paintLine(arr, cur, on) {
   for (const s of arr) {
-    const want = on && (s.bar < cur || (s.bar === cur && s.frac <= f))
+    const want = on && s.bar <= cur
     if (want !== s.sung) { s.el.classList.toggle('sung', want); s.sung = want }
   }
 }
@@ -199,10 +203,10 @@ function paintFrame(f, all = false) {
   // karaoke: the active line every frame, every line on bar changes only
   const on = props.playing
   if (all) {
-    for (const arr of sylsByLine) paintLine(arr, cur, f, on)
+    for (const arr of sylsByLine) paintLine(arr, cur, on)
   } else {
     const li = lineOf(cur)
-    if (sylsByLine[li]) paintLine(sylsByLine[li], cur, f, on)
+    if (sylsByLine[li]) paintLine(sylsByLine[li], cur, on)
   }
 }
 watch(() => props.playheadFrac, (f) => paintFrame(f))
@@ -286,7 +290,15 @@ function fitLyrics(el) {
   }
 }
 const vLyricfit = {
-  mounted(el) { el.__sig = el.textContent; fitLyrics(el); const ro = new ResizeObserver(() => fitLyrics(el)); ro.observe(el); el.__ro = ro },
+  mounted(el) {
+    el.__sig = el.textContent
+    fitLyrics(el)
+    // Re-fit once the web font swaps in: glyph widths change after load, and a
+    // stale (fallback-font) measurement under-spaces the syllables so they
+    // overlap. The ResizeObserver misses this — the lane's box doesn't resize.
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitLyrics(el))
+    const ro = new ResizeObserver(() => fitLyrics(el)); ro.observe(el); el.__ro = ro
+  },
   // only re-fit when the syllables themselves changed (track/song switch)
   updated(el) { if (el.textContent !== el.__sig) { el.__sig = el.textContent; fitLyrics(el) } },
   unmounted(el) { if (el.__ro) el.__ro.disconnect() },
