@@ -85,6 +85,10 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: "1"
           ignore-unfixed: true
+          # Disable the DB cache: the runner image lacks zstd, so the cache step
+          # only logs a noisy "zstd not found" debug line and falls back anyway.
+          # Runs are rare here, so re-fetching the trivy DB each time is fine.
+          cache: false
 
   # --- Dockerfile lint (unpinned base, root user, bad practices) ------------
   hadolint:
