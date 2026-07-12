@@ -1435,7 +1435,6 @@ function tokenizeRow(row) {
           @mouseenter="barEnter(sec.start_bar + bi)"
           @mouseup="endSelect(sec.start_bar + bi)"
         >
-          <span class="barnum">{{ sec.start_bar + bi }}</span>
           <button
             v-if="songId != null"
             class="annot-btn"
@@ -1643,25 +1642,17 @@ function tokenizeRow(row) {
 .bar {
   display: flex;
   align-items: stretch;
-  gap: 4px;
+  gap: 3px;
   position: relative;
-  padding: 10px 8px 9px 13px;
-  min-height: 52px;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--muted);
-  border-radius: 6px;
+  /* minimal wrapper: a few px of padding is the only frame; the tiles carry the
+     colour. Highlight states (playing/loop/annotated) show as a thin ring. */
+  padding: 2px;
+  min-height: 46px;
+  background: transparent;
+  border-radius: 8px;
 }
 /* the screen chips are the flex children of .bar */
 .bar-screen { display: contents; }
-.barnum {
-  position: absolute;
-  top: 1px;
-  left: 4px;
-  font-size: 9px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
 /* solid degree-coloured tile; background + text colour come from tileStyle() */
 .chip {
   flex: 1 1 0;
@@ -1790,17 +1781,17 @@ h3.fold.open .caret { transform: rotate(90deg); }
 
 /* annotations */
 .bar.annotated {
-  border-left-color: var(--accent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 .bar.playing {
   outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline-offset: 0;
 }
 .bar.startbar {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 .bar.pick { cursor: pointer; user-select: none; }
-.bar.pick:hover { background: var(--border); }
+.bar.pick:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
 /* loop region (committed) + live drag selection */
 .bar.loop { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .bar.loopsel { background: color-mix(in srgb, var(--accent) 30%, transparent); }
