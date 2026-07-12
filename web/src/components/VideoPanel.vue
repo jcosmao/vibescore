@@ -2,7 +2,8 @@
 // Per-song recorded video memos (the player playing the song). Upload + name +
 // play. Folded by default; hidden entirely when there are no videos and the
 // viewer can't add any. Playback is a "cinema" overlay: the clip centred over a
-// blurred, dimmed backdrop to focus on it.
+// blurred, dimmed backdrop to focus on it. The cinema bar has a −/+ speed
+// control (0.25×–2×, pitch preserved) for practising a passage slowed down.
 import { ref, computed, watch } from 'vue'
 import { uploadVideo, renameVideo, deleteVideo, videoFileUrl, publicVideoFileUrl } from '../api.js'
 
@@ -28,6 +29,15 @@ const busy = ref(false)
 const err = ref('')
 const active = ref(null)       // the video shown in the cinema overlay
 const editingId = ref(null)
+
+// Playback speed for the cinema clip. Persists across clips so you can keep
+// working a passage at the same tempo. Pitch is preserved when slowed.
+const rate = ref(1.0)
+const videoEl = ref(null)
+const rateLabel = computed(() => Number.isInteger(rate.value) ? rate.value + '×' : rate.value.toFixed(2) + '×')
+function setRate(r) { rate.value = Math.min(2, Math.max(0.25, Math.round(r * 100) / 100)) }
+function applyRate() { const el = videoEl.value; if (el) { el.preservesPitch = true; el.playbackRate = rate.value } }
+watch(rate, applyRate)
 
 const visible = computed(() => list.value.length > 0 || props.canWrite)
 
@@ -97,9 +107,15 @@ function onKey(e) { if (e.key === 'Escape') closeCinema() }
       <div class="cinema-box">
         <div class="cinema-bar">
           <span class="cinema-title">{{ active.name || 'clip' }}</span>
+          <div class="cinema-speed" title="Playback speed (pitch preserved)">
+            <button class="spd" @click="setRate(rate - 0.05)" :disabled="rate <= 0.25" aria-label="Slower">−</button>
+            <span class="spd-val">{{ rateLabel }}</span>
+            <button class="spd" @click="setRate(rate + 0.05)" :disabled="rate >= 2" aria-label="Faster">+</button>
+          </div>
           <button class="cinema-close" @click="closeCinema" title="Close (Esc)">×</button>
         </div>
-        <video :src="fileUrl(active)" controls autoplay playsinline v-vfocus></video>
+        <video ref="videoEl" :src="fileUrl(active)" controls autoplay playsinline v-vfocus
+          @loadedmetadata="applyRate"></video>
       </div>
     </div>
   </Teleport>
@@ -138,7 +154,14 @@ function onKey(e) { if (e.key === 'Escape') closeCinema() }
   border-radius: 12px; overflow: hidden; box-shadow: 0 30px 90px rgba(0, 0, 0, 0.7); background: #000; }
 .cinema-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--card); }
 .cinema-title { color: var(--fg); font-weight: 600; }
-.cinema-close { margin-left: auto; background: none; border: none; color: var(--muted); font-size: 22px; cursor: pointer; line-height: 1; }
+.cinema-speed { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.cinema-speed .spd { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border); border-radius: 6px; background: none; color: var(--fg); cursor: pointer;
+  font-size: 16px; line-height: 1; padding: 0; }
+.cinema-speed .spd:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.cinema-speed .spd:disabled { opacity: .4; cursor: default; }
+.cinema-speed .spd-val { min-width: 48px; text-align: center; color: var(--fg); font-variant-numeric: tabular-nums; font-size: 13px; }
+.cinema-close { background: none; border: none; color: var(--muted); font-size: 22px; cursor: pointer; line-height: 1; }
 .cinema-close:hover { color: var(--fg); }
 .cinema video { width: 100%; max-height: calc(92vh - 44px); background: #000; display: block; }
 </style>
