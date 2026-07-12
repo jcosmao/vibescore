@@ -38,6 +38,7 @@ type Song struct {
 	PatternType    string `json:"pattern_type"` // for patterns: "bass" | "drum" | "" (the _patterns/<type>/ folder)
 	MidiMix        string `json:"midi_mix"`     // JSON: per-song MIDI mixer state (master + per-channel)
 	ShareToken     string `json:"-"`            // public read-only share capability ("" = not shared)
+	Tags           []string `json:"tags"`       // user-assigned tags (acoustic, chant, …); loaded from song_tags
 	Mtime          int64  `json:"-"`
 	Size           int64  `json:"-"`
 }
@@ -129,6 +130,16 @@ CREATE TABLE IF NOT EXISTS videos (
   added_by TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_videos_song ON videos(song_id);
+
+-- User-assigned tags on songs (acoustic, chant, …). Kept in their own table so
+-- they survive reindex: Upsert only touches the songs row, never this one, and
+-- song_id is stable across reindex (the rel_path upsert preserves the id).
+CREATE TABLE IF NOT EXISTS song_tags (
+  song_id INTEGER NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
+  tag     TEXT NOT NULL,
+  PRIMARY KEY (song_id, tag)
+);
+CREATE INDEX IF NOT EXISTS idx_song_tags_tag ON song_tags(tag);
 
 -- Per-user MIDI mixer state, overriding the shared per-song midi_mix default.
 CREATE TABLE IF NOT EXISTS user_midi_mix (
@@ -413,7 +424,8 @@ ON CONFLICT(rel_path) DO UPDATE SET
 }
 
 // Prune deletes songs whose rel_path is not in seen (their source file no longer
-// exists), along with their annotations, chord overrides and backing-track rows.
+// exists), along with their annotations, chord overrides, backing-track, video
+// and tag rows.
 // Returns the number of songs removed.
 func (s *Store) Prune(seen map[string]bool) (int, error) {
 	s.wmu.Lock()
@@ -440,6 +452,7 @@ func (s *Store) Prune(seen map[string]bool) (int, error) {
 		_, _ = s.db.Exec(`DELETE FROM chord_overrides WHERE song_id = ?`, id)
 		_, _ = s.db.Exec(`DELETE FROM backing_tracks WHERE song_id = ?`, id)
 		_, _ = s.db.Exec(`DELETE FROM videos WHERE song_id = ?`, id)
+		_, _ = s.db.Exec(`DELETE FROM song_tags WHERE song_id = ?`, id)
 		if _, err := s.db.Exec(`DELETE FROM songs WHERE id = ?`, id); err != nil {
 			return 0, err
 		}
@@ -459,6 +472,7 @@ type SearchParams struct {
 	Starred     bool
 	Category    string // "pattern" = only patterns; anything else = exclude patterns
 	PatternType string // when listing patterns: filter by "bass" | "drum"
+	Tags        []string // AND filter: song must carry every listed tag
 	Sort        string // title|artist|album|tempo|bars (optionally with " desc")
 	Limit       int
 	Offset      int
@@ -516,6 +530,16 @@ func (p SearchParams) where() (string, []any) {
 	}
 	if p.Starred {
 		conds = append(conds, "starred = 1")
+	}
+	// Tags: AND semantics — the song must carry every requested tag. One grouped
+	// subquery counts the distinct matching tags and compares to the request size.
+	if len(p.Tags) > 0 {
+		ph := strings.TrimSuffix(strings.Repeat("?,", len(p.Tags)), ",")
+		conds = append(conds, "id IN (SELECT song_id FROM song_tags WHERE tag IN ("+ph+") GROUP BY song_id HAVING COUNT(DISTINCT tag) = ?)")
+		for _, t := range p.Tags {
+			args = append(args, t)
+		}
+		args = append(args, len(p.Tags))
 	}
 	// Patterns (bass/drum exercises) live in their own category so they don't get
 	// lost among songs: show them only on the dedicated Patterns view, and exclude
@@ -576,7 +600,86 @@ func (s *Store) Search(p SearchParams) ([]Song, int, error) {
 		}
 		out = append(out, sg)
 	}
-	return out, total, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	if err := s.attachTags(out); err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
+}
+
+// attachTags fills the Tags slice of each song in one grouped query (no N+1).
+func (s *Store) attachTags(songs []Song) error {
+	if len(songs) == 0 {
+		return nil
+	}
+	idx := make(map[int64]int, len(songs))
+	ph := make([]byte, 0, len(songs)*2)
+	args := make([]any, 0, len(songs))
+	for i := range songs {
+		songs[i].Tags = nil
+		idx[songs[i].ID] = i
+		ph = append(ph, '?', ',')
+		args = append(args, songs[i].ID)
+	}
+	// #nosec G202 -- the interpolated part is only a run of "?" placeholders; every id goes through args.
+	q := `SELECT song_id, tag FROM song_tags WHERE song_id IN (` + string(ph[:len(ph)-1]) + `) ORDER BY tag COLLATE NOCASE`
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var tag string
+		if err := rows.Scan(&id, &tag); err != nil {
+			return err
+		}
+		if i, ok := idx[id]; ok {
+			songs[i].Tags = append(songs[i].Tags, tag)
+		}
+	}
+	return rows.Err()
+}
+
+// Tags returns one song's tags (sorted), or an empty slice.
+func (s *Store) Tags(id int64) ([]string, error) {
+	rows, err := s.db.Query(`SELECT tag FROM song_tags WHERE song_id = ? ORDER BY tag COLLATE NOCASE`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var t string
+		if err := rows.Scan(&t); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// SetTags replaces a song's tag set with tags (already normalised by the caller).
+// Survives reindex: song_tags is never touched by Upsert.
+func (s *Store) SetTags(id int64, tags []string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`DELETE FROM song_tags WHERE song_id = ?`, id); err != nil {
+		return err
+	}
+	for _, t := range tags {
+		if _, err := tx.Exec(`INSERT INTO song_tags (song_id, tag) VALUES (?, ?)`, id, t); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // Get returns a single song by id.
@@ -589,7 +692,13 @@ func (s *Store) Get(id int64) (Song, error) {
 	if !rows.Next() {
 		return Song{}, sql.ErrNoRows
 	}
-	return scanSong(rows)
+	sg, err := scanSong(rows)
+	if err != nil {
+		return sg, err
+	}
+	rows.Close()
+	sg.Tags, err = s.Tags(sg.ID)
+	return sg, err
 }
 
 // GetByShareToken returns the song published under a public share token. An empty
@@ -606,7 +715,13 @@ func (s *Store) GetByShareToken(token string) (Song, error) {
 	if !rows.Next() {
 		return Song{}, sql.ErrNoRows
 	}
-	return scanSong(rows)
+	sg, err := scanSong(rows)
+	if err != nil {
+		return sg, err
+	}
+	rows.Close()
+	sg.Tags, err = s.Tags(sg.ID)
+	return sg, err
 }
 
 // SetShareToken sets (or rotates) a song's public share token.
@@ -619,15 +734,22 @@ func (s *Store) ClearShareToken(id int64) error {
 	return s.exec(`UPDATE songs SET share_token = NULL WHERE id = ?`, id)
 }
 
+// TagFacet is one tag and how many (non-pattern) songs carry it.
+type TagFacet struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
 // Facets are distinct filter values for the search UI.
 type Facets struct {
-	Artists      []string `json:"artists"`
-	Signatures   []string `json:"signatures"`
-	Keys         []string `json:"keys"`
-	PatternTypes []string `json:"pattern_types"`
-	TempoMin     int      `json:"tempo_min"`
-	TempoMax     int      `json:"tempo_max"`
-	Count        int      `json:"count"`
+	Artists      []string   `json:"artists"`
+	Signatures   []string   `json:"signatures"`
+	Keys         []string   `json:"keys"`
+	PatternTypes []string   `json:"pattern_types"`
+	Tags         []TagFacet `json:"tags"`
+	TempoMin     int        `json:"tempo_min"`
+	TempoMax     int        `json:"tempo_max"`
+	Count        int        `json:"count"`
 }
 
 // Facets returns distinct artists (capped), signature tokens, and the tempo range.
@@ -707,6 +829,23 @@ func (s *Store) Facets() (Facets, error) {
 		f.PatternTypes = append(f.PatternTypes, t)
 	}
 	ptRows.Close()
+
+	// Tags with usage counts (songs only, patterns excluded), most-used first.
+	tagRows, err := s.db.Query(`SELECT t.tag, COUNT(*) FROM song_tags t
+	  JOIN songs s ON s.id = t.song_id AND s.category = ''
+	  GROUP BY t.tag ORDER BY COUNT(*) DESC, t.tag COLLATE NOCASE`)
+	if err != nil {
+		return f, err
+	}
+	for tagRows.Next() {
+		var tf TagFacet
+		if err := tagRows.Scan(&tf.Name, &tf.Count); err != nil {
+			tagRows.Close()
+			return f, err
+		}
+		f.Tags = append(f.Tags, tf)
+	}
+	tagRows.Close()
 	return f, nil
 }
 

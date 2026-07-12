@@ -193,7 +193,7 @@ input[type='range']:disabled { opacity: 0.45; cursor: default; }
 .results { margin-top: 16px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .row {
   display: grid;
-  grid-template-columns: 28px 1fr 1fr 70px 64px 90px 70px 70px 60px;
+  grid-template-columns: 28px 1fr 1fr 70px 64px 90px 70px 70px minmax(150px, 1.4fr);
   gap: 12px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--border);
@@ -218,12 +218,37 @@ input[type='range']:disabled { opacity: 0.45; cursor: default; }
   .row {
     grid-template-columns: 28px 1fr 1fr 70px;
   }
-  .col-type, .col-key, .col-tempo, .col-time, .col-bars { display: none; }
+  .col-type, .col-key, .col-tempo, .col-time, .col-tags { display: none; }
   /* tighter header so it doesn't wrap into a tall block */
   .app-header { gap: 12px; padding: 10px 14px; }
   /* leave room for the fixed transport bar pinned to the bottom */
   main { padding-bottom: 96px; }
 }
+/* tag filter pills (above the results table) */
+.tag-filter { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.tag-pill {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px;
+  border: 1px solid var(--border); border-radius: 14px; background: none;
+  color: var(--fg); cursor: pointer; font-size: 12px;
+}
+.tag-pill:hover { border-color: var(--accent); }
+.tag-pill.on { background: var(--accent); border-color: var(--accent); color: #1a1a1a; }
+.tag-pill .tp-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.tag-pill.on .tp-count { color: #1a1a1a; opacity: .7; }
+
+/* per-row tags column: chips + inline add */
+.col-tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; cursor: default; }
+.stag {
+  display: inline-flex; align-items: center; gap: 2px; padding: 1px 4px 1px 7px;
+  border: 1px solid var(--border); border-radius: 10px; font-size: 11px; color: var(--muted);
+}
+.stag-x { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1; padding: 0 2px; }
+.stag-x:hover { color: #e2555a; }
+.stag-add { width: 20px; height: 20px; border: 1px dashed var(--border); border-radius: 50%;
+  background: none; color: var(--muted); cursor: pointer; line-height: 1; padding: 0; }
+.stag-add:hover { border-color: var(--accent); color: var(--accent); }
+.stag-input { width: 80px; font-size: 11px; padding: 1px 5px; }
+
 .star { cursor: pointer; color: var(--muted); font-size: 16px; line-height: 1; }
 .star:hover { color: var(--accent); }
 .star.on { color: var(--accent); }

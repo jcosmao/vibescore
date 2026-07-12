@@ -1,11 +1,12 @@
 <script setup>
 import { ref, reactive, watch, onMounted, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { searchSongs, getFacets, setStar, uploadSong } from '../api.js'
+import { searchSongs, getFacets, setStar, setSongTags, uploadSong } from '../api.js'
 import { auth } from '../auth.js'
 
 const router = useRouter()
 const route = useRoute()
+const vFocus = { mounted: (el) => el.focus() }
 
 const starredOnly = computed(() => route.query.starred === '1')
 const patternsOnly = computed(() => route.query.category === 'pattern')
@@ -28,7 +29,16 @@ const result = ref({ songs: [], total: 0 })
 const loading = ref(false)
 const uploading = ref(false)
 const error = ref('')
-const facets = ref({ signatures: [], keys: [], pattern_types: [], tempo_min: 0, tempo_max: 0, count: 0 })
+const facets = ref({ signatures: [], keys: [], pattern_types: [], tags: [], tempo_min: 0, tempo_max: 0, count: 0 })
+
+// Tag filter (AND: a song must carry every selected tag). Sent as repeated `tag`
+// query params. Kept out of `filters` so it can be an array watched on its own.
+const selectedTags = ref([])
+function toggleTagFilter(name) {
+  const i = selectedTags.value.indexOf(name)
+  if (i >= 0) selectedTags.value.splice(i, 1)
+  else selectedTags.value.push(name)
+}
 
 let timer = null
 function debouncedSearch() {
@@ -42,6 +52,7 @@ async function runSearch() {
   error.value = ''
   try {
     const params = { ...filters, limit, offset: offset.value }
+    if (selectedTags.value.length) params.tag = [...selectedTags.value]
     if (starredOnly.value) params.starred = 1
     if (patternsOnly.value) {
       params.category = 'pattern'
@@ -83,6 +94,32 @@ async function toggleStar(song) {
   }
 }
 
+// --- inline tag editing (writers) ---------------------------------------- //
+const editingTagsId = ref(null) // song id whose add-tag input is open
+async function saveTags(song, tags) {
+  const prev = song.tags || []
+  song.tags = tags
+  try {
+    const res = await setSongTags(song.id, tags)
+    song.tags = res.tags // server-normalised
+    getFacets().then((f) => { facets.value = f }).catch(() => {})
+  } catch (e) {
+    song.tags = prev
+    error.value = String(e)
+  }
+}
+function addTag(song, name) {
+  editingTagsId.value = null
+  const t = String(name || '').trim()
+  if (!t) return
+  const cur = song.tags || []
+  if (cur.some((x) => x.toLowerCase() === t.toLowerCase())) return
+  saveTags(song, [...cur, t])
+}
+function removeTag(song, tag) {
+  saveTags(song, (song.tags || []).filter((t) => t !== tag))
+}
+
 function setSort(col) {
   filters.sort = filters.sort === col ? col + ' desc' : col
   runSearch()
@@ -98,6 +135,7 @@ function open(song) {
 }
 
 watch(() => ({ ...filters }), debouncedSearch, { deep: true })
+watch(selectedTags, debouncedSearch, { deep: true })
 watch(starredOnly, () => { offset.value = 0; runSearch() })
 watch(patternsOnly, () => { if (!patternsOnly.value) patternType.value = ''; offset.value = 0; runSearch() })
 watch(patternType, () => { offset.value = 0; runSearch() })
@@ -221,6 +259,16 @@ const pageInfo = () => {
     </label>
   </div>
 
+  <div class="tag-filter" v-if="facets.tags && facets.tags.length">
+    <button
+      v-for="t in facets.tags"
+      :key="t.name"
+      class="tag-pill"
+      :class="{ on: selectedTags.includes(t.name) }"
+      @click="toggleTagFilter(t.name)"
+    >{{ t.name }} <span class="tp-count">{{ t.count }}</span></button>
+  </div>
+
   <div v-if="error" class="state">⚠ {{ error }}</div>
 
   <div class="results">
@@ -233,7 +281,7 @@ const pageInfo = () => {
       <span class="col-key">Key</span>
       <span class="num col-tempo" @click="setSort('tempo')" style="cursor:pointer">Tempo</span>
       <span class="num col-time">Time</span>
-      <span class="num col-bars" @click="setSort('bars')" style="cursor:pointer">Bars</span>
+      <span class="col-tags">Tags</span>
     </div>
     <div v-if="loading && !result.songs.length" class="state">Loading…</div>
     <div v-else-if="!result.songs.length" class="state">
@@ -257,7 +305,23 @@ const pageInfo = () => {
       <span class="muted col-key">{{ song.key || '—' }}</span>
       <span class="num col-tempo">{{ song.tempo_bpm || '—' }}</span>
       <span class="num col-time">{{ song.time_signatures || '—' }}</span>
-      <span class="num col-bars">{{ song.bars }}</span>
+      <span class="col-tags" @click.stop>
+        <span v-for="t in song.tags" :key="t" class="stag">
+          {{ t }}<button v-if="auth.canWrite" class="stag-x" @click="removeTag(song, t)" title="Remove tag">×</button>
+        </span>
+        <template v-if="auth.canWrite">
+          <input
+            v-if="editingTagsId === song.id"
+            class="stag-input"
+            v-focus
+            @keydown.enter="addTag(song, $event.target.value)"
+            @keydown.esc="editingTagsId = null"
+            @blur="addTag(song, $event.target.value)"
+            placeholder="tag…"
+          />
+          <button v-else class="stag-add" @click="editingTagsId = song.id" title="Add tag">+</button>
+        </template>
+      </span>
     </div>
   </div>
 

@@ -3,7 +3,11 @@
 function qs(params) {
   const q = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) {
-    if (v !== '' && v !== null && v !== undefined) q.set(k, v)
+    if (Array.isArray(v)) {
+      for (const item of v) if (item !== '' && item != null) q.append(k, item)
+    } else if (v !== '' && v !== null && v !== undefined) {
+      q.set(k, v)
+    }
   }
   return q.toString()
 }
@@ -95,6 +99,11 @@ export function getFacets() {
 
 export function setStar(id, starred) {
   return getJSON(songUrl(id) + '/star', 'star failed', jsonOpts({ starred }))
+}
+
+// Replace a song's tag set (writers only). Returns the normalised tags.
+export function setSongTags(id, tags) {
+  return getJSON(songUrl(id) + '/tags', 'tags failed', jsonOpts({ tags }, 'PUT'))
 }
 
 export function setTranspose(id, semitones) {

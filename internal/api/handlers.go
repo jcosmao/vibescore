@@ -191,6 +191,7 @@ func (s *Server) Register(e *echo.Echo) {
 	g.POST("/songs/:id/star", s.postStar)
 	g.POST("/songs/:id/transpose", s.postTranspose)
 	g.POST("/songs/:id/note", s.postNote)
+	g.PUT("/songs/:id/tags", s.putSongTags)
 	g.GET("/songs/:id/annotations", s.getAnnotations)
 	g.PUT("/songs/:id/annotations/:bar", s.putAnnotation)
 	g.DELETE("/songs/:id/annotations/:bar", s.deleteAnnotation)
@@ -270,6 +271,7 @@ func (s *Server) searchSongs(c echo.Context) error {
 		Category:    c.QueryParam("category"),
 		PatternType: c.QueryParam("pattern_type"),
 		Sort:        c.QueryParam("sort"),
+		Tags:        normTags(c.QueryParams()["tag"]),
 		Limit:       atoiDefault(c.QueryParam("limit"), 50),
 		Offset:      atoiDefault(c.QueryParam("offset"), 0),
 	}
@@ -1276,6 +1278,26 @@ func (s *Server) postNote(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	return c.JSON(http.StatusOK, map[string]any{"id": id, "note": body.Note})
+}
+
+// putSongTags replaces a song's tag set. Body: {"tags": [string]}. Tags are
+// normalised (trimmed, deduped, capped) before storage.
+func (s *Server) putSongTags(c echo.Context) error {
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	var body struct {
+		Tags []string `json:"tags"`
+	}
+	if err := c.Bind(&body); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
+	}
+	tags := normTags(body.Tags)
+	if err := s.st.SetTags(id, tags); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]any{"id": id, "tags": tags})
 }
 
 // postTranspose sets the display transposition. Body: {"semitones": int}.

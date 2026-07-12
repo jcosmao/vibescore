@@ -8,8 +8,9 @@ grid, and chords aligned above the lyrics — all colored by scale degree.
 
 ## Features
 
-- **Search** by title, artist, album, tempo, time signature, key — with
-  facets, sorting, pagination, and a "My songs" (favourites) tab.
+- **Search** by title, artist, album, tempo, time signature, key, and
+  user-assigned tags (e.g. acoustic, chant — filtered with AND semantics) —
+  with facets, sorting, pagination, and a "My songs" (favourites) tab.
 - **Key detection** inferred from the chords actually played (diatonic
   coverage: IV–V vamps, minor keys), not the file's notated signature.
 - **Song view**:
