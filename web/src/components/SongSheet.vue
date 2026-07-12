@@ -1470,7 +1470,7 @@ function tokenizeRow(row) {
                 @mouseleave="hideChordPop"
               >
                 <span class="chip-name">{{ c }}</span>
-                <span class="chip-deg" v-if="degree(c) && sectionCells[si][bi].chords.length === 1">{{ degree(c) }}</span>
+                <span class="chip-deg" v-if="degree(c) && sectionCells[si][bi].chords.length <= 2">{{ degree(c) }}</span>
               </span>
             </template>
           </span>
@@ -1685,6 +1685,11 @@ function tokenizeRow(row) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* compact degree badge inside a split (2-chord) bar */
+.chip.multi .chip-deg {
+  font-size: 9px;
+  padding: 1px 5px;
+}
 /* the roman-numeral degree: a legible plate on the tile (currentColor = text) */
 .chip-deg {
   font-size: 12px;
@@ -1784,8 +1789,10 @@ h3.fold.open .caret { transform: rotate(90deg); }
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 .bar.playing {
-  outline: 2px solid var(--accent);
-  outline-offset: 0;
+  outline: 3px solid #ff2f2f;
+  outline-offset: 1px;
+  box-shadow: 0 0 9px rgba(255, 47, 47, 0.55);
+  border-radius: 8px;
 }
 .bar.startbar {
   box-shadow: inset 0 0 0 2px var(--accent);
