@@ -99,7 +99,7 @@ export function transposeKey(key, n) {
 }
 
 // True if the chord symbol is minor/diminished (not "maj").
-function chordIsMinor(name) {
+export function chordIsMinor(name) {
   const root = chordRoot(name)
   if (!root) return false
   const rest = name.slice(root.length)

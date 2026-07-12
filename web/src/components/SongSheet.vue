@@ -7,7 +7,7 @@ import Knob from './Knob.vue'
 import TabView from './TabView.vue'
 import SyncEditor from './SyncEditor.vue'
 import WaveSeek from './WaveSeek.vue'
-import { chordDegree, degreeRank, degreeColorIndex, diatonicChords } from '../music.js'
+import { chordDegree, degreeRank, degreeColorIndex, diatonicChords, chordIsMinor } from '../music.js'
 import { chordShape, transposeSong } from '../chordlib.js'
 import { usePlayback } from '../usePlayback.js'
 import { auth } from '../auth.js'
@@ -243,6 +243,51 @@ async function resetChord(name) {
 function chordColor(name) {
   const i = degreeColorIndex(meta.value.key, name)
   return i >= 0 ? `var(--deg-${i})` : 'var(--muted)'
+}
+
+// --- filled chord tiles ---------------------------------------------------- //
+// The grid renders each chord as a solid degree-coloured tile. Minor chords use
+// a darkened shade of the same hue so major/minor read at a glance; the text
+// colour (black or white) is picked per tile by contrast so every hue stays
+// legible in both themes. Hues are read from the live CSS vars (single source of
+// truth); themeTick re-resolves them when the theme toggles.
+const themeTick = ref(0)
+let themeObserver = null
+onMounted(() => {
+  themeObserver = new MutationObserver(() => { themeTick.value++ })
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+})
+onUnmounted(() => { if (themeObserver) themeObserver.disconnect() })
+
+// Resolved hex for each degree in the current theme (recomputed on theme change).
+const degHex = computed(() => {
+  themeTick.value // dependency: re-read the CSS vars after a theme toggle
+  const cs = getComputedStyle(document.documentElement)
+  return Array.from({ length: 7 }, (_, i) => cs.getPropertyValue(`--deg-${i}`).trim() || '#888888')
+})
+function hexToRgb(h) {
+  h = h.replace('#', '')
+  if (h.length === 3) h = h.split('').map((c) => c + c).join('')
+  const n = parseInt(h, 16)
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+function relLum([r, g, b]) {
+  const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4) }
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+}
+// Inline style for one chord tile: solid background + auto-contrast text.
+function tileStyle(name) {
+  const i = degreeColorIndex(meta.value.key, name)
+  if (i < 0) {
+    // non-diatonic: a quiet neutral tile, not a colour
+    return { background: 'color-mix(in srgb, var(--fg) 8%, transparent)', color: 'var(--fg)' }
+  }
+  let rgb = hexToRgb(degHex.value[i])
+  if (chordIsMinor(name)) rgb = rgb.map((c) => Math.round(c * 0.6)) // minor = darker hue
+  const L = relLum(rgb)
+  // higher contrast of black vs white on this background wins
+  const fg = 1.05 / (L + 0.05) >= (L + 0.05) / 0.05 ? '#f5f0e7' : '#141310'
+  return { background: `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`, color: fg }
 }
 
 // Always 4 bars per line regardless of time signature: each bar gets an equal
@@ -1421,7 +1466,7 @@ function tokenizeRow(row) {
                 :key="ci"
                 class="chip"
                 :class="{ multi: sectionCells[si][bi].chords.length > 1 }"
-                :style="{ color: chordColor(c), borderColor: chordColor(c), flexGrow: sectionCells[si][bi].weights[ci] }"
+                :style="{ ...tileStyle(c), flexGrow: sectionCells[si][bi].weights[ci] }"
                 @mouseenter="showChordPop($event, sec.start_bar + bi, c)"
                 @mouseleave="hideChordPop"
               >
@@ -1617,6 +1662,7 @@ function tokenizeRow(row) {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+/* solid degree-coloured tile; background + text colour come from tileStyle() */
 .chip {
   flex: 1 1 0;
   position: relative;
@@ -1624,22 +1670,23 @@ function tokenizeRow(row) {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  font-size: 16px;
-  font-weight: 700;
+  gap: 3px;
+  font-size: 17px;
+  font-weight: 800;
   line-height: 1;
-  padding: 4px 4px;
-  border: 1px solid currentColor;
-  border-radius: 5px;
+  padding: 6px 5px;
+  border-radius: 6px;
   white-space: nowrap;
   cursor: default;
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.18);
 }
 /* multiple chords in a bar: shrink to fit the proportional cells, drop degree */
 .chip.multi {
-  font-size: 12px;
-  font-weight: 600;
-  padding: 3px 2px;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 4px 3px;
   min-width: 0;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.18);
 }
 /* clip the name only (not the chip) so the hover popover can still escape */
 .chip.multi .chip-name {
@@ -1647,15 +1694,21 @@ function tokenizeRow(row) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* the roman-numeral degree: a legible plate on the tile (currentColor = text) */
 .chip-deg {
-  font-size: 10px;
-  font-weight: 600;
-  opacity: 0.8;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  line-height: 1;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 18%, transparent);
   font-variant-numeric: tabular-nums;
 }
 .chip.empty {
   color: var(--muted);
-  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
   font-weight: 400;
   font-size: 22px;
   line-height: 1;
