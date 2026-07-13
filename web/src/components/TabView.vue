@@ -250,6 +250,10 @@ watch([lines, lineLyrics], () => nextTick(collectDom))
 let geomRO = null
 onMounted(() => nextTick(() => {
   collectDom()
+  // If we were switched into tab view WHILE already playing, the `playing`
+  // watcher never fired (no false->true transition on this fresh mount), so the
+  // cursor rAF wouldn't start and the cursor would sit frozen. Kick it here.
+  if (props.playing && !cursorRaf) cursorRaf = requestAnimationFrame(cursorTick)
   // Re-measure on any layout change of the tab (window resize, font swap, wrap):
   // the cached geometry would otherwise go stale and misplace the cursor.
   if (rootEl.value && 'ResizeObserver' in window) {
