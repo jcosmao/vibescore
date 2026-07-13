@@ -72,6 +72,14 @@ const lines = computed(() => {
 
 function fretLabel(n) { return n.dead ? 'x' : String(n.fret) }
 function beatLeft(bar, beat) { return Math.min(98, (beat.start / bar.len) * 100) }
+// Beat-subdivision gridline positions (%) inside a bar: one per quarter note,
+// excluding the barlines at 0 and end. Reads the bar's total length in quarters.
+function beatLines(bar) {
+  const out = []
+  const n = Math.max(1, Math.round(bar.len))
+  for (let q = 1; q < n; q++) out.push((q / bar.len) * 100)
+  return out
+}
 function stringTop(s) { return ((staffStrings.value - 1 - s) + 0.5) / staffStrings.value * 100 }
 
 // --- rhythm lane (UG-style): stems + beams grouped per beat ---------------- //
@@ -394,6 +402,10 @@ const vLyricfit = {
               class="chord" :style="{ left: (c.frac * 100) + '%', color: c.color || 'var(--accent)' }">{{ c.name }}</span>
           </div>
           <div class="grid">
+            <!-- measure number tucked at the top-left of each bar -->
+            <span class="barnum">{{ bar.idx + 1 }}</span>
+            <!-- faint beat-subdivision gridlines (one per quarter within the bar) -->
+            <i v-for="(bl, k) in beatLines(bar)" :key="'bl' + k" class="beatline" :style="{ left: bl + '%' }" />
             <i v-for="r in staffStrings" :key="r" class="sline" :style="{ top: ((r - 0.5) / staffStrings * 100) + '%' }" />
             <!-- string-name labels in the left gutter of the line's first bar,
                  inside the grid so they share the exact line coordinates -->
@@ -462,11 +474,16 @@ const vLyricfit = {
 .bar { flex: 1; cursor: pointer; }
 .bar:last-child .grid { border-right: 1px solid var(--border); }
 .bar.inloop .grid { background: color-mix(in srgb, var(--accent) 12%, transparent); }
-/* the fret grid (string lines) */
-.grid { position: relative; height: calc(var(--strings) * 16px); border-left: 1px solid var(--border); }
+/* the fret grid (string lines). 18px/string gives the numbers room to breathe. */
+.grid { position: relative; height: calc(var(--strings) * 18px); border-left: 1px solid var(--border); }
 .sline { position: absolute; left: 0; right: 0; height: 1px; background: var(--border); transform: translateY(-50%); }
-.fret { position: absolute; transform: translate(-50%, -50%); font-size: 12px; font-variant-numeric: tabular-nums;
-  background: var(--bg); padding: 0 2px; line-height: 1; font-weight: 600; }
+/* faint vertical beat-subdivision lines (one per quarter) to read the rhythm */
+.beatline { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border); opacity: 0.45; }
+/* measure number tucked above the top-left of each bar */
+.barnum { position: absolute; left: 2px; top: -14px; font-size: 10px; font-weight: 600;
+  color: var(--muted); font-variant-numeric: tabular-nums; pointer-events: none; }
+.fret { position: absolute; transform: translate(-50%, -50%); font-size: 13px; font-variant-numeric: tabular-nums;
+  background: var(--bg); padding: 0 3px; line-height: 1; font-weight: 600; z-index: 1; }
 .fret.tied { opacity: 0.5; }
 /* legend under the staff explaining the tied-note shading */
 .tab-legend { display: flex; flex-wrap: wrap; gap: 18px; font-size: 11px; padding: 4px 0 0 18px; align-items: center; }
@@ -474,8 +491,10 @@ const vLyricfit = {
 .lg-fret { font-style: normal; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
   border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; line-height: 1.3; color: var(--fg); }
 .lg-fret.tied { opacity: 0.5; }
-.cursor { position: absolute; top: 0; left: 0; width: 1px; background: #e05555; /* same red as the sync editor playhead */
-  pointer-events: none; will-change: transform; z-index: 2; }
+/* playback cursor — red is reserved for it alone. 2px + soft glow for presence. */
+.cursor { position: absolute; top: 0; left: 0; width: 2px; background: #ff2f2f;
+  box-shadow: 0 0 7px rgba(255, 47, 47, 0.65); border-radius: 2px;
+  pointer-events: none; will-change: transform; z-index: 3; }
 /* dedicated rhythm lane under the grid: stems hang down, beams join groups */
 .rhythm { position: relative; height: 18px; }
 .stem { position: absolute; bottom: 2px; width: 1px; height: 14px; background: var(--muted); transform: translateX(-50%); }
