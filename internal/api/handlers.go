@@ -705,6 +705,8 @@ func (s *Server) generateMidi(c echo.Context) error {
 // and the on-demand public path. Returns the engine used, or an HTTP error.
 //
 // Post-processing (best-effort; keep the raw file on any hiccup):
+//  0. Sanitize: resync past MuseScore's occasional corrupt byte-bursts so the
+//     duration and later strict-parse passes aren't thrown off.
 //  1. SeparateChannels: move tracks that collide on one MIDI channel (e.g. two
 //     percussion parts both on ch10) onto their own MIDI port so both sound and
 //     show as independent mixer rows instead of masking each other.
@@ -740,7 +742,12 @@ func (s *Server) generateMidiFile(row store.Song, engineReq, humanReq string) (s
 		return "", echo.NewHTTPError(http.StatusInternalServerError, "generation failed: "+genErr.Error())
 	}
 	if raw, err := os.ReadFile(out); err == nil { // #nosec G304 -- out is midiPath(id), a numeric-id path under backingDir
-		proc := midi.SeparateChannels(raw)
+		// Repair MuseScore's occasional corrupt byte-bursts (e.g. a mangled
+		// whammy-bend dive) FIRST: a desync there reads the tail as a giant delta
+		// and balloons the duration (a 2:30 song showed as 194 min). The strict
+		// parsers below bail on such a file, so run this before them.
+		proc := midi.Sanitize(raw)
+		proc = midi.SeparateChannels(proc)
 		// MuseScore calibrates GP bend curves for a 12-semitone range but omits
 		// the RPN — declare it so bends play at their real amplitude.
 		proc = midi.EnsureBendRange(proc, 12)
