@@ -159,14 +159,34 @@ let barByIdx = new Map()   // bar idx -> { el, grid }
 let barGeom = new Map()    // bar idx -> { x, y, w, h } grid box relative to the root
 let sylsByLine = []        // line -> [{ el, bar, frac, sung }]
 let lastActive = -1
+// note highlight: per bar, the beats' fret elements grouped by onset, so the
+// beat currently under the cursor can be lit (its fret numbers pop).
+let beatsByBar = new Map() // bar idx -> [{ start, els: [span] }] sorted by start
+let barLenByIdx = new Map()
+let litEls = []            // fret spans currently carrying .on
+let lastNoteKey = ''       // "bar:start" of the lit beat — skip repaint when unchanged
 function collectDom() {
   barByIdx = new Map()
+  beatsByBar = new Map()
+  barLenByIdx = new Map()
+  litEls = []
+  lastNoteKey = ''
   sylsByLine = []
   lastActive = -1
   const root = rootEl.value
   if (!root) return
+  for (const b of bars.value) barLenByIdx.set(b.idx, b.len)
   for (const el of root.querySelectorAll('.bar')) {
-    barByIdx.set(Number(el.dataset.idx), { el, grid: el.querySelector('.grid') })
+    const idx = Number(el.dataset.idx)
+    barByIdx.set(idx, { el, grid: el.querySelector('.grid') })
+    const groups = new Map()
+    for (const f of el.querySelectorAll('.fret')) {
+      const st = f.dataset.bstart
+      if (st == null) continue
+      if (!groups.has(st)) groups.set(st, { start: parseFloat(st), els: [] })
+      groups.get(st).els.push(f)
+    }
+    beatsByBar.set(idx, [...groups.values()].sort((a, b) => a.start - b.start))
   }
   for (const lane of root.querySelectorAll('.linelyrics')) {
     const arr = []
@@ -208,6 +228,23 @@ function positionCursor(idx, f) {
   c.style.display = 'block'
   c.style.height = g.h + 'px'
   c.style.transform = `translate(${g.x + frac * g.w}px, ${g.y}px)`
+  paintNotes(idx, frac)
+}
+// Light the fret numbers of the beat the cursor is currently on: the last beat
+// whose onset has been reached. Diff-guarded by "bar:start" so the class toggle
+// (and its transform) only touches the DOM when the active beat changes.
+function paintNotes(idx, frac) {
+  const groups = beatsByBar.get(idx)
+  const len = barLenByIdx.get(idx) || 4
+  const q = frac * len
+  let active = null
+  if (groups) for (const g of groups) { if (g.start <= q + 1e-6) active = g; else break }
+  const key = active ? idx + ':' + active.start : ''
+  if (key === lastNoteKey) return
+  lastNoteKey = key
+  for (const el of litEls) el.classList.remove('on')
+  litEls = active ? active.els : []
+  for (const el of litEls) el.classList.add('on')
 }
 // shade the bars inside the loop region (imperative: rare change, no re-render)
 function paintLoop() {
@@ -419,7 +456,7 @@ const vLyricfit = {
               <template v-for="(beat, bi) in layer.beats" :key="bi">
                 <span
                   v-for="(n, ni) in beat.notes" :key="ni"
-                  class="fret" :class="{ tied: n.tie }"
+                  class="fret" :class="{ tied: n.tie }" :data-bstart="beat.start"
                   :style="{ left: beatLeft(bar, beat) + '%', top: stringTop(n.string) + '%', color: layer.color }"
                 >{{ fretLabel(n) }}</span>
               </template>
@@ -485,8 +522,16 @@ const vLyricfit = {
 .barnum { position: absolute; left: 2px; top: -14px; font-size: 10px; font-weight: 600;
   color: var(--muted); font-variant-numeric: tabular-nums; pointer-events: none; }
 .fret { position: absolute; transform: translate(-50%, -50%); font-size: 13px; font-variant-numeric: tabular-nums;
-  background: var(--bg); padding: 0 3px; line-height: 1; font-weight: 600; z-index: 1; }
+  background: var(--bg); padding: 0 3px; line-height: 1; font-weight: 600; z-index: 1;
+  border-radius: 4px; transition: transform .07s ease, background .07s ease; }
 .fret.tied { opacity: 0.5; }
+/* the beat currently under the cursor: its numbers pop (halo tinted by the
+   track colour = currentColor). Red is never a track colour, so no clash. */
+.fret.on { font-weight: 800; z-index: 2;
+  transform: translate(-50%, -50%) scale(1.24);
+  background: color-mix(in srgb, currentColor 22%, var(--bg));
+  box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 55%, transparent),
+              0 0 8px color-mix(in srgb, currentColor 45%, transparent); }
 /* legend under the staff explaining the tied-note shading */
 .tab-legend { display: flex; flex-wrap: wrap; gap: 18px; font-size: 11px; padding: 4px 0 0 18px; align-items: center; }
 .tab-legend span { display: inline-flex; align-items: center; gap: 6px; }
