@@ -537,8 +537,10 @@ const vLyricfit = {
   background: var(--bg); padding: 0 3px; line-height: 1; font-weight: 600; z-index: 1;
   border-radius: 4px; transition: transform .07s ease, background .07s ease; }
 .fret.tied { opacity: 0.5; }
-/* the beat currently under the cursor: just embolden its numbers (discreet). */
-.fret.on { font-weight: 800; }
+/* the beat currently under the cursor: embolden its numbers and flip them to
+   the theme foreground (near-white at night, near-black by day) so the note
+   being read stands out from the track-coloured ones. */
+.fret.on { font-weight: 800; color: var(--fg); }
 /* legend under the staff explaining the tied-note shading */
 .tab-legend { display: flex; flex-wrap: wrap; gap: 18px; font-size: 11px; padding: 4px 0 0 18px; align-items: center; }
 .tab-legend span { display: inline-flex; align-items: center; gap: 6px; }
