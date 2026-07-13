@@ -386,6 +386,11 @@ const {
 } = usePlayback({ props, view, meta, emit })
 
 // --- tablature mode (toggle from the chords/lyrics view) ------------------- //
+// The tab's settle index is FROZEN to -1 while playing: TabView drives the
+// cursor imperatively from the live clock during playback, so feeding it a
+// per-bar-changing prop would re-render the whole tab at each barline (a visible
+// glitch). It only needs the real bar when paused, to settle the cursor.
+const tabSettleIdx = computed(() => (playing.value ? -1 : currentBarIdx.value))
 const tabMode = ref(false)
 const tabData = ref(null)
 const tabSelected = ref([])   // indices of tracks shown on the staff (multi-select)
@@ -1430,7 +1435,7 @@ function tokenizeRow(row) {
   <TabView v-if="tabMode && tabTracks.length"
     :tracks="tabTracks" :chords-by-bar="chordsByBar" :lyrics="(tabData && tabData.lyrics) || []"
     :sections-by-bar="sectionsByBar" :section-color-by-bar="sectionColorByBar"
-    :current-bar-idx="currentBarIdx" :pos-fn="livePosIndex"
+    :settle-idx="tabSettleIdx" :pos-fn="livePosIndex"
     :loop-range="loopIdxRange"
     :playing="playing" :autoscroll="autoscroll" @seek="onTabSeek" @loop="onTabLoop" />
 

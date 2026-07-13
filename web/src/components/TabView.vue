@@ -13,12 +13,13 @@ const props = defineProps({
   sectionsByBar: { type: Array, default: () => [] }, // [barIdx] -> section name ("" = none)
   sectionColorByBar: { type: Array, default: () => [] }, // [barIdx] -> label color ("" = default)
   lyrics: { type: Array, default: () => [] }, // [{ bar, start, text }] sung syllables
-  // Coarse bar index (changes ~once per bar). Drives karaoke/scroll and the
-  // paused/seek settle. Deliberately NOT a per-frame value: feeding a per-frame
-  // ref as a prop re-renders this whole (heavy) tab every frame, which dropped
-  // frames and made the cursor jump pixel-blocks. The smooth position comes from
-  // posFn() instead, read imperatively in the rAF — no re-render.
-  currentBarIdx: { type: Number, default: 0 },
+  // Bar index for the PAUSED/seek settle only; -1 while playing. The parent
+  // freezes it to -1 during playback so this prop never changes mid-play — any
+  // prop change re-renders this whole (heavy) tab, and a per-bar change caused a
+  // visible glitch at each barline. During playback everything (cursor, karaoke,
+  // scroll) is driven imperatively from posFn() in the rAF, so no prop changes
+  // and the tab is never re-rendered.
+  settleIdx: { type: Number, default: -1 },
   // Imperative live-position getter: returns the fractional play-order bar index
   // from the active source's smoothed audio clock. Read DIRECTLY each frame (no
   // reactive round-trip, no prop re-render) — this is what makes the cursor glide.
@@ -152,7 +153,7 @@ const hasSections = computed(() => props.sectionsByBar.some(Boolean))
 // a per-frame prop would re-render this whole tab every frame. Everything
 // per-frame (cursor position, active-bar highlight, karaoke) works imperatively
 // on cached DOM nodes, reading the live clock via posFn() — that keeps big tabs
-// fluid. The only reactive prop, currentBarIdx, changes just ~once per bar.
+// fluid. No reactive prop changes during playback at all (settleIdx is frozen).
 const rootEl = ref(null)
 const cursorEl = ref(null)
 let barByIdx = new Map()   // bar idx -> { el, grid }
@@ -197,8 +198,9 @@ function collectDom() {
     sylsByLine.push(arr)
   }
   measureGeom()
-  paintKaraoke(props.currentBarIdx, true)
-  place()
+  const idx = place()
+  paintKaraoke(idx, true)
+  curLine = lineOf(idx) // seed so the first trackLine() doesn't yank the view
   paintLoop()
 }
 // Cache every bar's grid box RELATIVE to the root (scroll-invariant: both boxes
@@ -281,29 +283,46 @@ function paintKaraoke(cur, all = false) {
 // index; floor is the bar, remainder the fraction through it. When paused, the
 // watchers below settle it once.
 let cursorRaf = null
-// Read the live fractional position from posFn() (falls back to the coarse bar
-// index) and place the cursor. Returns the integer bar for karaoke/scroll.
+let curLine = -1 // active line, for scroll-on-line-change (imperative, no prop)
+// Live fractional position: posFn() during play/pause, else the paused settleIdx.
+function livePos() { return props.posFn ? props.posFn() : Math.max(0, props.settleIdx) }
+// Place the cursor from the live position; returns the integer bar for karaoke/scroll.
 function place() {
-  const fi = props.posFn ? props.posFn() : props.currentBarIdx
+  const fi = livePos()
   const idx = Math.floor(fi + 1e-6)
   positionCursor(idx, fi - idx)
   return idx
 }
+// Scroll when the active line changes. A jump of two or more lines is deliberate
+// navigation (section label, bar click) — follow it even when auto-scroll is off.
+function trackLine(idx) {
+  const nl = lineOf(idx)
+  if (nl === curLine) return
+  const prev = curLine
+  curLine = nl
+  if (prev < 0) return // first placement: don't yank the view
+  if (!props.autoscroll && Math.abs(nl - prev) < 2) return
+  nextTick(() => { const e = barByIdx.get(idx); if (e) e.el.scrollIntoView({ block: 'start', behavior: 'smooth' }) })
+}
 function cursorTick() {
   if (!props.playing) { cursorRaf = null; return }
-  paintKaraoke(place())
+  const idx = place()
+  paintKaraoke(idx)
+  trackLine(idx)
   cursorRaf = requestAnimationFrame(cursorTick)
 }
 watch(() => props.playing, (p) => {
-  paintKaraoke(props.currentBarIdx, true)
+  paintKaraoke(Math.floor(livePos() + 1e-6), true)
   if (p) { if (!cursorRaf) cursorRaf = requestAnimationFrame(cursorTick) }
-  else place() // settle at the stop point
+  else { const idx = place(); paintKaraoke(idx); trackLine(idx) } // settle at the stop point
 })
-// While paused, a seek / bar click still moves the cursor + karaoke; while
-// playing the rAF already owns them, so skip to avoid double work.
-watch(() => props.currentBarIdx, () => {
-  if (props.playing) return
-  paintKaraoke(place())
+// While paused, a seek / bar click still moves the cursor + karaoke + scroll;
+// while playing the rAF owns them and settleIdx is frozen, so this stays quiet.
+watch(() => props.settleIdx, () => {
+  if (props.playing || props.settleIdx < 0) return
+  const idx = place()
+  paintKaraoke(idx)
+  trackLine(idx)
 })
 watch(() => props.loopRange, () => paintLoop(), { deep: true })
 // re-collect when the rendered content actually changes (track/song switch)
@@ -326,18 +345,11 @@ onUnmounted(() => {
   if (cursorRaf) cancelAnimationFrame(cursorRaf)
   if (geomRO) geomRO.disconnect()
 })
-// Scroll only when the active line changes (not every bar/frame). A jump of
-// two or more lines is a deliberate navigation (section label, bar click) —
-// follow it even when auto-scroll is off. The active line is pinned to the TOP
-// of the viewport (block: 'start'); .bar carries a scroll-margin-top so it lands
-// just below the sticky app header instead of under it.
-watch(() => lineOf(props.currentBarIdx), (nl, ol) => {
-  if (!props.autoscroll && Math.abs(nl - (ol || 0)) < 2) return
-  nextTick(() => {
-    const e = barByIdx.get(props.currentBarIdx)
-    if (e) e.el.scrollIntoView({ block: 'start', behavior: 'smooth' })
-  })
-})
+// Scroll-on-line-change is handled imperatively by trackLine() (from the cursor
+// rAF while playing, and from the settleIdx watcher while paused) so no reactive
+// prop drives it. The active line is pinned to the TOP of the viewport
+// (block: 'start'); .bar carries a scroll-margin-top so it lands just below the
+// sticky app header instead of under it.
 // Pointer interaction on the staff: a plain click seeks to the exact spot
 // (bar + fraction); a drag across bars selects a loop region. Bars carry
 // data-idx, so we resolve the bar under the pointer from the event target.
