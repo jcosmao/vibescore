@@ -291,12 +291,14 @@ onUnmounted(() => {
 })
 // Scroll only when the active line changes (not every bar/frame). A jump of
 // two or more lines is a deliberate navigation (section label, bar click) —
-// follow it even when auto-scroll is off.
+// follow it even when auto-scroll is off. The active line is pinned to the TOP
+// of the viewport (block: 'start'); .bar carries a scroll-margin-top so it lands
+// just below the sticky app header instead of under it.
 watch(() => lineOf(props.currentBarIdx), (nl, ol) => {
   if (!props.autoscroll && Math.abs(nl - (ol || 0)) < 2) return
   nextTick(() => {
     const e = barByIdx.get(props.currentBarIdx)
-    if (e) e.el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    if (e) e.el.scrollIntoView({ block: 'start', behavior: 'smooth' })
   })
 })
 // Pointer interaction on the staff: a plain click seeks to the exact spot
@@ -471,7 +473,7 @@ const vLyricfit = {
   white-space: nowrap; }
 .slabel { position: absolute; left: -16px; width: 14px; text-align: right; transform: translateY(-50%);
   font-size: 11px; font-weight: 600; line-height: 1; color: var(--muted); }
-.bar { flex: 1; cursor: pointer; }
+.bar { flex: 1; cursor: pointer; scroll-margin-top: calc(var(--header-h, 63px) + 12px); }
 .bar:last-child .grid { border-right: 1px solid var(--border); }
 .bar.inloop .grid { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 /* the fret grid (string lines). 18px/string gives the numbers room to breathe. */
