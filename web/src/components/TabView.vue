@@ -71,7 +71,9 @@ const lines = computed(() => {
   return out
 })
 
-function fretLabel(n) { return n.dead ? 'x' : String(n.fret) }
+// dead note -> x; tied (held, not restruck) -> the fret in parens, e.g. (3);
+// normal struck note -> the bare fret number.
+function fretLabel(n) { return n.dead ? 'x' : n.tie ? '(' + n.fret + ')' : String(n.fret) }
 function beatLeft(bar, beat) { return Math.min(98, (beat.start / bar.len) * 100) }
 // Beat-subdivision gridline positions (%) inside a bar: one per quarter note,
 // excluding the barlines at 0 and end. Reads the bar's total length in quarters.
@@ -468,7 +470,7 @@ const vLyricfit = {
               <template v-for="(beat, bi) in layer.beats" :key="bi">
                 <span
                   v-for="(n, ni) in beat.notes" :key="ni"
-                  class="fret" :class="{ tied: n.tie }" :data-bstart="beat.start"
+                  class="fret" :class="{ tied: n.tie, dead: n.dead }" :data-bstart="beat.start"
                   :style="{ left: beatLeft(bar, beat) + '%', top: stringTop(n.string) + '%', color: layer.color }"
                 >{{ fretLabel(n) }}</span>
               </template>
@@ -494,10 +496,6 @@ const vLyricfit = {
         <span v-for="(ly, yi) in lineLyrics[li]" :key="yi" class="syl"
           :data-left="ly.left" :data-bar="ly.bar" :data-frac="ly.frac.toFixed(4)">{{ ly.text }}</span>
       </div>
-    </div>
-    <div class="tab-legend muted">
-      <span><i class="lg-fret">3</i> played note</span>
-      <span><i class="lg-fret tied">3</i> tied — held from the previous note, not restruck</span>
     </div>
   </div>
   <p v-else class="muted">No track selected.</p>
@@ -536,17 +534,13 @@ const vLyricfit = {
 .fret { position: absolute; transform: translate(-50%, -50%); font-size: 13px; font-variant-numeric: tabular-nums;
   background: var(--bg); padding: 0 3px; line-height: 1; font-weight: 600; z-index: 1;
   border-radius: 4px; transition: transform .07s ease, background .07s ease; }
-.fret.tied { opacity: 0.5; }
+/* tied notes read as (fret) — the parens carry the "held, not restruck" meaning,
+   so they keep full opacity. dead (muted) notes are the 'x', dimmed instead. */
+.fret.dead { opacity: 0.45; }
 /* the beat currently under the cursor: embolden its numbers and flip them to
    the theme foreground (near-white at night, near-black by day) so the note
    being read stands out from the track-coloured ones. */
 .fret.on { font-weight: 800; color: var(--fg) !important; }
-/* legend under the staff explaining the tied-note shading */
-.tab-legend { display: flex; flex-wrap: wrap; gap: 18px; font-size: 11px; padding: 4px 0 0 18px; align-items: center; }
-.tab-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.lg-fret { font-style: normal; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
-  border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; line-height: 1.3; color: var(--fg); }
-.lg-fret.tied { opacity: 0.5; }
 /* playback cursor — red is reserved for it alone. 2px + soft glow for presence. */
 .cursor { position: absolute; top: 0; left: 0; width: 2px; background: #ff2f2f;
   box-shadow: 0 0 7px rgba(255, 47, 47, 0.65); border-radius: 2px;

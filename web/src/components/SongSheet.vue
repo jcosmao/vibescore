@@ -1171,6 +1171,12 @@ function tokenizeRow(row) {
     <span v-if="transposed" class="muted small">original key</span>
     <span v-if="tabLoading" class="muted small">loading…</span>
     <span v-if="tabErr" class="muted small taberr">{{ tabErr }}</span>
+    <!-- how to read the tab: symbol key, pushed to the right of the track tags -->
+    <span class="tablegend muted small">
+      <span><b class="lgf">3</b> played</span>
+      <span><b class="lgf">(3)</b> tied</span>
+      <span><b class="lgf dead">x</b> dead</span>
+    </span>
   </div>
   <div class="secstrip metrorow" v-if="metronome">
     <span class="mrlabel muted small">Metronome</span>
@@ -1665,6 +1671,12 @@ function tokenizeRow(row) {
 .secstrip .tag .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); opacity: 0.5; }
 .secstrip .tag.on .dot { opacity: 1; }
 .secstrip .taberr { color: #e2555a; }
+/* tab reading key: right-aligned in the strip, one chip per symbol */
+.secstrip .tablegend { display: inline-flex; align-items: center; gap: 12px; margin-left: auto; }
+.secstrip .tablegend > span { display: inline-flex; align-items: center; gap: 5px; }
+.secstrip .tablegend .lgf { font-style: normal; font-weight: 600; color: var(--fg);
+  font-variant-numeric: tabular-nums; }
+.secstrip .tablegend .lgf.dead { opacity: 0.45; }
 
 .barchords {
   display: grid;
