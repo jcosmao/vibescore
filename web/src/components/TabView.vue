@@ -537,13 +537,8 @@ const vLyricfit = {
   background: var(--bg); padding: 0 3px; line-height: 1; font-weight: 600; z-index: 1;
   border-radius: 4px; transition: transform .07s ease, background .07s ease; }
 .fret.tied { opacity: 0.5; }
-/* the beat currently under the cursor: its numbers pop (halo tinted by the
-   track colour = currentColor). Red is never a track colour, so no clash. */
-.fret.on { font-weight: 800; z-index: 2;
-  transform: translate(-50%, -50%) scale(1.24);
-  background: color-mix(in srgb, currentColor 22%, var(--bg));
-  box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 55%, transparent),
-              0 0 8px color-mix(in srgb, currentColor 45%, transparent); }
+/* the beat currently under the cursor: just embolden its numbers (discreet). */
+.fret.on { font-weight: 800; }
 /* legend under the staff explaining the tied-note shading */
 .tab-legend { display: flex; flex-wrap: wrap; gap: 18px; font-size: 11px; padding: 4px 0 0 18px; align-items: center; }
 .tab-legend span { display: inline-flex; align-items: center; gap: 6px; }
