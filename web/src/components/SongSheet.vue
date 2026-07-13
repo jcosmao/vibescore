@@ -403,6 +403,10 @@ const transposed = computed(() => !!(view.value.transpose))
 // playback cursor, so an instrument track must never be red.
 const TAB_PALETTE = ['#3b82f6', '#f59e0b', '#10b981', '#a855f7', '#06b6d4', '#ec4899', '#84cc16', '#8b5cf6']
 function tabColor(i) { return TAB_PALETTE[i % TAB_PALETTE.length] }
+// Backing-track pill colour by position. colorFor() hashes the NAME, so stems
+// that share a name (the common case) all came out identical — use the fixed
+// distinct palette instead so every stem reads apart.
+function stemColor(i) { return TAB_PALETTE[i % TAB_PALETTE.length] }
 // Track objects currently shown, in track order, each with a resolved colour so
 // the staff numbers match the track tag colour.
 const tabTracks = computed(() => {
@@ -1371,7 +1375,7 @@ function tokenizeRow(row) {
            (it plays in track mode too) and just gets a 🎹 hint. -->
       <div class="stem" v-for="(t, i) in tracks" :key="t.id" :class="{ drop: dragIdx != null && dragIdx !== i }"
         @dragover.prevent @drop="onDropStem(i)">
-        <span class="grip" :draggable="cw" @dragstart="dragIdx = i" @dragend="dragIdx = null" title="Drag to reorder">⠿</span>
+        <span class="grip" draggable="true" @dragstart="dragIdx = i" @dragend="dragIdx = null" title="Drag to reorder">⠿</span>
         <button class="chbtn" :class="{ on: trackMuted[t.id] }" @click="toggleTrackMuted(t.id)" :title="trackMuted[t.id] ? 'Unmute' : 'Mute'">M</button>
         <button class="chbtn" :class="{ on: trackSolo[t.id] }" @click="toggleTrackSolo(t.id)" title="Solo">S</button>
         <span class="vu" title="Output level"><span class="vu-fill" :data-vt="t.id"></span></span>
@@ -1379,7 +1383,7 @@ function tokenizeRow(row) {
           @input="renameTrack(t.id, $event.target.value)"
           @keydown.enter="commitEditStem(t.id, $event.target.value)" @blur="commitEditStem(t.id, $event.target.value)"
           v-focus placeholder="Track" />
-        <span v-else class="pill" :style="{ background: colorFor(trackName[t.id]) }"
+        <span v-else class="pill" :style="{ background: stemColor(i) }"
           @click="startEditStem(t.id)" :title="canEditTrack(t) ? 'Click to rename' : (t.added_by ? 'Uploaded by ' + t.added_by : trackName[t.id])">{{ trackName[t.id] || 'Track' }}<span v-if="isOverrideTid(t.id)" class="ovr-hint" title="Also replaces a MIDI channel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="1.5" /><line x1="9" y1="5" x2="9" y2="13" /><line x1="15" y1="5" x2="15" y2="13" /></svg></span></span>
         <input class="stem-vol" type="range" min="0" max="1" step="0.01" :value="trackVol[t.id]" @input="setTrackVolume(t.id, Number($event.target.value))" :title="Math.round((trackVol[t.id] ?? 1) * 100) + '%'" />
         <span class="muted small vpct">{{ Math.round((trackVol[t.id] ?? 1) * 100) }}%</span>
@@ -1397,7 +1401,7 @@ function tokenizeRow(row) {
       <label class="loadtrack repl" :class="{ disabled: !cw }">+ Add track / MIDI<input type="file" accept="audio/*,.mid,.midi,audio/midi" multiple @change="onLoadTrack" :disabled="!cw" hidden /></label>
     </div>
     </div>
-    <div class="markers">
+    <div class="markers" v-if="syncEditOpen">
       <div class="muted">Section markers — hit ⏺ at each section start. Times shown for the
         <b>current tempo</b> ({{ Math.round(speed * 100) }}%). “Theory” = from tempo (bar 1 = 0s).</div>
       <div class="mrow mhead muted">
