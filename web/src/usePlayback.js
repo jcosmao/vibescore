@@ -117,6 +117,22 @@ export function usePlayback({ props, view, meta, emit }) {
     return pb.posAudio.value
   })
 
+  // Live fractional play-order bar index from the ACTIVE source's SMOOTHED clock,
+  // read imperatively (no reactive refs). The tab cursor drives its own rAF from
+  // this so it glides frame-perfect off the audio clock, instead of stepping on
+  // Vue's flush cadence when it reads the per-frame playheadFrac ref through a
+  // prop (the reactive round-trip is what made the cursor stutter). Returns
+  // idx+frac; callers take Math.floor for the bar and the remainder for the
+  // fraction through it.
+  function livePosIndex() {
+    if (pb.source.value === 'midi') {
+      if (pb.midiPlayer && pb.midiBarTimes.length) return pb.midiFracIndex(pb.midiPlayer.visualTime)
+      return (pb.currentBarIdx.value || 0) + (pb.playheadFrac.value || 0)
+    }
+    const fi = pb.timeToIndex(pb.posAudio.value || 0)
+    return isFinite(fi) ? Math.max(0, fi) : 0
+  }
+
   // --- unified master (volume + mute + seek) for the floating transport bar -----
   // Both sources have a master output; expose one control that dispatches to the
   // MIDI master gain or the backing master bus depending on the active source.
@@ -410,6 +426,7 @@ export function usePlayback({ props, view, meta, emit }) {
     soundfontCatalog: pb.soundfontCatalog, loadCatalog: pb.loadCatalog,
     setChannelInstrument: pb.setChannelInstrument, shortFont,
     playheadFrac: pb.playheadFrac, currentBarIdx: pb.currentBarIdx, flatBars: pb.flatBars,
+    livePosIndex,
     gmInstruments: GM_NAMES,
     midiFx: pb.midiFx, // master mastering: gain / reverb / chorus
     // transport actions

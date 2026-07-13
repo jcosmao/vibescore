@@ -382,7 +382,7 @@ const {
   soundfontCatalog, setChannelInstrument, shortFont,
   loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
   togglePlay, restart, onBarClick, navBar, navSection,
-  playheadFrac, currentBarIdx, flatBars,
+  playheadFrac, currentBarIdx, flatBars, livePosIndex,
 } = usePlayback({ props, view, meta, emit })
 
 // --- tablature mode (toggle from the chords/lyrics view) ------------------- //
@@ -1428,7 +1428,7 @@ function tokenizeRow(row) {
   <TabView v-if="tabMode && tabTracks.length"
     :tracks="tabTracks" :chords-by-bar="chordsByBar" :lyrics="(tabData && tabData.lyrics) || []"
     :sections-by-bar="sectionsByBar" :section-color-by-bar="sectionColorByBar"
-    :current-bar-idx="currentBarIdx" :playhead-frac="playheadFrac"
+    :current-bar-idx="currentBarIdx" :playhead-frac="playheadFrac" :pos-fn="livePosIndex"
     :loop-range="loopIdxRange"
     :playing="playing" :autoscroll="autoscroll" @seek="onTabSeek" @loop="onTabLoop" />
 

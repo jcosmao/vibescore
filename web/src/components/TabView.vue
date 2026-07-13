@@ -15,6 +15,11 @@ const props = defineProps({
   lyrics: { type: Array, default: () => [] }, // [{ bar, start, text }] sung syllables
   currentBarIdx: { type: Number, default: 0 },
   playheadFrac: { type: Number, default: 0 },
+  // Imperative live-position getter: returns the fractional play-order bar index
+  // from the active source's smoothed audio clock. The cursor rAF reads this
+  // DIRECTLY each frame (no reactive round-trip), which is what makes it glide
+  // instead of stepping. currentBarIdx/playheadFrac remain the paused/seek path.
+  posFn: { type: Function, default: null },
   playing: { type: Boolean, default: false },
   autoscroll: { type: Boolean, default: true },
   barsPerLine: { type: Number, default: 4 },
@@ -220,15 +225,25 @@ function paintKaraoke(cur, all = false) {
     if (sylsByLine[li]) paintLine(sylsByLine[li], cur, on)
   }
 }
-// Cursor is driven by its OWN rAF while playing, reading the latest playhead
-// directly each frame. This runs in step with the compositor (unlike a Vue
-// watcher, which fires on the async scheduler flush — decoupled from paint, the
-// other half of the stutter). When paused, the watchers below place it once.
+// Cursor is driven by its OWN rAF while playing. It reads the live position
+// straight from the audio clock via posFn() — NOT the reactive
+// currentBarIdx/playheadFrac props, whose values only update on Vue's async
+// flush, so the rAF would sample the same frac twice then jump (the stutter).
+// posFn() returns a fractional play-order index; floor is the bar, remainder the
+// fraction through it. This runs in step with the compositor and the clock, so
+// the cursor glides. When paused, the watchers below place it from the props.
 let cursorRaf = null
 function cursorTick() {
   if (!props.playing) { cursorRaf = null; return }
-  positionCursor(props.currentBarIdx, props.playheadFrac)
-  paintKaraoke(props.currentBarIdx)
+  if (props.posFn) {
+    const fi = props.posFn()
+    const idx = Math.floor(fi + 1e-6)
+    positionCursor(idx, fi - idx)
+    paintKaraoke(idx)
+  } else {
+    positionCursor(props.currentBarIdx, props.playheadFrac)
+    paintKaraoke(props.currentBarIdx)
+  }
   cursorRaf = requestAnimationFrame(cursorTick)
 }
 watch(() => props.playing, (p) => {
