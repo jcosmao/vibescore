@@ -13,12 +13,15 @@ const props = defineProps({
   sectionsByBar: { type: Array, default: () => [] }, // [barIdx] -> section name ("" = none)
   sectionColorByBar: { type: Array, default: () => [] }, // [barIdx] -> label color ("" = default)
   lyrics: { type: Array, default: () => [] }, // [{ bar, start, text }] sung syllables
+  // Coarse bar index (changes ~once per bar). Drives karaoke/scroll and the
+  // paused/seek settle. Deliberately NOT a per-frame value: feeding a per-frame
+  // ref as a prop re-renders this whole (heavy) tab every frame, which dropped
+  // frames and made the cursor jump pixel-blocks. The smooth position comes from
+  // posFn() instead, read imperatively in the rAF — no re-render.
   currentBarIdx: { type: Number, default: 0 },
-  playheadFrac: { type: Number, default: 0 },
   // Imperative live-position getter: returns the fractional play-order bar index
-  // from the active source's smoothed audio clock. The cursor rAF reads this
-  // DIRECTLY each frame (no reactive round-trip), which is what makes it glide
-  // instead of stepping. currentBarIdx/playheadFrac remain the paused/seek path.
+  // from the active source's smoothed audio clock. Read DIRECTLY each frame (no
+  // reactive round-trip, no prop re-render) — this is what makes the cursor glide.
   posFn: { type: Function, default: null },
   playing: { type: Boolean, default: false },
   autoscroll: { type: Boolean, default: true },
@@ -136,10 +139,12 @@ const lineOf = (barIdx) => Math.floor(barIdx / props.barsPerLine)
 const hasSections = computed(() => props.sectionsByBar.some(Boolean))
 
 // --- playback painting: FULLY imperative ------------------------------------ //
-// The template renders ONCE per song/track change and never re-renders during
-// playback: no reactive read of currentBarIdx/playheadFrac in the template.
-// Everything per-frame (cursor position, active-bar highlight, karaoke) works
-// on cached DOM nodes — that's what keeps big tabs fluid.
+// The template renders ONCE per song/track change and (during playback) never
+// re-renders: no per-frame value is read in the template OR fed in as a prop —
+// a per-frame prop would re-render this whole tab every frame. Everything
+// per-frame (cursor position, active-bar highlight, karaoke) works imperatively
+// on cached DOM nodes, reading the live clock via posFn() — that keeps big tabs
+// fluid. The only reactive prop, currentBarIdx, changes just ~once per bar.
 const rootEl = ref(null)
 const cursorEl = ref(null)
 let barByIdx = new Map()   // bar idx -> { el, grid }
@@ -165,7 +170,7 @@ function collectDom() {
   }
   measureGeom()
   paintKaraoke(props.currentBarIdx, true)
-  positionCursor(props.currentBarIdx, props.playheadFrac)
+  place()
   paintLoop()
 }
 // Cache every bar's grid box RELATIVE to the root (scroll-invariant: both boxes
@@ -225,40 +230,36 @@ function paintKaraoke(cur, all = false) {
     if (sylsByLine[li]) paintLine(sylsByLine[li], cur, on)
   }
 }
-// Cursor is driven by its OWN rAF while playing. It reads the live position
-// straight from the audio clock via posFn() — NOT the reactive
-// currentBarIdx/playheadFrac props, whose values only update on Vue's async
-// flush, so the rAF would sample the same frac twice then jump (the stutter).
-// posFn() returns a fractional play-order index; floor is the bar, remainder the
-// fraction through it. This runs in step with the compositor and the clock, so
-// the cursor glides. When paused, the watchers below place it from the props.
+// Cursor is driven by its OWN rAF while playing, reading the live position
+// straight from the audio clock via posFn() every frame — no reactive value on
+// the hot path, no per-frame re-render. posFn() returns a fractional play-order
+// index; floor is the bar, remainder the fraction through it. When paused, the
+// watchers below settle it once.
 let cursorRaf = null
+// Read the live fractional position from posFn() (falls back to the coarse bar
+// index) and place the cursor. Returns the integer bar for karaoke/scroll.
+function place() {
+  const fi = props.posFn ? props.posFn() : props.currentBarIdx
+  const idx = Math.floor(fi + 1e-6)
+  positionCursor(idx, fi - idx)
+  return idx
+}
 function cursorTick() {
   if (!props.playing) { cursorRaf = null; return }
-  if (props.posFn) {
-    const fi = props.posFn()
-    const idx = Math.floor(fi + 1e-6)
-    positionCursor(idx, fi - idx)
-    paintKaraoke(idx)
-  } else {
-    positionCursor(props.currentBarIdx, props.playheadFrac)
-    paintKaraoke(props.currentBarIdx)
-  }
+  paintKaraoke(place())
   cursorRaf = requestAnimationFrame(cursorTick)
 }
 watch(() => props.playing, (p) => {
   paintKaraoke(props.currentBarIdx, true)
   if (p) { if (!cursorRaf) cursorRaf = requestAnimationFrame(cursorTick) }
-  else positionCursor(props.currentBarIdx, props.playheadFrac) // settle at the stop point
+  else place() // settle at the stop point
 })
 // While paused, a seek / bar click still moves the cursor + karaoke; while
 // playing the rAF already owns them, so skip to avoid double work.
 watch(() => props.currentBarIdx, () => {
   if (props.playing) return
-  positionCursor(props.currentBarIdx, props.playheadFrac)
-  paintKaraoke(props.currentBarIdx)
+  paintKaraoke(place())
 })
-watch(() => props.playheadFrac, () => { if (!props.playing) positionCursor(props.currentBarIdx, props.playheadFrac) })
 watch(() => props.loopRange, () => paintLoop(), { deep: true })
 // re-collect when the rendered content actually changes (track/song switch)
 watch([lines, lineLyrics], () => nextTick(collectDom))
@@ -272,7 +273,7 @@ onMounted(() => nextTick(() => {
   // Re-measure on any layout change of the tab (window resize, font swap, wrap):
   // the cached geometry would otherwise go stale and misplace the cursor.
   if (rootEl.value && 'ResizeObserver' in window) {
-    geomRO = new ResizeObserver(() => { measureGeom(); positionCursor(props.currentBarIdx, props.playheadFrac) })
+    geomRO = new ResizeObserver(() => { measureGeom(); place() })
     geomRO.observe(rootEl.value)
   }
 }))

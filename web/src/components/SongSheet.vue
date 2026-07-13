@@ -1428,7 +1428,7 @@ function tokenizeRow(row) {
   <TabView v-if="tabMode && tabTracks.length"
     :tracks="tabTracks" :chords-by-bar="chordsByBar" :lyrics="(tabData && tabData.lyrics) || []"
     :sections-by-bar="sectionsByBar" :section-color-by-bar="sectionColorByBar"
-    :current-bar-idx="currentBarIdx" :playhead-frac="playheadFrac" :pos-fn="livePosIndex"
+    :current-bar-idx="currentBarIdx" :pos-fn="livePosIndex"
     :loop-range="loopIdxRange"
     :playing="playing" :autoscroll="autoscroll" @seek="onTabSeek" @loop="onTabLoop" />
 
