@@ -275,6 +275,39 @@ function relLum([r, g, b]) {
   const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4) }
   return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
 }
+function rgb2hsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b)
+  let h = 0, s = 0; const l = (mx + mn) / 2
+  if (mx !== mn) {
+    const d = mx - mn
+    s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn)
+    if (mx === r) h = (g - b) / d + (g < b ? 6 : 0)
+    else if (mx === g) h = (b - r) / d + 2
+    else h = (r - g) / d + 4
+    h /= 6
+  }
+  return [h, s, l]
+}
+function hsl2rgb(h, s, l) {
+  if (s === 0) { const v = l * 255; return [v, v, v] }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s
+  const p = 2 * l - q
+  const hue = (t) => {
+    if (t < 0) t += 1; if (t > 1) t -= 1
+    if (t < 1 / 6) return p + (q - p) * 6 * t
+    if (t < 1 / 2) return q
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6
+    return p
+  }
+  return [hue(h + 1 / 3) * 255, hue(h) * 255, hue(h - 1 / 3) * 255]
+}
+// Minor chords: a deeper but still VIVID shade — drop lightness and push
+// saturation up (a flat rgb*0.6 just muddied the hue toward grey).
+function darkenMinor(rgb) {
+  const [h, s, l] = rgb2hsl(rgb[0], rgb[1], rgb[2])
+  return hsl2rgb(h, Math.min(1, s * 1.25), l * 0.62).map(Math.round)
+}
 // Inline style for one chord tile: solid background + auto-contrast text.
 function tileStyle(name) {
   const i = degreeColorIndex(meta.value.key, name)
@@ -283,7 +316,7 @@ function tileStyle(name) {
     return { background: 'color-mix(in srgb, var(--fg) 8%, transparent)', color: 'var(--fg)' }
   }
   let rgb = hexToRgb(degHex.value[i])
-  if (chordIsMinor(name)) rgb = rgb.map((c) => Math.round(c * 0.6)) // minor = darker hue
+  if (chordIsMinor(name)) rgb = darkenMinor(rgb) // minor = deeper, more saturated hue
   const L = relLum(rgb)
   // higher contrast of black vs white on this background wins
   const fg = 1.05 / (L + 0.05) >= (L + 0.05) / 0.05 ? '#f5f0e7' : '#141310'
