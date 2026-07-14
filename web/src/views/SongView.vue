@@ -3,7 +3,6 @@ import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { getSong, getAnnotations, setStar, setTranspose, setNote, recacheSong, createShare, revokeShare } from '../api.js'
 import { auth } from '../auth.js'
-import { setCurrentSong } from '../player.js'
 import SongSheet from '../components/SongSheet.vue'
 
 const props = defineProps({ id: { type: [String, Number], required: true } })
@@ -36,7 +35,6 @@ async function load(id) {
   annotations.value = []
   try {
     song.value = await getSong(id)
-    setCurrentSong(song.value, id)
     starred.value = !!song.value.starred
     annotations.value = await getAnnotations(id)
   } catch (e) {

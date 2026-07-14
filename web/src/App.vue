@@ -3,7 +3,8 @@ import { ref, computed, onMounted } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { prefetchSoundfont } from './api.js'
 import { auth, loadAuth } from './auth.js'
-import { initPlayer } from './player.js'
+import { initPlayer, player } from './player.js'
+import PlayerBar from './components/PlayerBar.vue'
 
 // Create the global background player once, here in the app root's setup, so the
 // audio engine (and its keyboard/warm listeners) lives for the whole app session
@@ -40,6 +41,12 @@ const configTab = computed(() => route.path === '/config')
 // public share pages show only the song — no app menu/header
 const isShare = computed(() => route.path.startsWith('/share'))
 const patternsTab = computed(() => route.path === '/' && route.query.category === 'pattern')
+// The app-wide player bar shows on every route EXCEPT the current song's own page,
+// where SongSheet already renders the full transport + mixer (avoids two bars).
+const onCurrentSongPage = computed(() =>
+  (route.name === 'song' && String(route.params.id) === String(player.currentSongId)) ||
+  (route.name === 'share' && route.params.token === player.currentPublicToken && !!player.currentPublicToken))
+const showPlayerBar = computed(() => player.hasSong && !onCurrentSongPage.value)
 const starredTab = computed(() => route.path === '/' && route.query.starred === '1' && !patternsTab.value)
 const allTab = computed(() => route.path === '/' && route.query.starred !== '1' && !patternsTab.value)
 </script>
@@ -87,12 +94,15 @@ const allTab = computed(() => route.path === '/' && route.query.starred !== '1' 
       </svg>
     </a>
   </header>
-  <main>
+  <main :class="{ 'has-playerbar': showPlayerBar }">
     <RouterView />
   </main>
+  <PlayerBar v-if="showPlayerBar" />
 </template>
 
 <style scoped>
+/* keep page content clear of the fixed app-wide player bar */
+main.has-playerbar { padding-bottom: 84px; }
 .nav { display: flex; gap: 14px; }
 .nav a { color: var(--muted); font-size: 14px; padding: 4px 0; border-bottom: 2px solid transparent; }
 .nav a .navico { width: 13px; height: 13px; vertical-align: -1.5px; }

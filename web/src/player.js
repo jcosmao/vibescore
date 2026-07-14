@@ -29,10 +29,14 @@ export function keyOf(songId, publicToken) {
   return null
 }
 
-// Reactive "who's current" — read by viewers (SongSheet) and PlayerBar's v-if.
+// Reactive "who's current" — read by viewers (SongSheet) and PlayerBar (v-if +
+// the song label / link).
 export const player = reactive({
   currentSongId: null,
   currentKey: null,
+  currentPublicToken: '',
+  currentTitle: '',
+  currentArtist: '',
   hasSong: false,
 })
 
@@ -56,6 +60,10 @@ export function setCurrentSong(song, songId = null, publicToken = '') {
   state.publicToken = publicToken
   player.currentSongId = songId
   player.currentKey = keyOf(songId, publicToken)
+  player.currentPublicToken = publicToken || ''
+  const m = (song && song.metadata) || {}
+  player.currentTitle = m.title || ''
+  player.currentArtist = m.artist || ''
   player.hasSong = !!song
 }
 

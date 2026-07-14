@@ -16,7 +16,7 @@ import TimeReadout from './transport/TimeReadout.vue'
 import { chordDegree, degreeRank, diatonicChords } from '../music.js'
 import { useChordTiles } from '../chordTiles.js'
 import { chordShape, transposeSong } from '../chordlib.js'
-import { usePlayer } from '../player.js'
+import { usePlayer, player, keyOf, playSong } from '../player.js'
 import { auth } from '../auth.js'
 import {
   putAnnotation, deleteAnnotation, putChordOverride, deleteChordOverride, fetchTab, getPublicTab,
@@ -369,12 +369,25 @@ const {
   playheadFrac, currentBarIdx, flatBars, livePosIndex,
 } = usePlayer()
 
+// Viewing ≠ playing: the global player holds ONE current song. This sheet follows
+// the live transport (cursor, karaoke, the full bar + mixer) only when it IS the
+// current song; otherwise it shows a static grid + a "▶ Play this" affordance, and
+// the transport state we read belongs to whatever else is playing — so the cursor
+// bindings are neutralised to avoid drawing a stray highlight from another song.
+const isCurrent = computed(() => player.currentKey === keyOf(props.songId, props.publicToken))
+const barHere = computed(() => (isCurrent.value ? currentBar.value : 0))
+const startHere = computed(() => (isCurrent.value ? startBar.value : 0))
+const playingHere = computed(() => isCurrent.value && playing.value)
+function posHere() { return isCurrent.value ? livePosIndex() : 0 }
+// make THIS song the current player song and start it.
+function playThis() { playSong(props.song, props.songId, props.publicToken) }
+
 // --- tablature mode (toggle from the chords/lyrics view) ------------------- //
 // The tab's settle index is FROZEN to -1 while playing: TabView drives the
 // cursor imperatively from the live clock during playback, so feeding it a
 // per-bar-changing prop would re-render the whole tab at each barline (a visible
 // glitch). It only needs the real bar when paused, to settle the cursor.
-const tabSettleIdx = computed(() => (playing.value ? -1 : currentBarIdx.value))
+const tabSettleIdx = computed(() => (playingHere.value ? -1 : (isCurrent.value ? currentBarIdx.value : 0)))
 const tabMode = ref(false)
 // phone: the bar shows only the essentials; this reveals the secondary controls
 const mobExtra = ref(false)
@@ -907,7 +920,7 @@ const sectionLyricLines = computed(() => (view.value.sections || []).map((s) => 
 // left every earlier group on that bar dark, so only the last syllable lit. The
 // template lights ALL groups whose bar === this, so the whole bar's words sing.
 const activeBar = computed(() => {
-  const cb = currentBar.value
+  const cb = barHere.value
   if (!cb) return null
   let best = null
   sectionLyricLines.value.forEach((lines) => {
@@ -1008,7 +1021,7 @@ function tokenizeRow(row) {
   <!-- transport: the shared floating bar (TransportBar) + its docked strips and
        config panels. The playbar contents are the default slot; the tab/metronome
        strips and the mixer panels go in the #strips / #panel slots. -->
-  <TransportBar v-if="hasSong" :bar-class="['mode-' + source, tabMode ? 'view-tab' : 'view-chords', mobExtra ? 'more-open' : ''].join(' ')">
+  <TransportBar v-if="hasSong && isCurrent" :bar-class="['mode-' + source, tabMode ? 'view-tab' : 'view-chords', mobExtra ? 'more-open' : ''].join(' ')">
     <!-- top row, section 1: source + view selectors -->
     <span class="segtoggle seg-src" title="Playback source">
       <button :class="{ on: source === 'midi' }" @click="source = 'midi'">MIDI</button>
@@ -1454,12 +1467,23 @@ function tokenizeRow(row) {
     </template>
   </TransportBar><!-- /transport -->
 
+  <!-- viewing ≠ playing: this song isn't the one the global player holds. Show a
+       static grid + this affordance; clicking it makes this song current (loads +
+       plays), and the full transport/mixer above takes over. -->
+  <div v-if="hasSong && !isCurrent" class="playthis-bar">
+    <button class="playthis" @click="playThis" title="Play this song in the background player">
+      <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="6 4 20 12 6 20 6 4" /></svg>
+      Play this song
+    </button>
+    <span class="muted small">{{ player.hasSong ? 'The player is on another song — press play to switch to this one.' : 'Load this song into the background player.' }}</span>
+  </div>
+
   <TabView v-if="tabMode && tabTracks.length"
     :tracks="tabTracks" :chords-by-bar="chordsByBar" :lyrics="(tabData && tabData.lyrics) || []"
     :sections-by-bar="sectionsByBar" :section-color-by-bar="sectionColorByBar"
-    :settle-idx="tabSettleIdx" :pos-fn="livePosIndex"
+    :settle-idx="tabSettleIdx" :pos-fn="posHere"
     :loop-range="loopIdxRange"
-    :playing="playing" :autoscroll="autoscroll" @seek="onTabSeek" @loop="onTabLoop"
+    :playing="playingHere" :autoscroll="autoscroll" @seek="onTabSeek" @loop="onTabLoop"
     @chord-enter="onTabChordEnter" @chord-leave="hideChordPop" />
 
   <template v-if="!tabMode">
@@ -1488,8 +1512,8 @@ function tokenizeRow(row) {
           :style="{ gridColumn: 'span 1' }"
           :class="{
             annotated: annMap[sec.start_bar + bi],
-            playing: currentBar === sec.start_bar + bi,
-            startbar: startBar === sec.start_bar + bi,
+            playing: barHere === sec.start_bar + bi,
+            startbar: startHere === sec.start_bar + bi,
             loop: inLoop(sec.start_bar + bi),
             loopsel: inSel(sec.start_bar + bi),
             pick: true,
@@ -1529,7 +1553,7 @@ function tokenizeRow(row) {
                 class="chip"
                 :class="{
                   multi: sectionCells[si][bi].chords.length > 1,
-                  now: currentBar === sec.start_bar + bi && sectionCells[si][bi].chords.length > 1 && ci === activeChipIdx(sectionCells[si][bi]),
+                  now: barHere === sec.start_bar + bi && sectionCells[si][bi].chords.length > 1 && ci === activeChipIdx(sectionCells[si][bi]),
                 }"
                 :style="{ ...tileStyle(c), flexGrow: sectionCells[si][bi].weights[ci] }"
                 @mouseenter="showChordPop($event, sec.start_bar + bi, c, sectionCells[si][bi].voicings[ci])"
@@ -1654,6 +1678,15 @@ function tokenizeRow(row) {
 </template>
 
 <style scoped>
+/* "Play this" affordance shown when the sheet is NOT the current player song */
+.playthis-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 12px 0; }
+.playthis {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 8px 16px; font-size: 14px; font-weight: 600; cursor: pointer;
+  color: #1a1a1a; background: var(--accent); border: none; border-radius: 8px;
+}
+.playthis svg { width: 16px; height: 16px; display: block; }
+.playthis:hover { filter: brightness(1.08); }
 /* Chords/Lyrics <-> Tab toggle bar */
 /* tab track picker = a second row inside the floating bar (only in tab mode) */
 .playbar .tabtoggle.on { color: var(--fg); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--card)); }
