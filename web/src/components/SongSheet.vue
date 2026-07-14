@@ -2165,9 +2165,10 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .midi-mixer .fxrow { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; margin: 0 0 2px 42px;
   background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
 /* pedal cards in signal-chain order: header toggle on top, knobs below */
-.midi-mixer .fxpedals { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; }
+.midi-mixer .fxpedals { display: flex; align-items: stretch; gap: 8px; flex-wrap: nowrap;
+  overflow-x: auto; padding-bottom: 4px; }
 .midi-mixer .fxpedal { display: inline-flex; flex-direction: column; align-items: stretch; gap: 6px;
-  padding: 6px 8px 5px; min-width: 74px;
+  padding: 6px 8px 5px; min-width: 74px; flex: 0 0 auto;
   border: 1px solid var(--border); border-radius: 8px; opacity: 0.55; background: var(--card); }
 .midi-mixer .fxpedal.on { opacity: 1; border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
 .midi-mixer .fxhead { border: none; border-radius: 6px; padding: 2px 8px; cursor: pointer;
