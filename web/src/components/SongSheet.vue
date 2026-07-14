@@ -442,7 +442,7 @@ function activeChipIdx(cell) {
 // --- playback (synth / backing track / metronome / transport) ------------- //
 const {
   playing, source, trackBpm, tempo, tempoBase, resetTempo, stepTempo, metronome, autoscroll, countIn, startBar, currentBar,
-  cfgOpen, songCur, songDur,
+  cfgOpen, fxEditing, songCur, songDur,
   songVol, setSongVol, songMuted, toggleSongMuted, seekSong,
   metroVol, clicks, cycleClick,
   hasBacking, tracks, backingStems, overrideCandidates, offset, posText, markers, buffersReady, loading,
@@ -848,7 +848,9 @@ function onResetChannel(ch) {
 }
 // global channel presets (instrument + fx) — picker in the pedalboard row
 const presetSel = ref('')
-watch(pedalOpenG, () => { presetSel.value = '' })
+// reset the preset picker and freeze the VU meters (native-select flicker)
+// whenever the open pedalboard changes.
+watch(pedalOpenG, (v) => { presetSel.value = ''; fxEditing.value = v !== null })
 async function onApplyPreset(ch) {
   const p = channelPresets.value.find((x) => x.id === presetSel.value)
   if (!p) return
@@ -1112,6 +1114,15 @@ function tokenizeRow(row) {
         :title="hasBacking ? 'Backing track' : 'No backing track for this song'"
         @click="source = 'track'">Track</button>
     </span>
+    <!-- add a backing track (audio) or replacement MIDI — stays put even once a
+         track exists, so several stems can be uploaded one after another. -->
+    <label class="loadtrack ico" :class="{ disabled: !cw }" :title="cw ? 'Add backing track (audio) or MIDI (.mid)' : 'Read-only access'">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <line x1="4" y1="10" x2="4" y2="14" /><line x1="9" y1="5" x2="9" y2="19" />
+        <line x1="14" y1="8" x2="14" y2="16" /><line x1="19" y1="3" x2="19" y2="21" />
+      </svg>
+      <input type="file" accept="audio/*,.mid,.midi,audio/midi" multiple @change="onLoadTrack" :disabled="!cw" hidden />
+    </label>
     <span v-if="meta.has_tab" class="segtoggle seg-view" title="View">
       <button :class="{ on: !tabMode }" @click="tabMode && toggleTab()">♪ Chords</button>
       <button :class="{ on: tabMode }" @click="!tabMode && toggleTab()">
@@ -1162,13 +1173,6 @@ function tokenizeRow(row) {
         <circle cx="12" cy="12" r="3" />
       </svg>
     </button>
-    <label v-if="!hasBacking" class="loadtrack ico" :class="{ disabled: !cw }" :title="cw ? 'Load backing track (audio) or MIDI (.mid)' : 'Read-only access'">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-        <line x1="4" y1="10" x2="4" y2="14" /><line x1="9" y1="5" x2="9" y2="19" />
-        <line x1="14" y1="8" x2="14" y2="16" /><line x1="19" y1="3" x2="19" y2="21" />
-      </svg>
-      <input type="file" accept="audio/*,.mid,.midi,audio/midi" multiple @change="onLoadTrack" :disabled="!cw" hidden />
-    </label>
     <button class="pmode ico help"
       title="Shortcuts&#10;Space  play / pause&#10;← →   bar&#10;↑ ↓   section&#10;Home  start&#10;M     metronome">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

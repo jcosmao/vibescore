@@ -151,10 +151,11 @@ export function createMetronome(pb) {
   }
   // Schedules a fixed 4-click count-in at the playback tempo, then calls done()
   // on the beat after the 4th click (regardless of meter). Skips straight to
-  // done() when disabled.
-  function runCountIn(done) {
+  // done() when disabled, or when `atStart` is false — the count-in only makes
+  // sense from the top of the piece, not when starting mid-song.
+  function runCountIn(done, atStart = true) {
     cancelCountIn()
-    if (!countIn.value) { done(); return }
+    if (!countIn.value || !atStart) { done(); return }
     pb.ensureCtx()
     const go = () => {
       const spb = 60 / Math.max(20, Math.round(pb.tempo.value) || 90)

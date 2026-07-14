@@ -213,8 +213,10 @@ export function createMidi(pb) {
       pb.playheadFrac.value = t1 > t0 ? Math.min(1, Math.max(0, (midiCur.value - t0) / (t1 - t0))) : 0
     }
     // sample per-channel VU levels only while the mixer panel is open (saves
-    // per-frame work so the tab cursor stays smooth when it's closed).
-    if (pb.cfgOpen.value && pb.midiPlayer.channelLevel) {
+    // per-frame work so the tab cursor stays smooth when it's closed). Freeze
+    // them while a pedalboard is open: the per-frame VU paint flickers the
+    // native <select> popups inside it (see pb.fxEditing).
+    if (pb.cfgOpen.value && !pb.fxEditing.value && pb.midiPlayer.channelLevel) {
       const lv = {}
       for (const g of pb.midiPlayer.channels) lv[g] = pb.midiPlayer.channelLevel(g)
       midiLevels.value = lv
@@ -769,7 +771,11 @@ export function createMidi(pb) {
       return
     }
     pb.playing.value = true // show "playing" during the count-in
-    pb.runCountIn(() => { if (pb.playing.value) beginMidiPlayback() })
+    // count-in only from the top of the piece — starting mid-song (or from a
+    // loop region) plays straight away.
+    const firstBar = pb.flatBars.value[0] ? pb.flatBars.value[0].absBar : 0
+    const beginBar = pb.hasLoop.value ? pb.loopStart.value : pb.startBar.value
+    pb.runCountIn(() => { if (pb.playing.value) beginMidiPlayback() }, beginBar === firstBar)
   }
   function beginMidiPlayback() {
     // patterns loop forever, handled explicitly in midiClock (native loop proved

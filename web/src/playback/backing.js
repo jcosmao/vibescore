@@ -414,7 +414,9 @@ export function createBacking(pb) {
     try { await pb.actx.resume() } catch (e) { /* ignore */ }
     if (!buffersReady.value) await loadBuffers()
     if (!pb.playing.value) return // user hit stop while loading
-    pb.runCountIn(() => { if (pb.playing.value) playFrom(t0) })
+    // count-in only from the very top — a mid-song start (or paused resume) has
+    // t0 > 0 and begins straight away.
+    pb.runCountIn(() => { if (pb.playing.value) playFrom(t0) }, t0 <= 0.05)
   }
   function loopBacking() {
     if (!pb.playing.value) return

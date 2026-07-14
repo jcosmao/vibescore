@@ -49,6 +49,12 @@ export function usePlayback({ props, view, meta, emit }) {
     // single config panel: metronome settings, or the backing mixer when
     // source==='track', or the MIDI mixer when source==='midi'.
     cfgOpen: ref(false),
+    // true while a channel's FX pedalboard is expanded. The pedalboard holds
+    // native <select> popups (mod/reverb type, presets); Chromium draws those
+    // in the OS layer and flickers them whenever the page pushes a compositor
+    // frame nearby — which the per-frame VU paint does every rAF. Freeze the
+    // meters while a pedalboard is open so the dropdowns stay put.
+    fxEditing: ref(false),
     // engine-owned Web Audio nodes (see playback/engine.js)
     actx: null, masterGain: null, masterLimiter: null, safetyClip: null,
     // cross-module playback state
@@ -375,6 +381,7 @@ export function usePlayback({ props, view, meta, emit }) {
     setLoopRegion: pb.setLoopRegion, clearLoop: pb.clearLoop, toggleLoop: pb.toggleLoop,
     // single config panel toggle
     cfgOpen: pb.cfgOpen,
+    fxEditing: pb.fxEditing, // pedalboard open → freeze VU (native-select flicker)
     // unified transport time (file position for MIDI, audio clock for track)
     songCur, songDur,
     // unified master (volume/mute/seek) for the floating-bar second line
