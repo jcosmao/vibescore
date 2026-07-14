@@ -104,7 +104,13 @@ function popDiagram(bar, chord, voicing) {
 // Chord hover popover, teleported to <body> so it escapes the sticky transport's
 // stacking context (a plain z-index can't beat it). Positioned above the cell.
 const chordPop = ref(null)
+// The popover is interactive (it carries an Edit-fingering button), so hovering
+// OFF a chip doesn't hide it instantly — a short delay lets the cursor travel to
+// the popover, whose own mouseenter cancels the pending hide.
+let popHideTimer = null
+function keepChordPop() { if (popHideTimer) { clearTimeout(popHideTimer); popHideTimer = null } }
 function showChordPop(ev, bar, chord, voicing) {
+  keepChordPop()
   const d = popDiagram(bar, chord, voicing)
   const text = annMap[bar] && annMap[bar].text
   if (!d && !text) return
@@ -112,10 +118,26 @@ function showChordPop(ev, bar, chord, voicing) {
   chordPop.value = {
     x: r.left + r.width / 2, y: r.top - 6, color: chordColor(chord), text,
     name: d && d.name, frets: d && d.frets, baseFret: d ? d.base_fret : 0,
-    deg: degree(chord),
+    deg: degree(chord), editName: chord,
+    // fingering override is a global (per-name) edit — only on a real, saved,
+    // untransposed song, and never in the read-only public view
+    canEdit: props.songId != null && !props.song.transpose && !props.publicToken,
   }
 }
-function hideChordPop() { chordPop.value = null }
+function hideChordPop() { keepChordPop(); popHideTimer = setTimeout(() => { chordPop.value = null }, 160) }
+// Edit the hovered chord's fingering: open the "Song chords" panel (it holds the
+// editor) on that chord and scroll it into view.
+function editChordFromPop() {
+  const p = chordPop.value
+  if (!p || !p.canEdit) return
+  chordsFolded.value = false
+  startChordEdit(p.editName, chordMap.value[p.editName] || { frets: p.frets, base_fret: p.baseFret })
+  chordPop.value = null
+  nextTick(() => {
+    const el = document.querySelector('.chords .annot-pop')
+    if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  })
+}
 // Tab mode: hovering a chord name shows the same diagram popover, using the
 // per-occurrence tab voicing carried on the chordsByBar entry.
 function onTabChordEnter(ev, c) { showChordPop(ev, null, c.name, c.voicing) }
@@ -1672,10 +1694,12 @@ function tokenizeRow(row) {
 
   <!-- chord hover popover, teleported to body so it sits above the sticky bar -->
   <Teleport to="body">
-    <div class="chord-float" v-if="chordPop" :style="{ left: chordPop.x + 'px', top: chordPop.y + 'px' }">
+    <div class="chord-float" v-if="chordPop" :style="{ left: chordPop.x + 'px', top: chordPop.y + 'px' }"
+      @mouseenter="keepChordPop" @mouseleave="hideChordPop">
       <div class="annot-text" v-if="chordPop.text">{{ chordPop.text }}</div>
       <div class="pop-deg" v-if="chordPop.deg">{{ chordPop.deg }}</div>
       <ChordDiagram v-if="chordPop.frets" :name="chordPop.name" :frets="chordPop.frets" :base-fret="chordPop.baseFret" :color="chordPop.color" />
+      <button v-if="chordPop.frets && chordPop.canEdit" class="pop-edit" @click="editChordFromPop">✎ Fingering</button>
     </div>
   </Teleport>
 
@@ -1873,7 +1897,7 @@ function tokenizeRow(row) {
   position: fixed;
   transform: translate(-50%, -100%);
   z-index: 9999;
-  pointer-events: none;
+  pointer-events: auto; /* interactive: it carries the Edit-fingering button */
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -1882,6 +1906,12 @@ function tokenizeRow(row) {
 }
 .chord-float .annot-text { color: var(--fg); font-size: 12px; margin-bottom: 4px; max-width: 220px; white-space: pre-wrap; }
 .chord-float .pop-deg { text-align: center; font-size: 13px; font-weight: 800; letter-spacing: .04em; color: var(--fg); margin-bottom: 3px; }
+.chord-float .pop-edit {
+  display: block; width: 100%; margin-top: 6px;
+  font-size: 11px; padding: 3px 6px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--fg); cursor: pointer;
+}
+.chord-float .pop-edit:hover { border-color: var(--accent); color: var(--accent); }
 
 /* scale strip + chord strip */
 h3 {
@@ -1931,22 +1961,33 @@ h3.fold.open .caret { transform: rotate(90deg); }
   align-items: center;
   gap: 4px;
 }
-/* fingering-override edit: a small pencil in the box's top-right, revealed on
-   hover (always shown once a chord is overridden, so the state is discoverable) */
+/* fingering-override edit: a clear little button in the box's top-right,
+   revealed on hover (always shown once a chord is overridden). Solid card chip +
+   border + shadow so it reads as a button on top of the diagram. */
 .chord-edit {
   position: absolute;
-  top: 0;
-  right: 0;
-  font-size: 11px;
+  top: -4px;
+  right: -4px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  font-size: 12px;
   line-height: 1;
-  padding: 2px 4px;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  color: var(--muted);
+  background: var(--card);
+  color: var(--fg);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  cursor: pointer;
   opacity: 0;
   transition: opacity .12s;
 }
-.song-chord:hover .chord-edit { opacity: .6; }
-.chord-edit:hover { opacity: 1; border-color: var(--accent); color: var(--accent); }
+.song-chord:hover .chord-edit { opacity: 1; }
+.chord-edit:hover { border-color: var(--accent); color: var(--accent); }
 .pill.fmt { font-weight: 600; letter-spacing: .5px; }
 
 .chord-edit.on {
