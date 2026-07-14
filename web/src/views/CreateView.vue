@@ -4,7 +4,8 @@
 // and music-theory helpers. Structures are stored client-side in localStorage.
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { createPlayer } from '../playback.js'
-import { diatonicChords, degreeColorIndex, chordDegree } from '../music.js'
+import { diatonicChords, chordDegree } from '../music.js'
+import { useChordTiles } from '../chordTiles.js'
 import { chordShape } from '../chordlib.js'
 import ChordDiagram from '../components/ChordDiagram.vue'
 
@@ -47,10 +48,8 @@ function setKey(note, mode) { if (cur.value) cur.value.key = `${note} ${mode}` }
 
 // diatonic chords of the current key, with degree colour + guitar shape
 const scale = computed(() => (cur.value ? diatonicChords(cur.value.key) : []))
-function chordColor(name) {
-  const i = cur.value ? degreeColorIndex(cur.value.key, name) : -1
-  return i >= 0 ? `var(--deg-${i})` : 'var(--muted)'
-}
+// filled degree tiles + flat degree colour, shared with the song sheet grid
+const { tileStyle, chordColor } = useChordTiles(() => cur.value?.key || 'C Major')
 function degree(name) { return cur.value ? chordDegree(cur.value.key, name) : '' }
 function shapeOf(name) { return chordShape(name) || { frets: null, base_fret: 0 } }
 function addChord(name) {
@@ -141,7 +140,11 @@ onUnmounted(() => stop())
     <div class="clist">
       <div class="chead">
         <strong>Structures</strong>
-        <button class="ico" @click="newStruct" title="New structure">＋</button>
+        <button class="addbtn" @click="newStruct" title="New structure" aria-label="New structure">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+          </svg>
+        </button>
       </div>
       <ul>
         <li v-for="s in structures" :key="s.id" :class="{ on: s.id === selId }" @click="selId = s.id">
@@ -257,16 +260,16 @@ onUnmounted(() => stop())
           placeholder="C G Am F   (space = one bar; comma = chords within a bar; | ignored)"></textarea>
       </label>
 
-      <!-- grid: same boxes / colours as a song -->
+      <!-- grid: same filled degree-coloured tiles as a song sheet -->
       <div class="grid">
         <div class="bar" v-for="b in bars" :key="b.absBar" :class="{ playing: currentBar === b.absBar }">
           <span class="barnum">{{ b.absBar }}</span>
           <span class="bar-screen">
             <span v-if="!b.chords.length" class="chip empty">𝄽</span>
             <span v-for="(c, ci) in b.chords" :key="ci" class="chip" :class="{ multi: b.chords.length > 1 }"
-              :style="{ color: chordColor(c), borderColor: chordColor(c) }">
+              :style="tileStyle(c)">
               <span class="chip-name">{{ c }}</span>
-              <span class="chip-deg" v-if="degree(c) && b.chords.length === 1">{{ degree(c) }}</span>
+              <span class="chip-deg" v-if="degree(c) && b.chords.length <= 2">{{ degree(c) }}</span>
             </span>
           </span>
         </div>
@@ -287,7 +290,9 @@ onUnmounted(() => stop())
 .clist li .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .clist li .del { background: none; border: none; color: var(--muted); cursor: pointer; }
 .clist li .del:hover { color: #e2555a; }
-.clist .ico { background: var(--bg); border: 1px solid var(--border); color: var(--muted); border-radius: 6px; cursor: pointer; width: 26px; height: 24px; }
+.clist .addbtn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; background: var(--bg); border: 1px solid var(--border); color: var(--muted); border-radius: 7px; cursor: pointer; transition: color .12s, border-color .12s, background .12s; }
+.clist .addbtn:hover { color: var(--accent); border-color: var(--accent); background: var(--border); }
+.clist .addbtn svg { width: 16px; height: 16px; display: block; }
 
 /* floating config bar — mirrors the song sheet's transport */
 .transport { margin: 0 0 16px; position: sticky; top: var(--header-h, 63px); z-index: 9; box-shadow: 0 6px 22px rgba(0,0,0,0.28); border-radius: 10px; }
@@ -348,15 +353,17 @@ onUnmounted(() => stop())
 .chords-in { display: block; color: var(--muted); font-size: 13px; margin-bottom: 14px; }
 .chords-in textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; background: var(--bg); border: 1px solid var(--border); color: var(--fg); border-radius: 6px; padding: 8px; font-family: ui-monospace, monospace; }
 
-/* grid — same boxes/colours as a song sheet */
+/* grid — solid degree-coloured tiles, same look as the song sheet (see
+   chordTiles.js: background + text colour come from tileStyle()) */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
-.bar { display: flex; align-items: stretch; gap: 4px; position: relative; padding: 12px 8px 9px; min-height: 52px; background: var(--card); border: 1px solid var(--border); border-left: 3px solid var(--muted); border-radius: 6px; }
+.bar { display: flex; align-items: stretch; gap: 3px; position: relative; padding: 12px 3px 3px; min-height: 52px; background: transparent; border-radius: 8px; }
 .bar.playing { outline: 2px solid var(--accent); outline-offset: 1px; }
-.barnum { position: absolute; top: 1px; left: 4px; font-size: 9px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.barnum { position: absolute; top: 1px; left: 4px; font-size: 9px; color: var(--muted); font-variant-numeric: tabular-nums; z-index: 1; }
 .bar-screen { display: contents; }
-.chip { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 16px; font-weight: 700; line-height: 1; padding: 4px; border: 1px solid currentColor; border-radius: 5px; white-space: nowrap; }
-.chip.multi { font-size: 12px; font-weight: 600; padding: 3px 2px; min-width: 0; }
+.chip { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 17px; font-weight: 800; line-height: 1; padding: 6px 5px; border-radius: 6px; white-space: nowrap; box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.18); }
+.chip.multi { font-size: 13px; font-weight: 700; padding: 4px 3px; min-width: 0; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.18); }
 .chip.multi .chip-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.chip-deg { font-size: 10px; font-weight: 600; opacity: 0.8; }
-.chip.empty { color: var(--muted); border-color: transparent; font-weight: 400; font-size: 22px; }
+.chip-deg { font-size: 12px; font-weight: 800; letter-spacing: .04em; line-height: 1; padding: 2px 7px; border-radius: 999px; background: color-mix(in srgb, currentColor 18%, transparent); font-variant-numeric: tabular-nums; }
+.chip.multi .chip-deg { font-size: 9px; padding: 1px 5px; }
+.chip.empty { color: var(--muted); background: transparent; box-shadow: none; font-weight: 400; font-size: 22px; }
 </style>
