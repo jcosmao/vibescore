@@ -283,6 +283,14 @@ function hexToRgb(h) {
   const n = parseInt(h, 16)
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
 }
+// Is the app in the dark theme? Read the live --fg luminance (light text = dark
+// theme), so it follows both the explicit toggle and prefers-color-scheme.
+const isDarkTheme = computed(() => {
+  themeTick.value
+  const fg = getComputedStyle(document.documentElement).getPropertyValue('--fg').trim()
+  const rgb = fg.startsWith('#') ? hexToRgb(fg) : (fg.match(/\d+/g) || [230, 230, 230]).map(Number)
+  return relLum(rgb) > 0.5
+})
 function relLum([r, g, b]) {
   const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4) }
   return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
@@ -330,8 +338,13 @@ function tileStyle(name) {
   let rgb = hexToRgb(degHex.value[i])
   if (chordIsMinor(name)) rgb = darkenMinor(rgb) // minor = deeper, more saturated hue
   const L = relLum(rgb)
-  // higher contrast of black vs white on this background wins
-  const fg = 1.05 / (L + 0.05) >= (L + 0.05) / 0.05 ? '#f5f0e7' : '#141310'
+  // Text colour is biased to the THEME so the names read consistently, flipping
+  // to the opposite only when the tile would make the default unreadable:
+  //   night → black by default, white only on a very dark tile;
+  //   day   → white by default, black only on a very light tile.
+  const fg = isDarkTheme.value
+    ? (L < 0.13 ? '#f5f0e7' : '#141310')
+    : (L > 0.55 ? '#141310' : '#f5f0e7')
   return { background: `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`, color: fg }
 }
 
@@ -1024,9 +1037,9 @@ function tokenizeRow(row) {
           class="chord-edit"
           :class="{ on: overriddenSet.has(nm) }"
           :disabled="!cw"
-          :title="cw ? 'Edit fingering' : 'Read-only access'"
+          :title="!cw ? 'Read-only access' : overriddenSet.has(nm) ? 'Edit fingering (overridden)' : 'Edit fingering'"
           @click="startChordEdit(nm, c)"
-        >✎ {{ overriddenSet.has(nm) ? 'edited' : 'fingering' }}</button>
+        >✎</button>
 
         <div v-if="editChord === nm" class="annot-pop">
           <div class="annot-row">
@@ -1902,14 +1915,26 @@ h3.fold.open .caret { transform: rotate(90deg); }
   align-items: center;
   gap: 4px;
 }
+/* fingering-override edit: a small pencil in the box's top-right, revealed on
+   hover (always shown once a chord is overridden, so the state is discoverable) */
 .chord-edit {
+  position: absolute;
+  top: 0;
+  right: 0;
   font-size: 11px;
-  padding: 2px 6px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 6px;
   color: var(--muted);
+  opacity: 0;
+  transition: opacity .12s;
 }
+.song-chord:hover .chord-edit { opacity: .6; }
+.chord-edit:hover { opacity: 1; border-color: var(--accent); color: var(--accent); }
 .pill.fmt { font-weight: 600; letter-spacing: .5px; }
 
 .chord-edit.on {
+  opacity: 1;
   color: var(--accent);
   border-color: var(--accent);
 }
