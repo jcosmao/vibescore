@@ -316,6 +316,19 @@ func parseTabLyrics(
 // isMetaTrack flags GP helper tracks (e.g. "@$Chords$@", "@$Strumming$@").
 func isMetaTrack(name string) bool { return strings.HasPrefix(name, "@$") }
 
+// trackIsPercussion reports whether a track plays on the GM percussion channel
+// (MIDI channel 10, zero-based 9). Drum/percussion notes carry no harmony, so
+// they must never feed chord inference — otherwise a drum pattern (or any score
+// whose drum track happens to export a tuning) invents a chord grid from
+// nowhere. Most drum tracks also lack a tuning and drop out that way, but the
+// channel is the authoritative signal.
+func trackIsPercussion(track *etree.Element) bool {
+	if c := track.FindElement(".//PrimaryChannel"); c != nil {
+		return atoi(text(c)) == 9
+	}
+	return false
+}
+
 // isBassTrack / isGuitarOrBass classify a track. GP gives EVERY track a guitar
 // tuning and most non-guitars the shared "s-gtr6" instrument ref, so a guitar is
 // recognised by its name (or an explicit electric/acoustic guitar ref), never by

@@ -32,7 +32,7 @@ func inferBarChords(
 	for pos, tr := range tracks {
 		tuning := trackTuning(tr)
 		name := text(tr.SelectElement("Name"))
-		if len(tuning) == 0 || isMetaTrack(name) {
+		if len(tuning) == 0 || isMetaTrack(name) || trackIsPercussion(tr) {
 			continue
 		}
 		// Track role weighting: the rhythm/comping guitar STATES the harmony —
@@ -140,7 +140,7 @@ func inferChordShapes(
 		tuning := trackTuning(tr)
 		name := text(tr.SelectElement("Name"))
 		ref := attr(tr.SelectElement("Instrument"), "ref")
-		if len(tuning) < 4 || isMetaTrack(name) {
+		if len(tuning) < 4 || isMetaTrack(name) || trackIsPercussion(tr) {
 			continue
 		}
 		c := cand{pos, tuning}
@@ -296,7 +296,7 @@ func inferBarVoicings(
 		tuning := trackTuning(tr)
 		name := text(tr.SelectElement("Name"))
 		ref := attr(tr.SelectElement("Instrument"), "ref")
-		if len(tuning) < 4 || isMetaTrack(name) {
+		if len(tuning) < 4 || isMetaTrack(name) || trackIsPercussion(tr) {
 			continue
 		}
 		c := cand{pos, tuning}
