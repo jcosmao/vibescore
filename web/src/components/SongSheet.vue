@@ -16,7 +16,7 @@ import TimeReadout from './transport/TimeReadout.vue'
 import { chordDegree, degreeRank, diatonicChords } from '../music.js'
 import { useChordTiles } from '../chordTiles.js'
 import { chordShape, transposeSong } from '../chordlib.js'
-import { usePlayback } from '../usePlayback.js'
+import { usePlayer } from '../player.js'
 import { auth } from '../auth.js'
 import {
   putAnnotation, deleteAnnotation, putChordOverride, deleteChordOverride, fetchTab, getPublicTab,
@@ -367,7 +367,7 @@ const {
   loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
   togglePlay, restart, onBarClick, navBar, navSection,
   playheadFrac, currentBarIdx, flatBars, livePosIndex,
-} = usePlayback({ props, view, meta, emit })
+} = usePlayer()
 
 // --- tablature mode (toggle from the chords/lyrics view) ------------------- //
 // The tab's settle index is FROZEN to -1 while playing: TabView drives the

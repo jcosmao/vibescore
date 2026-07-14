@@ -3,6 +3,12 @@ import { ref, computed, onMounted } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { prefetchSoundfont } from './api.js'
 import { auth, loadAuth } from './auth.js'
+import { initPlayer } from './player.js'
+
+// Create the global background player once, here in the app root's setup, so the
+// audio engine (and its keyboard/warm listeners) lives for the whole app session
+// and keeps playing across route changes — instead of dying with the song page.
+initPlayer()
 
 // On a public /share page the visitor is anonymous: skip the authed bootstrap
 // (/api/me, /api/soundfont/info) — those sit behind the SSO proxy and would just

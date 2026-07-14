@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { getSong, getAnnotations, setStar, setTranspose, setNote, recacheSong, createShare, revokeShare } from '../api.js'
 import { auth } from '../auth.js'
+import { setCurrentSong } from '../player.js'
 import SongSheet from '../components/SongSheet.vue'
 
 const props = defineProps({ id: { type: [String, Number], required: true } })
@@ -35,6 +36,7 @@ async function load(id) {
   annotations.value = []
   try {
     song.value = await getSong(id)
+    setCurrentSong(song.value, id)
     starred.value = !!song.value.starred
     annotations.value = await getAnnotations(id)
   } catch (e) {
@@ -58,7 +60,9 @@ async function toggleStar() {
 // it's only persisted server-side for writers.
 async function setTransposeLocal(n) {
   if (!song.value) return
-  song.value = { ...song.value, transpose: n }
+  // Mutate in place: SongSheet (prop) and the global player (which holds this same
+  // reactive object as its current song) both follow the transpose live.
+  song.value.transpose = n
   if (!auth.canWrite) return
   try {
     await setTranspose(props.id, n)

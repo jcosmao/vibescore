@@ -336,11 +336,46 @@ export function usePlayback({ props, view, meta, emit }) {
       case 'KeyM': pb.metronome.value = !pb.metronome.value; break
     }
   }
-  onMounted(() => {
+  // Seed the transport tempo from the current song's metadata. Was inline in
+  // onMounted (once per SongSheet); now called on every song swap by loadSong.
+  function initTempoFromMeta() {
+    if (!props.song) return
     if (meta.value.tempo_bpm) {
       pb.bpm.value = meta.value.tempo_bpm
       if (!(props.song.backing_sync && props.song.backing_sync.bpm)) pb.trackBpm.value = meta.value.tempo_bpm
     }
+  }
+  // Reset the per-song engine state that modules seed once at construction, so a
+  // song swap starts clean (no leaked bars/markers, no stale mix/bindings). Order
+  // mirrors construction: overrides/backing/midi, then tempo (backing seeds
+  // trackBpm from its saved sync; tempo only fills in when there's no sync bpm).
+  function resetSongState() {
+    for (const k in pb.markers) delete pb.markers[k]
+    pb.startBar.value = 0; pb.currentBar.value = 0
+    pb.currentBarIdx.value = 0; pb.playheadFrac.value = 0
+    pb.midiBarTimes = []; pb.midiBeatTimes = []
+    if (pb.resetOverridesSong) pb.resetOverridesSong()
+    if (pb.resetBackingSong) pb.resetBackingSong()
+    if (pb.resetMidiSong) pb.resetMidiSong()
+    initTempoFromMeta()
+  }
+  // Swap the current song: stop + tear down the previous song's engine state, point
+  // the reactive inputs at the new song (so view/meta/tracks/hasBacking recompute),
+  // then reseed the per-song state. The engine (AudioContext, master, soundfont,
+  // metronome) lives on. `props` is the singleton's reactive input object.
+  function loadSong(song, songId = null, publicToken = '') {
+    fullStop()
+    pb.dropMidiPlayer()
+    pb.destroyBacking()
+    pb.stopClicks()
+    props.song = song
+    props.songId = songId
+    props.publicToken = publicToken || ''
+    pb.pubTok = publicToken || ''
+    resetSongState()
+  }
+
+  onMounted(() => {
     // Warm playback for a near-instant first Play, in two safe steps:
     //  1) now: prefetch the (large) soundfont BYTES — pure network, no AudioContext
     //     (a context created before a user gesture is suspended, and the worklet's
@@ -438,5 +473,7 @@ export function usePlayback({ props, view, meta, emit }) {
     midiFx: pb.midiFx, // master mastering: gain / reverb / chorus
     // transport actions
     togglePlay, restart, onBarClick, navBar, navSection,
+    // song swap (global player): point the engine at a new current song
+    loadSong,
   }
 }

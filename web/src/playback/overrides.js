@@ -143,10 +143,22 @@ export function createOverrides(pb) {
     if (!pb.pubTok && pb.props.songId != null) updateBackingTrack(pb.props.songId, tid, { midi_channel: null }).catch(() => {})
   }
 
+  // Reset the per-song override bindings on a song swap (global-player singleton).
+  // The audio nodes are already stopped by the player's teardown (stopOverrides via
+  // stopMidi + destroyBacking); this drops the stale bindings + gain maps so the new
+  // song re-seeds its own from the deep backing-tracks watch.
+  function resetOverridesSong() {
+    for (const k in overrideCh) delete overrideCh[k]
+    seededOverride.clear()
+    overrideNodes.clear()
+    ovrGains.clear()
+    ovrMakeup.clear()
+  }
+
   return {
     overrideCh, seededOverride, isOverrideTid, overrideCandidates, overrideOf,
     overrideNodes, ovrGains, ovrMakeup, ovrGainValue,
     stopOverrides, startOverrides, resyncOverrides,
-    bindOverride, unbindOverride,
+    bindOverride, unbindOverride, resetOverridesSong,
   }
 }

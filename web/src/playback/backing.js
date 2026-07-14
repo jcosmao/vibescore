@@ -18,7 +18,7 @@ export function createBacking(pb) {
   const trackOrder = ref([])
   const trackById = computed(() => {
     const m = {}
-    for (const t of (pb.props.song.backing_tracks || [])) m[t.id] = t
+    for (const t of (pb.props.song?.backing_tracks || [])) m[t.id] = t
     return m
   })
   const tracks = computed(() => trackOrder.value.map((id) => trackById.value[id]).filter(Boolean))
@@ -312,7 +312,7 @@ export function createBacking(pb) {
   // and the very first (immediate) run died on a masterDur TDZ — silently
   // swallowed by Vue in production, so the initial buffer load never actually
   // ran until the track list changed again.
-  watch(() => pb.props.song.backing_tracks, (ts) => {
+  watch(() => pb.props.song?.backing_tracks, (ts) => {
     const list = (ts || []).slice().sort((a, b) => a.sort - b.sort)
     trackOrder.value = list.map((t) => t.id)
     for (const t of list) {
@@ -333,9 +333,23 @@ export function createBacking(pb) {
     loadBuffers().catch(() => {})
   }, { immediate: true })
 
-  // load saved sync (offset, trackBpm, markers)
-  {
-    const s = pb.props.song.backing_sync
+  // Reset + seed all per-song backing state (offset/bpm/markers/mix/variants/speed)
+  // from the current song's saved sync. Called by the global player on every song
+  // swap (the engine is a singleton now, so this can't be a one-time construction
+  // IIFE any more). pb.markers is already cleared by usePlayback.resetSongState.
+  function resetBackingSong() {
+    for (const k in trackName) delete trackName[k]
+    for (const k in trackVol) delete trackVol[k]
+    for (const k in trackMuted) delete trackMuted[k]
+    for (const k in trackSolo) delete trackSolo[k]
+    trackOrder.value = []
+    pb.offset.value = 0
+    pb.trackBpm.value = 120
+    masterVol.value = 1
+    masterMuted.value = false
+    variants.value = []
+    activeVariant.value = 'original'
+    const s = pb.props.song?.backing_sync
     if (s) {
       const syncData = typeof s === 'string' ? JSON.parse(s) : s
       if (typeof syncData.offset === 'number') pb.offset.value = syncData.offset
@@ -565,5 +579,6 @@ export function createBacking(pb) {
     ensureBuffer, loadBuffers,
     getBuffer: (tid) => buffers.get(tid) || null,
     onLoadTrack, removeTrack, detectTempo,
+    resetBackingSong,
   }
 }

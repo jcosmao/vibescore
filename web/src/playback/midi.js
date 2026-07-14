@@ -14,7 +14,7 @@ import { parseSig, normPedal, shortFont, autoPan } from './utils.js'
 export function createMidi(pb) {
   // --- MIDI backing (a .mid played in-browser by spessasynth via the global
   // soundfont). Exclusive with synth/track: the user picks one source. ----- //
-  const hasMidi = ref(!!pb.props.song.has_midi)
+  const hasMidi = ref(!!pb.props.song?.has_midi)
   const midiCur = ref(0)
   const midiDur = ref(0)
   const midiLoading = ref(false)
@@ -871,7 +871,30 @@ export function createMidi(pb) {
     if (pb.source.value === 'midi') pb.source.value = pb.hasBacking.value ? 'track' : 'midi'
   }
 
+  // Reset per-song MIDI state on a song swap (the engine is a singleton now). The
+  // player already called dropMidiPlayer() before this, so pb.midiPlayer is null —
+  // which means the midiFx watch's persistMidiMix() is a no-op here (it guards on a
+  // live player), so resetting the master fx can't overwrite the new song's saved
+  // mix before ensureMidi() loads it.
+  function resetMidiSong() {
+    hasMidi.value = !!pb.props.song?.has_midi
+    midiCur.value = 0
+    midiDur.value = 0
+    midiLoading.value = false
+    midiErr.value = ''
+    midiChannels.value = []
+    midiLevels.value = {}
+    midiTempo.value = 0
+    midiBpm.value = 120
+    midiMute.clear()
+    midiSoloSet.clear()
+    midiOrder.value = []
+    Object.assign(midiFx, MIDI_FX_DEFAULTS)
+    midiGenFailed = false
+  }
+
   return {
+    resetMidiSong,
     hasMidi, midiCur, midiDur, midiLoading, midiErr, midiChannels, midiLevels,
     midiTempo, midiBpm, midiFx, midiMute, midiSoloSet,
     soundfontList, soundfontSel, soundfontBusy, soundfontCatalog,
