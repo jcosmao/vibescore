@@ -117,13 +117,15 @@ export function createBacking(pb) {
     if (pb.playing.value && pb.usingBacking && pb.actx) return startOffset + (pb.actx.currentTime - startCtxTime) * pb.curSpeed
     return pb.pausedAt
   }
-  function startSources(offset) {
+  function startSources(offset, startAt) {
     stopSources()
     pb.ensureCtx()
     pb.curSpeed = speed.value
     const semis = pb.transposeSemis()
     const stretch = pb.curSpeed !== 1 || semis !== 0
-    const when = pb.actx.currentTime + 0.04 // tiny shared lead so all stems start together
+    // Start all stems together: after a count-in, `startAt` is the exact downbeat
+    // ctx time so the buffer lands on the beat; otherwise a tiny shared lead.
+    const when = (startAt && startAt > pb.actx.currentTime) ? startAt : pb.actx.currentTime + 0.04
     for (const t of backingStems.value) {
       const buf = buffers.get(t.id)
       if (!buf || offset >= buf.duration) continue
@@ -389,11 +391,11 @@ export function createBacking(pb) {
   }
 
   // start (or restart) all stems playing from a position, sample-accurately synced
-  async function playFrom(offset) {
+  async function playFrom(offset, startAt) {
     pb.ensureCtx()
     try { await pb.actx.resume() } catch (e) { /* ignore */ }
     if (!buffersReady.value) await loadBuffers()
-    startSources(offset)
+    startSources(offset, startAt)
     pb.playing.value = true
     pb.usingBacking = true
     pb.resyncClicks()
@@ -416,7 +418,7 @@ export function createBacking(pb) {
     if (!pb.playing.value) return // user hit stop while loading
     // count-in only from the very top — a mid-song start (or paused resume) has
     // t0 > 0 and begins straight away.
-    pb.runCountIn(() => { if (pb.playing.value) playFrom(t0) }, t0 <= 0.05)
+    pb.runCountIn((downbeat) => { if (pb.playing.value) playFrom(t0, downbeat) }, t0 <= 0.05)
   }
   function loopBacking() {
     if (!pb.playing.value) return

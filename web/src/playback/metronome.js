@@ -162,8 +162,15 @@ export function createMetronome(pb) {
       const t0 = pb.actx.currentTime + 0.12
       const total = 4
       for (let k = 0; k < total; k++) countStick(t0 + k * spb)
-      const ms = Math.max(0, (t0 + total * spb - pb.actx.currentTime) * 1000)
-      countTimer = setTimeout(() => { countTimer = null; done() }, ms)
+      // The downbeat is the beat AFTER the 4th click — playback must sound there.
+      const downbeat = t0 + total * spb
+      // Fire done() a hair EARLY so each engine's own start latency lands the
+      // first note ON the downbeat, not a gap after it: backing pins its buffer
+      // to `downbeat` exactly (sample-accurate); the synth can't be scheduled, so
+      // the lead (~output latency) absorbs its play()→sound delay.
+      const lead = Math.min(0.12, (pb.actx.outputLatency || pb.actx.baseLatency || 0.05) + 0.01)
+      const ms = Math.max(0, (downbeat - lead - pb.actx.currentTime) * 1000)
+      countTimer = setTimeout(() => { countTimer = null; done(downbeat) }, ms)
     }
     pb.actx.resume().then(go, go)
   }
