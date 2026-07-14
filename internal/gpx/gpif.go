@@ -532,6 +532,11 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 	for nm, ch := range inferChordShapes(tracks, masterBars, barFor, voiceBeats, notes, infFill, chords) {
 		chords[nm] = ch
 	}
+	// per-occurrence voicings lifted from each bar's tab (faithful to what the
+	// score plays at that spot), for both the shown grid and the inferred
+	// alternative. nil slots fall back to the file/library diagram in the UI.
+	mainVoicings := inferBarVoicings(tracks, masterBars, barFor, voiceBeats, duration, notes, barFill, barFillDurs)
+	infVoicings := inferBarVoicings(tracks, masterBars, barFor, voiceBeats, duration, notes, infFill, infFillDurs)
 
 	// ---- sections (structure) ----
 	var sections []Section
@@ -562,10 +567,16 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 			sig = ""
 		}
 		bar := Bar{Bar: bi + 1, Chords: bc, Durs: barFillDurs[bi], Sig: sig}
+		if v := mainVoicings[bi]; v != nil {
+			bar.Voicings = v
+		}
 		// attach the inferred alternative only where it disagrees with the grid
 		if hasMarked && !sameStrings(infFill[bi], bc) {
 			bar.InfChords = infFill[bi]
 			bar.InfDurs = infFillDurs[bi]
+			if v := infVoicings[bi]; v != nil {
+				bar.InfVoicings = v
+			}
 		}
 		sections[cur].Bars = append(sections[cur].Bars, bar)
 	}

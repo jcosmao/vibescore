@@ -21,12 +21,14 @@ export function createTimeline(pb) {
     const out = []
     for (const sec of pb.view.value.sections || []) {
       let last = null
+      let lastV = null
       const bars = sec.bars || []
       for (let bi = 0; bi < bars.length; bi++) {
         const ch = bars[bi].chords || []
-        if (ch.length) last = ch[ch.length - 1]
+        const vc = (bars[bi].voicings && bars[bi].voicings.length === ch.length) ? bars[bi].voicings : ch.map(() => null)
+        if (ch.length) { last = ch[ch.length - 1]; lastV = vc[vc.length - 1] }
         // Carry the full chord list so the synth can play each change in the bar;
-        // an empty bar sustains the last chord.
+        // an empty bar sustains the last chord (and its tab voicing).
         out.push({
           absBar: sec.start_bar + bi,
           // section name on the section's first bar (Intro/Verse/Chorus/Solo…) so
@@ -34,6 +36,8 @@ export function createTimeline(pb) {
           section: bi === 0 ? (sec.name || '') : '',
           chord: ch.length ? ch[0] : last,
           chords: ch.length ? ch : (last ? [last] : []),
+          // per-occurrence tab voicings, parallel to chords (nil = fall back)
+          voicings: ch.length ? vc : (last ? [lastV] : []),
           durs: bars[bi].durs || [], // per-chord beat durations (for onset placement)
           sig: bars[bi].sig || '', // per-bar time signature ("" = 4/4)
         })

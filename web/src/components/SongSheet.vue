@@ -50,7 +50,7 @@ const songForMode = computed(() => {
     ...props.song,
     sections: (props.song.sections || []).map((s) => ({
       ...s,
-      bars: (s.bars || []).map((b) => (b.inf_chords ? { ...b, chords: b.inf_chords, durs: b.inf_durs || [] } : b)),
+      bars: (s.bars || []).map((b) => (b.inf_chords ? { ...b, chords: b.inf_chords, durs: b.inf_durs || [], voicings: b.inf_voicings } : b)),
     })),
   }
 })
@@ -82,9 +82,15 @@ const form = reactive({ text: '', name: '', frets: '', base: '' })
 // Diagram shown in a chip's hover popover: the bar's annotation override, else
 // the chord's own (GP) diagram, else a standard library shape — inferred
 // chords (Amaj7…) aren't in the file's dictionary but still get a diagram.
-function popDiagram(bar, chord) {
+// `voicing` (optional) is the per-occurrence fingering lifted from the tab at
+// this exact spot — it wins over the song-wide dictionary and the library shape,
+// but a per-bar annotation override still wins over everything. A nil/empty
+// voicing falls through to the dictionary / library, so bars whose tab held no
+// clear chord keep the default diagram.
+function popDiagram(bar, chord, voicing) {
   const a = annMap[bar]
   if (a && a.diagram) return a.diagram
+  if (voicing && voicing.frets) return { name: chord, frets: voicing.frets, base_fret: voicing.base_fret || 0 }
   const c = chordMap.value[chord]
   if (c) return { name: chord, frets: c.frets, base_fret: c.base_fret }
   const s = chordShape(chord)
@@ -95,8 +101,8 @@ function popDiagram(bar, chord) {
 // Chord hover popover, teleported to <body> so it escapes the sticky transport's
 // stacking context (a plain z-index can't beat it). Positioned above the cell.
 const chordPop = ref(null)
-function showChordPop(ev, bar, chord) {
-  const d = popDiagram(bar, chord)
+function showChordPop(ev, bar, chord, voicing) {
+  const d = popDiagram(bar, chord, voicing)
   const text = annMap[bar] && annMap[bar].text
   if (!d && !text) return
   const r = ev.currentTarget.getBoundingClientRect()
@@ -106,6 +112,9 @@ function showChordPop(ev, bar, chord) {
   }
 }
 function hideChordPop() { chordPop.value = null }
+// Tab mode: hovering a chord name shows the same diagram popover, using the
+// per-occurrence tab voicing carried on the chordsByBar entry.
+function onTabChordEnter(ev, c) { showChordPop(ev, null, c.name, c.voicing) }
 
 function startEdit(bar) {
   openBar.value = bar
@@ -336,21 +345,27 @@ const barsPerLine = 4
 // leading bars before the first chord get a rest glyph.
 function barCells(bars) {
   let last = null
+  let lastV = null
   return bars.map((b) => {
     const ch = b.chords || []
     if (ch.length) {
       last = ch
+      // per-occurrence tab voicings (parallel to chords); nil element = fall back
+      const voic = (b.voicings && b.voicings.length === ch.length) ? b.voicings : ch.map(() => null)
+      lastV = voic
       // weights: beat-duration per chord so cells size proportionally (2/1/1).
       const weights = (b.durs && b.durs.length === ch.length) ? b.durs : ch.map(() => 1)
-      return { kind: 'chord', chords: ch, weights }
+      return { kind: 'chord', chords: ch, weights, voicings: voic }
     }
     if (last) {
       // no chord change this bar: the previous bar's LAST chord sustains
       const carried = [last[last.length - 1]]
+      const carriedV = [lastV ? lastV[lastV.length - 1] : null]
       last = carried
-      return { kind: 'chord', chords: carried, weights: [1] }
+      lastV = carriedV
+      return { kind: 'chord', chords: carried, weights: [1], voicings: carriedV }
     }
-    return { kind: 'rest', chords: [], weights: [1] }
+    return { kind: 'rest', chords: [], weights: [1], voicings: [null] }
   })
 }
 const sectionCells = computed(() => (view.value.sections || []).map((s) => barCells(s.bars || [])))
@@ -432,12 +447,13 @@ const tabTracks = computed(() => {
 const chordsByBar = computed(() => flatBars.value.map((b) => {
   const durs = b.durs || []
   const total = durs.reduce((s, d) => s + d, 0)
+  const voic = b.voicings || []
   let acc = 0
   return (b.chords || []).map((name, i) => {
     const frac = total > 0 && durs[i] != null ? acc / total
       : (b.chords.length > 1 ? i / b.chords.length : 0)
     if (durs[i] != null) acc += durs[i]
-    return { name, frac, color: chordColor(name) }
+    return { name, frac, color: chordColor(name), voicing: voic[i] || null }
   })
 }))
 // section name per play-order bar (empty except on a section's first bar), for
@@ -1493,7 +1509,8 @@ function tokenizeRow(row) {
     :sections-by-bar="sectionsByBar" :section-color-by-bar="sectionColorByBar"
     :settle-idx="tabSettleIdx" :pos-fn="livePosIndex"
     :loop-range="loopIdxRange"
-    :playing="playing" :autoscroll="autoscroll" @seek="onTabSeek" @loop="onTabLoop" />
+    :playing="playing" :autoscroll="autoscroll" @seek="onTabSeek" @loop="onTabLoop"
+    @chord-enter="onTabChordEnter" @chord-leave="hideChordPop" />
 
   <template v-if="!tabMode">
   <div class="section" v-for="(sec, si) in view.sections" :key="si">
@@ -1565,7 +1582,7 @@ function tokenizeRow(row) {
                   now: currentBar === sec.start_bar + bi && sectionCells[si][bi].chords.length > 1 && ci === activeChipIdx(sectionCells[si][bi]),
                 }"
                 :style="{ ...tileStyle(c), flexGrow: sectionCells[si][bi].weights[ci] }"
-                @mouseenter="showChordPop($event, sec.start_bar + bi, c)"
+                @mouseenter="showChordPop($event, sec.start_bar + bi, c, sectionCells[si][bi].voicings[ci])"
                 @mouseleave="hideChordPop"
               >
                 <span class="chip-name">{{ c }}</span>

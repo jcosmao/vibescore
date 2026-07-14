@@ -87,6 +87,12 @@ type Bar struct {
 	InfChords []string  `json:"inf_chords,omitempty"`
 	InfDurs   []float64 `json:"inf_durs,omitempty"`
 	Sig       string    `json:"sig,omitempty"` // time signature ("3/4", "2/4"); empty = 4/4
+	// Per-chord-occurrence voicing lifted from THIS bar's tab (parallel to
+	// Chords / InfChords). A nil element means the tab held no clear voicing for
+	// that occurrence — the UI falls back to the file/library diagram. Omitted
+	// entirely when no occurrence in the bar yielded a tab voicing.
+	Voicings    []*Chord `json:"voicings,omitempty"`
+	InfVoicings []*Chord `json:"inf_voicings,omitempty"`
 }
 
 // chordDurs converts per-chord onsets (bar-relative beats) and the total bar

@@ -124,7 +124,9 @@ export function transposeSong(song, n) {
   }
   const sections = (song.sections || []).map((s) => ({
     ...s,
-    bars: (s.bars || []).map((b) => ({ ...b, chords: (b.chords || []).map(t) })),
+    // drop per-occurrence tab voicings: a transposed chord's fingering no longer
+    // matches the tab, so fall back to the library shape for the new name.
+    bars: (s.bars || []).map((b) => ({ ...b, chords: (b.chords || []).map(t), voicings: undefined, inf_voicings: undefined })),
     lyrics: s.lyrics
       ? { ...s.lyrics, chords: (s.lyrics.chords || []).map((c) => ({ ...c, chord: t(c.chord) })) }
       : s.lyrics,

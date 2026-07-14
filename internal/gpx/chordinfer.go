@@ -221,6 +221,139 @@ func inferChordShapes(
 	return out
 }
 
+// voicingFromBeats unions the tab notes of `beats` whose bar-relative onset (in
+// quarter-note beats, walked from `duration`) falls in the window [start,end)
+// into a per-string voicing: the duration-heaviest fret per string. Returns nil
+// if fewer than 3 strings ring (no clear chord in that window).
+func voicingFromBeats(beats []*etree.Element, tuning []int, notes map[string]*etree.Element,
+	duration func(string) float64, start, end float64) []*int {
+	held := make(map[int]map[int]float64, len(tuning))
+	onset := 0.0
+	for _, b := range beats {
+		if b == nil {
+			continue
+		}
+		d := duration(attr(b.SelectElement("Rhythm"), "ref"))
+		at := onset
+		onset += d
+		if at < start || at >= end {
+			continue
+		}
+		for _, nid := range fields(findtext(b, "Notes")) {
+			nn := notes[nid]
+			if nn == nil {
+				continue
+			}
+			if note, ok := parseTabNote(nn); ok && !note.Dead &&
+				note.String >= 0 && note.String < len(tuning) {
+				if held[note.String] == nil {
+					held[note.String] = map[int]float64{}
+				}
+				held[note.String][note.Fret] += d
+			}
+		}
+	}
+	if len(held) < 3 {
+		return nil
+	}
+	frets := make([]*int, len(tuning))
+	for s, fs := range held {
+		best, bw := -1, -1.0
+		for f, w := range fs {
+			if w > bw {
+				best, bw = f, w
+			}
+		}
+		v := best
+		frets[s] = &v
+	}
+	return frets
+}
+
+// inferBarVoicings lifts a PER-OCCURRENCE voicing straight from each bar's tab:
+// for every chord slot in barFill[bi] it aggregates the notes played in that
+// chord's beat window (from barFillDurs) on the best guitar/bass track and, if
+// the fingering genuinely spells the named chord, emits it. Unlike
+// inferChordShapes (one voicing per chord NAME, whole song), this is faithful to
+// what the score plays at that spot. A nil element = fall back to the library /
+// file diagram. Multi-chord bars with no per-chord durations can't be split, so
+// each such slot stays nil.
+func inferBarVoicings(
+	tracks, masterBars []*etree.Element,
+	barFor func(*etree.Element, int) *etree.Element,
+	voiceBeats func(*etree.Element) []*etree.Element,
+	duration func(string) float64,
+	notes map[string]*etree.Element,
+	barFill map[int][]string,
+	barFillDurs map[int][]float64,
+) map[int][]*Chord {
+	type cand struct {
+		pos    int
+		tuning []int
+	}
+	var cands []cand
+	for pos, tr := range tracks {
+		tuning := trackTuning(tr)
+		name := text(tr.SelectElement("Name"))
+		ref := attr(tr.SelectElement("Instrument"), "ref")
+		if len(tuning) < 4 || isMetaTrack(name) {
+			continue
+		}
+		c := cand{pos, tuning}
+		if isGuitarOrBass(name, ref) && !isBassTrack(name, ref) {
+			cands = append([]cand{c}, cands...) // guitars first
+		} else {
+			cands = append(cands, c)
+		}
+	}
+	out := map[int][]*Chord{}
+	for bi, mb := range masterBars {
+		seq := barFill[bi]
+		if len(seq) == 0 {
+			continue
+		}
+		durs := barFillDurs[bi]
+		haveWindows := len(durs) == len(seq)
+		starts := make([]float64, len(seq))
+		if haveWindows {
+			acc := 0.0
+			for j := range seq {
+				starts[j] = acc
+				acc += durs[j]
+			}
+		}
+		voic := make([]*Chord, len(seq))
+		any := false
+		for j, nm := range seq {
+			if nm == "" {
+				continue
+			}
+			start, end := 0.0, 1e9
+			if haveWindows {
+				start = starts[j]
+				if j+1 < len(seq) {
+					end = starts[j+1]
+				}
+			} else if len(seq) > 1 {
+				continue // ambiguous multi-chord bar without durations: fall back
+			}
+			for _, cd := range cands {
+				frets := voicingFromBeats(voiceBeats(barFor(mb, cd.pos)), cd.tuning, notes, duration, start, end)
+				if frets == nil || !voicingMatches(nm, frets, cd.tuning) {
+					continue
+				}
+				voic[j] = &Chord{Frets: frets, BaseFret: 0}
+				any = true
+				break
+			}
+		}
+		if any {
+			out[bi] = voic
+		}
+	}
+	return out
+}
+
 // voicingMatches reports whether the fretted pitch classes cover every tone of
 // the named chord (root + quality template). Unknown qualities only require
 // the root to be present.

@@ -29,7 +29,9 @@ const props = defineProps({
   barsPerLine: { type: Number, default: 4 },
   loopRange: { type: Object, default: null }, // { a, b } play-order bar indices, inclusive
 })
-const emit = defineEmits(['seek', 'loop']) // seek:(barIdx, frac) · loop:(idxA, idxB)
+// seek:(barIdx, frac) · loop:(idxA, idxB) · chord-enter/leave: hover a chord
+// name to show its diagram (the parent owns the teleported popover)
+const emit = defineEmits(['seek', 'loop', 'chord-enter', 'chord-leave'])
 
 const staffStrings = computed(() =>
   props.tracks.reduce((m, t) => Math.max(m, t.tuning.length), 0) || 6)
@@ -452,7 +454,8 @@ const vLyricfit = {
           <!-- chord name(s) for this bar, placed by onset -->
           <div class="chords">
             <span v-for="(c, ci) in (chordsByBar[bar.idx] || [])" :key="ci"
-              class="chord" :style="{ left: (c.frac * 100) + '%', color: c.color || 'var(--accent)' }">{{ c.name }}</span>
+              class="chord" :style="{ left: (c.frac * 100) + '%', color: c.color || 'var(--accent)' }"
+              @mouseenter="emit('chord-enter', $event, c)" @mouseleave="emit('chord-leave')">{{ c.name }}</span>
           </div>
           <div class="grid">
             <!-- measure number tucked at the top-left of each bar -->
@@ -517,7 +520,7 @@ const vLyricfit = {
   border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); }
 .chords { position: relative; height: 16px; }
 .chord { position: absolute; top: 0; transform: translateX(-1px); font-size: 12px; font-weight: 700;
-  white-space: nowrap; }
+  white-space: nowrap; cursor: help; }
 .slabel { position: absolute; left: -16px; width: 14px; text-align: right; transform: translateY(-50%);
   font-size: 11px; font-weight: 600; line-height: 1; color: var(--muted); }
 .bar { flex: 1; cursor: pointer; scroll-margin-top: calc(var(--header-h, 63px) + 12px); }
