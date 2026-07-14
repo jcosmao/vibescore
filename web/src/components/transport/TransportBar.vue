@@ -42,9 +42,12 @@ defineProps({ barClass: { type: String, default: '' } })
   border: none; border-top: 2px solid var(--modec, var(--border)); border-radius: 0;
   font-size: 13px; color: var(--muted);
 }
-/* mode tint on the top edge (source colour on the song bar) */
+/* mode tint on the top edge + active segment buttons (song bar): source colour
+   (midi/track) and view colour (chords/tab). Consumed by :slotted .seg-* below. */
 .playbar.mode-midi { --modec: color-mix(in srgb, var(--deg-3) 70%, var(--border)); }
 .playbar.mode-track { --modec: color-mix(in srgb, var(--deg-1) 70%, var(--border)); }
+.playbar.view-chords { --viewc: var(--deg-2); }
+.playbar.view-tab { --viewc: var(--deg-4); }
 /* structural helpers the views drop into the row */
 .playbar :slotted(.vsep) { width: 1px; align-self: stretch; background: var(--border); margin: 0 4px; flex: none; }
 .playbar :slotted(.spacer) { flex: 1; }

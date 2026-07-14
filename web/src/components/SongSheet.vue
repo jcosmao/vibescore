@@ -7,6 +7,12 @@ import Knob from './Knob.vue'
 import TabView from './TabView.vue'
 import SyncEditor from './SyncEditor.vue'
 import WaveSeek from './WaveSeek.vue'
+import TransportBar from './transport/TransportBar.vue'
+import PlayButton from './transport/PlayButton.vue'
+import IconToggle from './transport/IconToggle.vue'
+import TempoStepper from './transport/TempoStepper.vue'
+import MetronomeSettings from './transport/MetronomeSettings.vue'
+import TimeReadout from './transport/TimeReadout.vue'
 import { chordDegree, degreeRank, diatonicChords } from '../music.js'
 import { useChordTiles } from '../chordTiles.js'
 import { chordShape, transposeSong } from '../chordlib.js'
@@ -997,10 +1003,10 @@ function tokenizeRow(row) {
     </div>
   </div>
 
-  <!-- transport: the floating bar + its config panels stick together -->
-  <div class="transport" v-if="hasSong">
-  <!-- playback bar (just below the song chords) -->
-  <div class="playbar" :class="['mode-' + source, tabMode ? 'view-tab' : 'view-chords']">
+  <!-- transport: the shared floating bar (TransportBar) + its docked strips and
+       config panels. The playbar contents are the default slot; the tab/metronome
+       strips and the mixer panels go in the #strips / #panel slots. -->
+  <TransportBar v-if="hasSong" :bar-class="['mode-' + source, tabMode ? 'view-tab' : 'view-chords'].join(' ')">
     <!-- top row, section 1: source + view selectors -->
     <span class="segtoggle seg-src" title="Playback source">
       <button :class="{ on: source === 'midi' }" @click="source = 'midi'">MIDI</button>
@@ -1035,17 +1041,12 @@ function tokenizeRow(row) {
     <span class="vsep"></span>
     <!-- top row, section 2: everything tempo — count-in, metronome, bpm, snapshots -->
     <span class="temposec">
-      <button class="pmode ico tgl" :class="{ on: metronome }" @click="metronome = !metronome" title="Metronome">
+      <IconToggle :on="metronome" title="Metronome" @click="metronome = !metronome">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M8 21h8l-2.2-15.5A1.5 1.5 0 0 0 12.3 4h-.6a1.5 1.5 0 0 0-1.5 1.5L8 21Z" /><path d="M6.5 16h11" /><path d="m12 14 4-7" />
         </svg>
-      </button>
-      <span class="tempo" title="Tempo (bpm)">
-        <button class="tstep" @click="stepTempo(-1)">−</button>
-        <input type="number" min="20" max="300" v-model.number="tempo" />
-        <button class="tstep" @click="stepTempo(1)">+</button>
-        <button class="treset" v-if="tempo !== tempoBase" @click="resetTempo" :title="`Reset to ${tempoBase} bpm`">↺</button>
-      </span>
+      </IconToggle>
+      <TempoStepper v-model:tempo="tempo" :base="tempoBase" />
       <!-- global, pitch-preserving speed presets. Original = 1×. -->
       <span class="tempotabs">
         <button v-for="(t, ti) in tabs" :key="t.id" class="ttab" :class="{ on: activeVariant === t.id }"
@@ -1060,63 +1061,52 @@ function tokenizeRow(row) {
     </span>
     <span class="muted" v-if="hasLoop">Loop: bar {{ loopStart }}–{{ loopEnd }} <button class="linkbtn" @click="clearLoop" title="Clear loop">clear</button></span>
     <span class="spacer" />
-    <button class="pmode ico" :class="{ on: cfgOpen }" @click="cfgOpen = !cfgOpen"
+    <IconToggle :on="cfgOpen" @click="cfgOpen = !cfgOpen"
       :title="source === 'track' ? 'Backing track settings' : 'MIDI settings'">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z" />
         <circle cx="12" cy="12" r="3" />
       </svg>
-    </button>
-    <button class="pmode ico help"
+    </IconToggle>
+    <IconToggle class="help"
       title="Shortcuts&#10;Space  play / pause&#10;← →   bar&#10;↑ ↓   section&#10;Home  start&#10;M     metronome">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="9" /><path d="M9.5 9.2a2.6 2.6 0 1 1 3.6 2.4c-.9.5-1.1 1-1.1 1.9" /><circle cx="12" cy="17" r="0.6" fill="currentColor" />
       </svg>
-    </button>
+    </IconToggle>
     <!-- second line: transport (back/play/stop) · follow (scroll/loop) · volume + seek + timecode -->
     <div class="masterrow">
       <span class="mrgroup transportg">
-        <button class="pmode ico" @click="rewind" title="Back to the start">
+        <IconToggle round @click="rewind" title="Back to the start">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="19 20 9 12 19 4 19 20" /><line x1="5" y1="19" x2="5" y2="5" />
           </svg>
-        </button>
-        <button class="play" :class="{ loading: busy }" @click="togglePlay"
-          title="Play / Pause — Space&#10;← → bar · ↑ ↓ section · Home start · M metronome">
-          <svg v-if="busy" class="spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
-            <path d="M12 3a9 9 0 1 0 9 9" />
-          </svg>
-          <svg v-else-if="playing" viewBox="0 0 24 24" fill="currentColor">
-            <rect x="6.5" y="5" width="4" height="14" rx="1" /><rect x="13.5" y="5" width="4" height="14" rx="1" />
-          </svg>
-          <svg v-else viewBox="0 0 24 24" fill="currentColor">
-            <polygon points="8.5 5 19 12 8.5 19" />
-          </svg>
-        </button>
-        <button class="pmode ico" @click="restart" title="Stop (back to bar 1)">
+        </IconToggle>
+        <PlayButton :playing="playing" :busy="busy" @click="togglePlay"
+          title="Play / Pause — Space&#10;← → bar · ↑ ↓ section · Home start · M metronome" />
+        <IconToggle round @click="restart" title="Stop (back to bar 1)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
             <rect x="6" y="6" width="12" height="12" rx="1" />
           </svg>
-        </button>
+        </IconToggle>
       </span>
       <span class="vsep"></span>
       <span class="mrgroup">
-        <button class="pmode ico tgl" :class="{ on: countIn }" @click="countIn = !countIn" title="Count-in (one bar of drum clicks before play)">
+        <IconToggle :on="countIn" title="Count-in (one bar of drum clicks before play)" @click="countIn = !countIn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="13" r="8" /><path d="M12 13V9" /><path d="M9 2h6" />
           </svg>
-        </button>
-        <button class="pmode ico tgl" :class="{ on: autoscroll }" @click="autoscroll = !autoscroll" title="Auto-scroll">
+        </IconToggle>
+        <IconToggle :on="autoscroll" title="Auto-scroll" @click="autoscroll = !autoscroll">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <line x1="12" y1="4" x2="12" y2="20" /><polyline points="8 8 12 4 16 8" /><polyline points="8 16 12 20 16 16" />
           </svg>
-        </button>
-        <button class="pmode ico tgl" :class="{ on: hasLoop }" @click="toggleLoop"
-          :disabled="loopEnd <= loopStart" title="Loop selected bars (drag across bars to select)">
+        </IconToggle>
+        <IconToggle :on="hasLoop" :disabled="loopEnd <= loopStart" title="Loop selected bars (drag across bars to select)" @click="toggleLoop">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14" /><path d="m7 22-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" />
           </svg>
-        </button>
+        </IconToggle>
       </span>
       <span class="vsep"></span>
       <div class="mr-play">
@@ -1140,13 +1130,12 @@ function tokenizeRow(row) {
         <input v-else class="mrseek" type="range" min="0" max="0" value="0" disabled title="Seek" />
       </div>
       <!-- transport readout: current bar + elapsed / total, right of the seek bar -->
-      <span class="ptime big"><b class="tc-bar">{{ currentBar || startBar || 1 }}<span class="tc-beat">.{{ beatNow }}</span></b><span class="tc-time">{{ fmtTime(songCur) }}</span><span class="tc-dur">/ {{ fmtTime(songDur) }}</span></span>
+      <TimeReadout big><b class="tc-bar">{{ currentBar || startBar || 1 }}<span class="tc-beat">.{{ beatNow }}</span></b><span class="tc-time">{{ fmtTime(songCur) }}</span><span class="tc-dur">/ {{ fmtTime(songDur) }}</span></TimeReadout>
     </div>
-  </div>
 
-  <!-- rows docked right ABOVE the floating bar (column-reverse puts later
-       siblings on top): the tab's track picker and the metronome settings -->
-  <div class="secstrip" v-if="tabMode && tabData && tabData.tracks">
+    <!-- rows docked ABOVE the bar (column-reverse): tab track picker + metronome -->
+    <template #strips>
+    <div class="secstrip" v-if="tabMode && tabData && tabData.tracks">
     <span class="muted small">Tracks</span>
     <button
       v-for="(t, i) in tabData.tracks" :key="i"
@@ -1164,17 +1153,14 @@ function tokenizeRow(row) {
       <span><b class="lgf dead">x</b> dead</span>
     </span>
   </div>
-  <div class="secstrip metrorow" v-if="metronome">
-    <span class="mrlabel muted small">Metronome</span>
-    <label class="mrmetvol muted small" title="Metronome volume">
-      <input type="range" min="-40" max="12" step="1" v-model.number="metroVol" /> {{ metroVol }} dB
-    </label>
-    <span class="beatrow" title="Click a beat: off → click → accent">
-      <button v-for="(m, i) in clicks" :key="i" class="beat" :class="'m' + m"
-        @click="cycleClick(i)" :title="['off', 'click', 'accent'][m]">{{ i + 1 }}</button>
-    </span>
-  </div>
+    <div class="secstrip metrorow" v-if="metronome">
+      <span class="mrlabel muted small">Metronome</span>
+      <MetronomeSettings v-model:vol="metroVol" :clicks="clicks" @cycle="cycleClick" />
+    </div>
+    </template>
 
+    <!-- config panels (mixer) docked above the bar: midi or track source -->
+    <template #panel>
   <!-- MIDI panel — config for 'midi' source -->
   <div class="cfgpanel" v-if="hasSong && cfgOpen && source === 'midi'">
     <div class="col-title">MIDI backing</div>
@@ -1456,8 +1442,8 @@ function tokenizeRow(row) {
       :audio-pos="audioPos" :playing="playing" :editable="cw" :fmt-time="fmtTime"
       @seek="seekAudio" @save="onSyncSave" />
   </div>
-
-  </div><!-- /transport -->
+    </template>
+  </TransportBar><!-- /transport -->
 
   <TabView v-if="tabMode && tabTracks.length"
     :tracks="tabTracks" :chords-by-bar="chordsByBar" :lyrics="(tabData && tabData.lyrics) || []"
@@ -1936,32 +1922,10 @@ h3.fold.open .caret { transform: rotate(90deg); }
 
 /* the whole transport (bar + open config panels) sticks together below the
    app header, so the panel stays attached to the floating bar while scrolling. */
-/* transport: a static full-width block pinned to the BOTTOM of the viewport
-   (bar at the very bottom, config panels stacked above it, scrolling as one
-   block when they get tall). */
-.transport {
-  position: fixed; bottom: 0; left: 0; right: 0; z-index: 30;
-  margin: 0; border-radius: 0;
-  max-height: 82vh; overflow-y: auto;
-  display: flex; flex-direction: column-reverse;
-  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.45);
-}
-.playbar {
-  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
-  padding: 10px 16px 12px;
-  /* frosted glass (the colour the user preferred): translucent card + blur */
-  background: color-mix(in srgb, var(--card) 82%, transparent);
-  backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px);
-  border: none; border-top: 2px solid var(--modec, var(--border)); border-radius: 0;
-  font-size: 13px; color: var(--muted);
-}
-/* mode color coding: the top edge + active segment buttons take the tint of
-   the playback source (midi/track) and the view (chords/tab); the classic
-   transport buttons stay neutral. */
-.playbar.mode-midi { --modec: color-mix(in srgb, var(--deg-3) 70%, var(--border)); }
-.playbar.mode-track { --modec: color-mix(in srgb, var(--deg-1) 70%, var(--border)); }
-.playbar.view-chords { --viewc: var(--deg-2); } /* purple */
-.playbar.view-tab { --viewc: var(--deg-4); }
+/* The floating shell (.transport / .playbar) and the shared control atoms (play,
+   ico, tempo stepper, readout, metronome) live in components/transport/*. Only
+   the SONG-specific bar pieces stay here; they're slotted into <TransportBar> and
+   keep this component's scope, so these rules still reach them. */
 /* strips docked above the bar (tab track picker, metronome settings) */
 .secstrip {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
@@ -1973,54 +1937,9 @@ h3.fold.open .caret { transform: rotate(90deg); }
 }
 /* clearance so the page content can scroll out from under the fixed bar */
 .transport-clearance { height: 150px; }
-/* compact tempo stepper in the bar: [-] 112 [+] (↺) */
-.playbar .tempo { display: inline-flex; align-items: center; gap: 4px; color: var(--fg); }
-.playbar .tempo input {
-  width: 46px; text-align: center; background: var(--bg); color: var(--fg);
-  border: 1px solid var(--border); border-radius: 6px; padding: 3px 4px;
-  font-variant-numeric: tabular-nums; -moz-appearance: textfield;
-}
-.playbar .tempo input::-webkit-outer-spin-button,
-.playbar .tempo input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-.playbar .tempo .tstep {
-  width: 24px; height: 24px; padding: 0; border-radius: 6px;
-  border: 1px solid var(--border); background: var(--bg); color: var(--fg);
-  font-size: 16px; line-height: 1; cursor: pointer;
-}
-.playbar .tempo .tstep:hover { background: var(--border); }
-.playbar .tempo .treset { background: transparent; border: none; color: var(--muted); cursor: pointer; padding: 2px; font-size: 14px; }
-.playbar .tempo .treset:hover { color: var(--fg); }
-/* live transport readout (current bar + elapsed / total time) */
-/* timecode: white squarish monospace in a dark inset box */
-.playbar .ptime {
-  display: inline-flex; align-items: baseline; gap: 8px; white-space: nowrap;
-  font-family: 'Share Tech Mono', ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  font-variant-numeric: tabular-nums;
-  padding: 4px 10px; border-radius: 6px;
-  background: #0b0c10; border: 1px solid #34383f;
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6);
-  color: #f2f3f5;
-}
-.playbar .ptime .tc-bar { font-weight: 700; color: #fff; }
-.playbar .ptime .tc-beat { font-weight: 400; color: #9aa0aa; font-size: 0.85em; }
-.playbar .ptime .tc-bar::before { content: "▌"; opacity: 0.4; margin-right: 3px; }
-.playbar .ptime .tc-dur { color: #8b909a; }
-/* vertical separator between the floating bar's sections */
-.playbar .vsep { width: 1px; align-self: stretch; background: var(--border); margin: 0 4px; flex: none; }
 .masterrow .mrgroup { display: inline-flex; align-items: center; gap: 6px; flex: none; }
-/* round transport buttons: back / play / stop — play is the big one */
 .masterrow .transportg { gap: 8px; }
-.masterrow .transportg .pmode.ico {
-  width: 36px; height: 36px; padding: 0; border-radius: 50%;
-  display: inline-flex; align-items: center; justify-content: center;
-  border: 1px solid var(--border);
-}
-.masterrow .transportg .play {
-  width: 48px; height: 48px; min-width: 48px; padding: 0; border-radius: 50%;
-  display: inline-flex; align-items: center; justify-content: center;
-}
-.masterrow .transportg .play svg { width: 22px; height: 22px; display: block; }
-/* tempo section on the top row: count-in + metronome + bpm stepper + snapshots */
+/* tempo section on the top row: metronome + bpm stepper + snapshots */
 .playbar .temposec { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .playbar .temposec .tempotabs { flex-wrap: nowrap; min-width: 0; overflow-x: auto; }
 .playbar .temposec .ttab { flex: none; }
@@ -2034,42 +1953,9 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .playbar .seg-src button.on { background: var(--modec, var(--accent)); color: #14161a; }
 .playbar .seg-view button.on { background: var(--viewc, var(--accent)); color: #14161a; }
 .playbar .segtoggle button:not(.on):not(:disabled):hover { background: var(--border); }
-/* sober ghost buttons */
-.playbar button {
-  background: transparent; border: 1px solid transparent; border-radius: 7px;
-  padding: 5px 9px; color: var(--fg); transition: background .12s, border-color .12s, color .12s;
-}
-.playbar button:hover:not(:disabled) { background: var(--border); border-color: transparent; }
-.playbar .play {
-  background: var(--accent); color: #1a1a1a; font-weight: 600; border: none; min-width: 84px;
-}
-.playbar .play:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
-.playbar .play.loading { cursor: progress; }
-.playbar .play .spinner { width: 18px; height: 18px; display: block; animation: spin .8s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-.playbar .pmode.on { color: var(--fg); }
-/* pill toggles (Metronome / Scroll) */
-.playbar .toggle { border: 1px solid var(--border); border-radius: 14px; padding: 4px 12px; color: var(--muted); }
-.playbar .toggle::before {
-  content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
-  background: var(--muted); margin-right: 7px; vertical-align: middle; transition: background .12s;
-}
-.playbar .toggle.on { color: var(--fg); border-color: var(--accent); background: transparent; }
-.playbar .toggle.on::before { background: var(--accent); }
-.playbar .toggle:hover { background: var(--border); }
-.playbar .ico { display: inline-flex; align-items: center; justify-content: center; padding: 5px; color: var(--muted); }
-.playbar .ico:hover { color: var(--fg); background: var(--border); }
-.playbar .ico.on { color: var(--fg); }
-.playbar .ico svg { width: 18px; height: 18px; display: block; }
 .playbar .help { margin-left: 2px; }
 .playbar label { display: flex; align-items: center; gap: 5px; }
-.playbar .spacer { flex: 1; }
 .playbar .hint { font-size: 11px; opacity: 0.7; }
-/* source toggle (Synth | Track) */
-.playbar .src { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
-.playbar .src button { border: none; border-radius: 0; padding: 5px 12px; color: var(--muted); }
-.playbar .src button:hover { background: var(--border); }
-.playbar .src button.on { background: var(--accent); color: #1a1a1a; font-weight: 600; }
 
 /* config panels (synth / metronome / backing track) */
 .cfgpanel {
