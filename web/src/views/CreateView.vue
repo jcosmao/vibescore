@@ -100,8 +100,9 @@ watch(() => Number(cur.value?.beatsPerBar) || 4, (n) => {
 }, { immediate: true })
 function cycleClick(i) { const nx = [...clicks.value]; nx[i] = (nx[i] + 1) % 3; clicks.value = nx }
 
-// --- transport --------------------------------------------------------------
+// --- transport (play / pause / stop, mirroring the song sheet) ---------------
 const playing = ref(false)
+const paused = ref(false) // stopped mid-grid, position kept (resume vs restart)
 const currentBar = ref(0)
 const metronome = ref(false)
 const loopAll = ref(false)
@@ -121,16 +122,24 @@ function play() {
       loop: loopAll.value, ...params.value,
     }),
     onBar: (ab) => { currentBar.value = ab },
-    onStop: () => { playing.value = false; currentBar.value = 0; player = null },
+    onStop: () => { playing.value = false; paused.value = false; currentBar.value = 0; player = null },
   })
   playing.value = true
+  paused.value = false
 }
+// play button: play → pause (keep position) → resume; a fresh start when idle
+function togglePlay() {
+  if (playing.value) { if (player) player.pause(); playing.value = false; paused.value = true; return }
+  if (paused.value && player) { player.resume(); playing.value = true; paused.value = false; return }
+  play()
+}
+// stop / return to the top: tears the player down and rewinds to bar 1
 function stop() {
   if (player) { player.stop(); player = null }
   playing.value = false
+  paused.value = false
   currentBar.value = 0
 }
-function toggle() { playing.value ? stop() : play() }
 // the player captures its bars/tempo at creation — restart on a structural change
 watch([() => cur.value?.beatsPerBar, () => cur.value?.chords, selId, loopAll], () => {
   if (playing.value) play()
@@ -164,7 +173,12 @@ onUnmounted(() => stop())
     <div class="cmain" v-if="cur">
       <!-- floating transport — the SAME shell + atoms as the song sheet -->
       <TransportBar>
-        <PlayButton :playing="playing" @click="toggle" />
+        <PlayButton :playing="playing" @click="togglePlay" />
+        <IconToggle round title="Stop / back to the top" :disabled="!playing && !paused" @click="stop">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+            <rect x="6" y="6" width="12" height="12" rx="1" />
+          </svg>
+        </IconToggle>
         <IconToggle :on="metronome" title="Metronome" @click="metronome = !metronome">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M8 21h8l-2.2-15.5A1.5 1.5 0 0 0 12.3 4h-.6a1.5 1.5 0 0 0-1.5 1.5L8 21Z" /><path d="M6.5 16h11" /><path d="m12 14 4-7" />
@@ -179,14 +193,23 @@ onUnmounted(() => stop())
         <label class="bpb-l">Beats/bar <input class="bpb" type="number" min="1" max="16" v-model.number="cur.beatsPerBar" /></label>
         <TimeReadout>bar {{ currentBar || 1 }} / {{ bars.length }}</TimeReadout>
         <span class="spacer" />
-        <IconToggle :on="cfgOpen" title="Drone + metronome settings" @click="cfgOpen = !cfgOpen">
+        <IconToggle :on="cfgOpen" title="Drone (bourdon) settings" @click="cfgOpen = !cfgOpen">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z" />
             <circle cx="12" cy="12" r="3" />
           </svg>
         </IconToggle>
 
-        <!-- drone + metronome panel (docked above the bar) -->
+        <!-- metronome settings strip: revealed when the metronome is on (like the
+             song bar), so it's obviously configurable from the toggle -->
+        <template #strips>
+          <div class="secstrip" v-if="metronome">
+            <span class="muted small">Metronome</span>
+            <MetronomeSettings v-model:vol="metroVol" :clicks="clicks" @cycle="cycleClick" />
+          </div>
+        </template>
+
+        <!-- bourdon (drone) settings panel (gear, docked above the bar) -->
         <template #panel>
           <div class="cfgpanel" v-if="cfgOpen">
             <div class="cfg-cols">
@@ -208,10 +231,6 @@ onUnmounted(() => stop())
                 <label>Detune <input type="range" min="-1200" max="1200" step="10" v-model.number="params.detune" /> {{ params.detune }} c</label>
                 <label>Reverb <input type="range" min="0" max="1" step="0.05" v-model.number="params.wet" /> {{ Math.round(params.wet * 100) }} %</label>
                 <label>Spread <input type="range" min="0" max="60" step="2" v-model.number="params.spread" /> {{ params.spread }} c</label>
-              </div>
-              <div class="cfgcol">
-                <div class="col-title">Metronome</div>
-                <MetronomeSettings v-model:vol="metroVol" :clicks="clicks" @cycle="cycleClick" />
               </div>
             </div>
           </div>
@@ -297,6 +316,9 @@ onUnmounted(() => stop())
 .bpb { width: 46px; text-align: center; background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 3px 4px; }
 /* clearance so the grid can scroll clear of the fixed bar */
 .transport-clearance { height: 150px; }
+/* metronome strip docked above the bar (same frosted look as the song sheet) */
+.secstrip { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 6px 16px; background: color-mix(in srgb, var(--card) 88%, transparent); backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px); border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+.secstrip .small { font-size: 11px; }
 
 /* drone + metronome panel (docked above the fixed bar) */
 .cfgpanel { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: none; border-top: 1px solid var(--border); background: var(--card); font-size: 12px; color: var(--muted); }
