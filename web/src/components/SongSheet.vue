@@ -1657,7 +1657,7 @@ function tokenizeRow(row) {
 .masterrow .mrbtn { flex: none; display: inline-flex; align-items: center; justify-content: center;
   width: 28px; height: 26px; border: 1px solid var(--border); border-radius: 6px; background: var(--card);
   color: var(--fg); cursor: pointer; }
-.masterrow .mrbtn svg { width: 16px; height: 16px; }
+.masterrow .mrbtn svg { width: 16px; height: 16px; display: block; flex: none; }
 .masterrow .mrbtn.on { color: #e2555a; border-color: #e2555a; }
 .masterrow .mrvol { flex: none; width: 96px; }
 .masterrow .mrseek { flex: 1 1 auto; min-width: 120px; accent-color: var(--accent); }
@@ -2051,6 +2051,11 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .cfgpanel .mbtns .del { color: var(--muted); }
 .loadtrack { cursor: pointer; }
 .loadtrack.disabled { opacity: .4; cursor: not-allowed; }
+/* add-track file-input styled as a bar icon button (it's a <label>, not an atom,
+   so it needs the icon-button rules the shared atoms carry themselves) */
+.playbar .loadtrack.ico { display: inline-flex; align-items: center; justify-content: center; padding: 5px; color: var(--muted); border: 1px solid transparent; border-radius: 7px; }
+.playbar .loadtrack.ico:hover { color: var(--fg); background: var(--border); }
+.playbar .loadtrack.ico svg { width: 18px; height: 18px; display: block; }
 .midi-badge { font-size: 10px; font-weight: 700; letter-spacing: .5px; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; }
 .midi-err { color: #e2555a; font-size: 12px; }
 /* on/off toggle button (humanizer) */
@@ -2269,21 +2274,16 @@ h3.fold.open .caret { transform: rotate(90deg); }
 /* phone: same bottom-pinned transport, simplified so everything fits.
    Row 1: selectors + tempo (snapshots hidden). Row 2: transport + follow +
    mute + timecode. Row 3: the seek waveform, full width. */
+/* mobile: the .playbar shell compaction lives in TransportBar now; these rules
+   target the SONG-only slotted controls (which keep this component's scope). */
 @media (max-width: 640px) {
-  .playbar {
-    gap: 6px 8px; padding: 6px 8px;
-    padding-bottom: calc(6px + env(safe-area-inset-bottom));
-    font-size: 12px;
-  }
   .playbar .muted { display: none; }   /* loop info text */
   .playbar .spacer { display: none; }
   .playbar .vsep { display: none; }
   .playbar .help { display: none; }    /* keyboard shortcuts are desktop-only */
   .playbar .temposec { gap: 5px; }
   .playbar .temposec .tempotabs { display: none; } /* speed snapshots: desktop */
-  .playbar .tempo input { width: 42px; }
   .playbar .segtoggle button { padding: 4px 8px; }
-  .playbar .play { padding: 5px 12px; }
   .masterrow { gap: 6px 8px; padding-top: 4px; flex-wrap: wrap; }
   .masterrow .mrgroup { gap: 4px; }
   .masterrow .mrvol { display: none; } /* master volume: use the device keys */

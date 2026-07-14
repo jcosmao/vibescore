@@ -54,4 +54,13 @@ defineProps({ barClass: { type: String, default: '' } })
 .playbar :slotted(.masterrow) {
   flex-basis: 100%; display: flex; align-items: center; gap: 16px; padding-top: 10px;
 }
+/* mobile compaction of the bar shell (the slotted controls tune themselves in
+   the consuming view's own media query) */
+@media (max-width: 640px) {
+  .playbar {
+    gap: 6px 8px; padding: 6px 8px;
+    padding-bottom: calc(6px + env(safe-area-inset-bottom));
+    font-size: 12px;
+  }
+}
 </style>
