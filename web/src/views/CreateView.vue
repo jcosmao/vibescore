@@ -8,6 +8,12 @@ import { diatonicChords, chordDegree } from '../music.js'
 import { useChordTiles } from '../chordTiles.js'
 import { chordShape } from '../chordlib.js'
 import ChordDiagram from '../components/ChordDiagram.vue'
+import TransportBar from '../components/transport/TransportBar.vue'
+import PlayButton from '../components/transport/PlayButton.vue'
+import IconToggle from '../components/transport/IconToggle.vue'
+import TempoStepper from '../components/transport/TempoStepper.vue'
+import MetronomeSettings from '../components/transport/MetronomeSettings.vue'
+import TimeReadout from '../components/transport/TimeReadout.vue'
 
 // --- persisted drone params (bourdon voice), like the old synth panel -------
 const params = ref(loadJSON('createDrone', {
@@ -156,72 +162,63 @@ onUnmounted(() => stop())
     </div>
 
     <div class="cmain" v-if="cur">
-      <!-- floating config bar (same look as the song sheet) -->
-      <div class="transport">
-        <div class="playbar">
-          <button class="play" @click="toggle">{{ playing ? '⏸ Stop' : '▶ Play' }}</button>
-          <button class="pmode ico" :class="{ on: metronome }" @click="metronome = !metronome" title="Metronome">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M8 21h8l-2.2-15.5A1.5 1.5 0 0 0 12.3 4h-.6a1.5 1.5 0 0 0-1.5 1.5L8 21Z" /><path d="M6.5 16h11" /><path d="m12 14 4-7" />
-            </svg>
-          </button>
-          <button class="pmode ico" :class="{ on: loopAll }" @click="loopAll = !loopAll" title="Loop the whole grid">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14" /><path d="m7 22-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" />
-            </svg>
-          </button>
-          <span class="tempo" title="Tempo (bpm)">
-            <button class="tstep" @click="cur.bpm = Math.max(20, (cur.bpm || 90) - 1)">−</button>
-            <input type="number" min="20" max="300" v-model.number="cur.bpm" />
-            <button class="tstep" @click="cur.bpm = Math.min(300, (cur.bpm || 90) + 1)">+</button>
-          </span>
-          <label>Beats/bar <input class="bpb" type="number" min="1" max="16" v-model.number="cur.beatsPerBar" /></label>
-          <span class="ptime">bar {{ currentBar || 1 }} / {{ bars.length }}</span>
-          <span class="spacer" />
-          <button class="pmode ico" :class="{ on: cfgOpen }" @click="cfgOpen = !cfgOpen" title="Drone + metronome settings">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z" />
-              <circle cx="12" cy="12" r="3" />
-            </svg>
-          </button>
-        </div>
-        <!-- drone + metronome panel -->
-        <div class="cfgpanel" v-if="cfgOpen">
-          <div class="cfg-cols">
-            <div class="cfgcol">
-              <div class="col-title">Bourdon (drone)</div>
-              <label>Wave
-                <select v-model="params.wave">
-                  <option>sine</option><option>triangle</option><option>sawtooth</option><option>square</option>
-                </select>
-              </label>
-              <label>Octave <input type="range" min="1" max="5" step="1" v-model.number="params.octave" /> {{ params.octave }}</label>
-              <label>Volume <input type="range" min="-40" max="0" step="1" v-model.number="params.volume" /> {{ params.volume }} dB</label>
-              <label>Attack <input type="range" min="0" max="1" step="0.005" v-model.number="params.attack" /> {{ params.attack }} s</label>
-              <label>Decay <input type="range" min="0" max="2" step="0.05" v-model.number="params.decay" /> {{ params.decay }} s</label>
-              <label>Sustain <input type="range" min="0" max="1" step="0.05" v-model.number="params.sustain" /> {{ Math.round(params.sustain * 100) }} %</label>
-              <label>Release <input type="range" min="0" max="3" step="0.05" v-model.number="params.release" /> {{ params.release }} s</label>
-              <label>Cutoff <input type="range" min="100" max="4000" step="50" v-model.number="params.cutoff" /> {{ params.cutoff }} Hz</label>
-              <label>Filter Q <input type="range" min="0" max="12" step="0.5" v-model.number="params.filterQ" /> {{ params.filterQ }}</label>
-              <label>Detune <input type="range" min="-1200" max="1200" step="10" v-model.number="params.detune" /> {{ params.detune }} c</label>
-              <label>Reverb <input type="range" min="0" max="1" step="0.05" v-model.number="params.wet" /> {{ Math.round(params.wet * 100) }} %</label>
-              <label>Spread <input type="range" min="0" max="60" step="2" v-model.number="params.spread" /> {{ params.spread }} c</label>
-            </div>
-            <div class="cfgcol">
-              <div class="col-title">Metronome</div>
-              <label>Volume <input type="range" min="-40" max="12" step="1" v-model.number="metroVol" /> {{ metroVol }} dB</label>
-              <div class="beats">
-                <span class="pname">Clicks</span>
-                <span class="beatrow">
-                  <button v-for="(m, i) in clicks" :key="i" class="beat" :class="'m' + m" @click="cycleClick(i)"
-                    :title="['off', 'click', 'accent'][m]">{{ i + 1 }}</button>
-                </span>
+      <!-- floating transport — the SAME shell + atoms as the song sheet -->
+      <TransportBar>
+        <PlayButton :playing="playing" @click="toggle" />
+        <IconToggle :on="metronome" title="Metronome" @click="metronome = !metronome">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M8 21h8l-2.2-15.5A1.5 1.5 0 0 0 12.3 4h-.6a1.5 1.5 0 0 0-1.5 1.5L8 21Z" /><path d="M6.5 16h11" /><path d="m12 14 4-7" />
+          </svg>
+        </IconToggle>
+        <IconToggle :on="loopAll" title="Loop the whole grid" @click="loopAll = !loopAll">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14" /><path d="m7 22-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" />
+          </svg>
+        </IconToggle>
+        <TempoStepper :tempo="cur.bpm" @update:tempo="cur.bpm = $event" />
+        <label class="bpb-l">Beats/bar <input class="bpb" type="number" min="1" max="16" v-model.number="cur.beatsPerBar" /></label>
+        <TimeReadout>bar {{ currentBar || 1 }} / {{ bars.length }}</TimeReadout>
+        <span class="spacer" />
+        <IconToggle :on="cfgOpen" title="Drone + metronome settings" @click="cfgOpen = !cfgOpen">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        </IconToggle>
+
+        <!-- drone + metronome panel (docked above the bar) -->
+        <template #panel>
+          <div class="cfgpanel" v-if="cfgOpen">
+            <div class="cfg-cols">
+              <div class="cfgcol">
+                <div class="col-title">Bourdon (drone)</div>
+                <label>Wave
+                  <select v-model="params.wave">
+                    <option>sine</option><option>triangle</option><option>sawtooth</option><option>square</option>
+                  </select>
+                </label>
+                <label>Octave <input type="range" min="1" max="5" step="1" v-model.number="params.octave" /> {{ params.octave }}</label>
+                <label>Volume <input type="range" min="-40" max="0" step="1" v-model.number="params.volume" /> {{ params.volume }} dB</label>
+                <label>Attack <input type="range" min="0" max="1" step="0.005" v-model.number="params.attack" /> {{ params.attack }} s</label>
+                <label>Decay <input type="range" min="0" max="2" step="0.05" v-model.number="params.decay" /> {{ params.decay }} s</label>
+                <label>Sustain <input type="range" min="0" max="1" step="0.05" v-model.number="params.sustain" /> {{ Math.round(params.sustain * 100) }} %</label>
+                <label>Release <input type="range" min="0" max="3" step="0.05" v-model.number="params.release" /> {{ params.release }} s</label>
+                <label>Cutoff <input type="range" min="100" max="4000" step="50" v-model.number="params.cutoff" /> {{ params.cutoff }} Hz</label>
+                <label>Filter Q <input type="range" min="0" max="12" step="0.5" v-model.number="params.filterQ" /> {{ params.filterQ }}</label>
+                <label>Detune <input type="range" min="-1200" max="1200" step="10" v-model.number="params.detune" /> {{ params.detune }} c</label>
+                <label>Reverb <input type="range" min="0" max="1" step="0.05" v-model.number="params.wet" /> {{ Math.round(params.wet * 100) }} %</label>
+                <label>Spread <input type="range" min="0" max="60" step="2" v-model.number="params.spread" /> {{ params.spread }} c</label>
               </div>
-              <p class="small muted">click a beat: off → click → accent</p>
+              <div class="cfgcol">
+                <div class="col-title">Metronome</div>
+                <MetronomeSettings v-model:vol="metroVol" :clicks="clicks" @cycle="cycleClick" />
+              </div>
             </div>
           </div>
-        </div>
-      </div>
+        </template>
+      </TransportBar>
+      <!-- clearance so the grid can scroll out from under the fixed bar -->
+      <div class="transport-clearance"></div>
 
       <!-- header: name + key -->
       <div class="toolbar">
@@ -294,40 +291,21 @@ onUnmounted(() => stop())
 .clist .addbtn:hover { color: var(--accent); border-color: var(--accent); background: var(--border); }
 .clist .addbtn svg { width: 16px; height: 16px; display: block; }
 
-/* floating config bar — mirrors the song sheet's transport */
-.transport { margin: 0 0 16px; position: sticky; top: var(--header-h, 63px); z-index: 9; box-shadow: 0 6px 22px rgba(0,0,0,0.28); border-radius: 10px; }
-.playbar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); font-size: 13px; color: var(--muted); }
-.transport:has(.cfgpanel) .playbar { border-radius: 10px 10px 0 0; }
-.playbar button { background: transparent; border: 1px solid transparent; border-radius: 7px; padding: 5px 9px; color: var(--fg); cursor: pointer; }
-.playbar button:hover:not(:disabled) { background: var(--border); }
-.playbar .play { background: var(--accent); color: #1a1a1a; font-weight: 600; border: none; min-width: 84px; }
-.playbar .ico { display: inline-flex; align-items: center; justify-content: center; padding: 5px; color: var(--muted); }
-.playbar .ico:hover { color: var(--fg); background: var(--border); }
-.playbar .ico.on { color: var(--fg); }
-.playbar .ico svg { width: 18px; height: 18px; display: block; }
-.playbar .tempo { display: inline-flex; align-items: center; gap: 4px; color: var(--fg); }
-.playbar .tempo input { width: 46px; text-align: center; background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 3px 4px; -moz-appearance: textfield; }
-.playbar .tempo .tstep { width: 24px; height: 24px; padding: 0; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); font-size: 16px; line-height: 1; cursor: pointer; }
-.playbar label { display: flex; align-items: center; gap: 5px; }
-.playbar .bpb { width: 46px; text-align: center; background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 3px 4px; }
-.playbar .ptime { font-variant-numeric: tabular-nums; color: var(--fg); padding: 4px 10px; border: 1px solid var(--border); border-radius: 7px; white-space: nowrap; }
-.playbar .spacer { flex: 1; }
+/* transport: the shell (TransportBar, fixed to the viewport bottom) and the
+   control atoms carry their own styles — only the create-specific bits live here */
+.bpb-l { display: flex; align-items: center; gap: 5px; color: var(--muted); }
+.bpb { width: 46px; text-align: center; background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 3px 4px; }
+/* clearance so the grid can scroll clear of the fixed bar */
+.transport-clearance { height: 150px; }
 
-/* config panel */
-.cfgpanel { padding: 10px 12px; border: 1px solid var(--border); border-top: none; background: var(--card); font-size: 12px; color: var(--muted); border-radius: 0 0 10px 10px; }
+/* drone + metronome panel (docked above the fixed bar) */
+.cfgpanel { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: none; border-top: 1px solid var(--border); background: var(--card); font-size: 12px; color: var(--muted); }
 .cfg-cols { display: flex; gap: 28px; align-items: flex-start; flex-wrap: wrap; }
 .cfgcol { display: flex; flex-direction: column; gap: 7px; min-width: 280px; }
 .cfgpanel .col-title { color: var(--fg); font-weight: 600; }
 .cfgpanel label { display: grid; grid-template-columns: 78px 1fr 52px; align-items: center; gap: 10px; }
 .cfgpanel label > input[type='range'] { width: 100%; }
 .cfgpanel label > select { justify-self: start; }
-.cfgpanel .beats { display: flex; align-items: center; gap: 10px; }
-.cfgpanel .pname { color: var(--muted); width: 78px; }
-.cfgpanel .beatrow { display: flex; gap: 5px; flex-wrap: wrap; }
-.cfgpanel .beat { width: 28px; height: 28px; padding: 0; font-size: 12px; border: 1px solid var(--border); background: var(--bg); color: var(--muted); border-radius: 6px; cursor: pointer; }
-.cfgpanel .beat.m1 { color: var(--fg); border-color: var(--fg); }
-.cfgpanel .beat.m2 { color: var(--accent); border-color: var(--accent); font-weight: 700; }
-.cfgpanel .small { font-size: 11px; margin: 0; }
 
 /* header */
 .toolbar { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
