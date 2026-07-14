@@ -73,15 +73,20 @@ export function computeMakeup(buf) {
   return Math.min(6, Math.max(1, target / loud))
 }
 
-// g -> pedalboard { drive: {on,drive,tone,level}, comp: {on,amount,sustain},
-// delay: {on,time,fb,mix} } — per-channel insert chain (all knobs 0..100)
+// g -> pedalboard per-channel insert chain (all knobs 0..100). Stages:
+//   comp {on,amount,sustain}, drive/tube {on,drive,tone,level},
+//   mod {on,type,rate,depth,mix}, eq {on,bass,mid,treble}, vol {on,level},
+//   delay {on,time,fb,mix}, reverb {on,type,size,mix}
+// String fields (mod.type, reverb.type) carry through normPedal unchanged.
 const PEDAL_DEFAULTS = {
   comp: { on: false, amount: 50, sustain: 40 },
   drive: { on: false, drive: 50, tone: 60, level: 50 },
   tube: { on: false, drive: 50, tone: 60, level: 50 },
+  mod: { on: false, type: 'chorus', rate: 40, depth: 50, mix: 35 },
+  eq: { on: false, bass: 50, mid: 50, treble: 50 },
   vol: { on: false, level: 50 },
   delay: { on: false, time: 45, fb: 35, mix: 35 },
-  reverb: { on: false, size: 50, mix: 35 },
+  reverb: { on: false, type: 'hall', size: 50, mix: 35 },
 }
 export function normPedal(cfg) {
   if (!cfg) return null

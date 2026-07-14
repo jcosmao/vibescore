@@ -333,8 +333,10 @@ export function createMidi(pb) {
           dr: { o: midiPedal[g].drive.on ? 1 : 0, d: midiPedal[g].drive.drive, t: midiPedal[g].drive.tone, l: midiPedal[g].drive.level },
           co: { o: midiPedal[g].comp.on ? 1 : 0, a: midiPedal[g].comp.amount, s: midiPedal[g].comp.sustain },
           dl: { o: midiPedal[g].delay.on ? 1 : 0, t: midiPedal[g].delay.time, f: midiPedal[g].delay.fb, m: midiPedal[g].delay.mix },
-          rv: { o: midiPedal[g].reverb.on ? 1 : 0, s: midiPedal[g].reverb.size, m: midiPedal[g].reverb.mix },
+          rv: { o: midiPedal[g].reverb.on ? 1 : 0, ty: midiPedal[g].reverb.type, s: midiPedal[g].reverb.size, m: midiPedal[g].reverb.mix },
           tb: { o: midiPedal[g].tube.on ? 1 : 0, d: midiPedal[g].tube.drive, t: midiPedal[g].tube.tone, l: midiPedal[g].tube.level },
+          mo: { o: midiPedal[g].mod.on ? 1 : 0, ty: midiPedal[g].mod.type, r: midiPedal[g].mod.rate, d: midiPedal[g].mod.depth, m: midiPedal[g].mod.mix },
+          eq: { o: midiPedal[g].eq.on ? 1 : 0, b: midiPedal[g].eq.bass, md: midiPedal[g].eq.mid, t: midiPedal[g].eq.treble },
           vl: { o: midiPedal[g].vol.on ? 1 : 0, l: midiPedal[g].vol.level },
         } : undefined,
       }
@@ -402,13 +404,15 @@ export function createMidi(pb) {
       if (c.dc != null) midiDecay[g] = c.dc
       if (c.fxp) {
         const f = c.fxp
-        midiPedal[g] = (f.dr || f.co || f.dl || f.rv || f.tb || f.vl)
+        midiPedal[g] = (f.dr || f.co || f.dl || f.rv || f.tb || f.mo || f.eq || f.vl)
           ? normPedal({
             drive: f.dr ? { on: !!f.dr.o, drive: f.dr.d, tone: f.dr.t, level: f.dr.l } : null,
             comp: f.co ? { on: !!f.co.o, amount: f.co.a, sustain: f.co.s } : null,
             delay: f.dl ? { on: !!f.dl.o, time: f.dl.t, fb: f.dl.f, mix: f.dl.m } : null,
-            reverb: f.rv ? { on: !!f.rv.o, size: f.rv.s, mix: f.rv.m } : null,
+            reverb: f.rv ? { on: !!f.rv.o, type: f.rv.ty || 'hall', size: f.rv.s, mix: f.rv.m } : null,
             tube: f.tb ? { on: !!f.tb.o, drive: f.tb.d, tone: f.tb.t, level: f.tb.l } : null,
+            mod: f.mo ? { on: !!f.mo.o, type: f.mo.ty || 'chorus', rate: f.mo.r, depth: f.mo.d, mix: f.mo.m } : null,
+            eq: f.eq ? { on: !!f.eq.o, bass: f.eq.b, mid: f.eq.md, treble: f.eq.t } : null,
             vol: f.vl ? { on: !!f.vl.o, level: f.vl.l } : null,
           })
           // legacy flat shape (drive-only pedal)

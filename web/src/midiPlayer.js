@@ -49,14 +49,35 @@ function ensureWorklet(ctx) {
 }
 
 // makeImpulse builds a stereo decaying-noise impulse response for a convolution
-// reverb — a denser, lusher tail than the synth's algorithmic reverb.
-function makeImpulse(ctx, seconds, decay) {
+// reverb — a denser, lusher tail than the synth's algorithmic reverb. `type`
+// shapes the character:
+//   hall  — smooth decaying noise (the default, long lush tail)
+//   plate — a short delayed pre-attack + a brighter, denser noise tail
+//   spring— noise amplitude-rippled by a decaying low-freq sinusoid (the
+//           characteristic metallic "boing")
+function makeImpulse(ctx, seconds, decay, type = 'hall') {
   const rate = ctx.sampleRate
   const len = Math.max(1, Math.floor(rate * seconds))
   const buf = ctx.createBuffer(2, len, rate)
+  // spring ripple: ~4 Hz sinusoid that itself decays over the tail
+  const springHz = 4
   for (let ch = 0; ch < 2; ch++) {
     const d = buf.getChannelData(ch)
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay)
+    let prev = 0
+    for (let i = 0; i < len; i++) {
+      const frac = i / len
+      const env = Math.pow(1 - frac, decay)
+      let s = (Math.random() * 2 - 1) * env
+      if (type === 'plate') {
+        // one-pole high-pass emphasises highs for the bright, dense plate tail
+        const hp = s - prev
+        prev = s
+        s = hp
+      } else if (type === 'spring') {
+        s *= 0.35 + 0.65 * Math.abs(Math.sin(2 * Math.PI * springHz * (i / rate))) * Math.pow(1 - frac, 1.5)
+      }
+      d[i] = s
+    }
   }
   return buf
 }
@@ -261,6 +282,58 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       tpre.connect(tshaper)
       tshaper.connect(ttone)
       ttone.connect(tlevel)
+      // modulation stage: one always-running LFO drives three swappable effects
+      // (chorus / tremolo / phaser). The active effect is (re)routed between
+      // modIn and modOut by buildMod; modDry/modWet blend it against the clean
+      // signal by Mix. The LFO->param links are static; only the audio routing
+      // of the effect nodes is swapped on a type change.
+      const modIn = ctx.createGain()
+      const modOut = ctx.createGain()
+      const modDry = ctx.createGain()
+      const modWet = ctx.createGain()
+      modIn.connect(modDry)
+      modDry.connect(modOut)
+      modWet.connect(modOut)
+      const lfo = ctx.createOscillator()
+      lfo.type = 'sine'
+      lfo.frequency.value = 1.5
+      // chorus: LFO-modulated short delay
+      const chorusDelay = ctx.createDelay(0.1)
+      chorusDelay.delayTime.value = 0.02
+      const chorusLfoGain = ctx.createGain()
+      chorusLfoGain.gain.value = 0.002
+      lfo.connect(chorusLfoGain)
+      chorusLfoGain.connect(chorusDelay.delayTime)
+      // tremolo: LFO-modulated amplitude
+      const tremGain = ctx.createGain()
+      tremGain.gain.value = 0.75
+      const tremLfoGain = ctx.createGain()
+      tremLfoGain.gain.value = 0.25
+      lfo.connect(tremLfoGain)
+      tremLfoGain.connect(tremGain.gain)
+      // phaser: 4 series allpass stages swept by the LFO
+      const phaserAp = []
+      for (let s = 0; s < 4; s++) {
+        const ap = ctx.createBiquadFilter()
+        ap.type = 'allpass'
+        ap.frequency.value = 1000 // sweep center; LFO stays within (300..1700)
+        ap.Q.value = 0.7
+        phaserAp.push(ap)
+      }
+      for (let s = 0; s < 3; s++) phaserAp[s].connect(phaserAp[s + 1])
+      const phaserLfoGain = ctx.createGain()
+      phaserLfoGain.gain.value = 600
+      lfo.connect(phaserLfoGain)
+      for (const ap of phaserAp) phaserLfoGain.connect(ap.frequency)
+      lfo.start()
+      // 3-band EQ: lowshelf(bass) -> peaking(mid) -> highshelf(treble)
+      const eqIn = ctx.createBiquadFilter()
+      eqIn.type = 'lowshelf'; eqIn.frequency.value = 120
+      const eqMid = ctx.createBiquadFilter()
+      eqMid.type = 'peaking'; eqMid.frequency.value = 1000; eqMid.Q.value = 1
+      const eqOut = ctx.createBiquadFilter()
+      eqOut.type = 'highshelf'; eqOut.frequency.value = 4000
+      eqIn.connect(eqMid); eqMid.connect(eqOut)
       // volume pedal + dry gain (compensates the energy the wet paths add)
       const vol = ctx.createGain()
       const dry = ctx.createGain()
@@ -269,19 +342,39 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       p = {
         input, comp, compMakeup, pre, shaper, tone, level,
         tpre, tshaper, ttone, tlevel, vol, dry,
-        delay, fb, wet, rev, revWet, revSize: -1, out, routed: false,
+        modIn, modOut, modDry, modWet, lfo, chorusDelay, chorusLfoGain,
+        tremGain, tremLfoGain, phaserAp, phaserLfoGain, modType: null,
+        eqIn, eqMid, eqOut,
+        delay, fb, wet, rev, revWet, revSize: -1, revType: '', out, routed: false,
       }
       pedals.set(idx, p)
     }
     return p
   }
+  // Route the active modulation effect between modIn and modWet. Only the
+  // effect's audio in/out is swapped; modIn->modDry (the clean blend) and the
+  // static LFO->param links survive. Targeted disconnects keep modDry intact.
+  function buildMod(p, type) {
+    for (const n of [p.chorusDelay, p.phaserAp[3], p.tremGain]) {
+      try { n.disconnect(p.modWet) } catch { /* not routed */ }
+    }
+    for (const n of [p.chorusDelay, p.phaserAp[0], p.tremGain]) {
+      try { p.modIn.disconnect(n) } catch { /* not routed */ }
+    }
+    if (type === 'phaser') { p.modIn.connect(p.phaserAp[0]); p.phaserAp[3].connect(p.modWet) }
+    else if (type === 'tremolo') { p.modIn.connect(p.tremGain); p.tremGain.connect(p.modWet) }
+    else { p.modIn.connect(p.chorusDelay); p.chorusDelay.connect(p.modWet) }
+    p.modType = type
+  }
   // (re)wire the board's chain from the enabled stages:
-  // comp -> drive -> tube -> volume -> dry + (delay wet + reverb wet).
+  // comp -> drive -> tube -> mod -> eq -> volume -> dry + (delay wet + reverb wet).
   function wireBoard(p, cfg) {
-    // tear down every inter-stage link (the intra-stage ones torn down here —
-    // comp->makeup, delay->fb/wet — are rebuilt just below; the drive and tube
-    // internals, fb->delay and rev->revWet are never disconnected)
-    for (const n of [p.input, p.comp, p.compMakeup, p.level, p.tlevel, p.vol, p.dry, p.wet, p.delay, p.revWet]) {
+    // tear down every inter-stage link. Only STAGE OUTPUTS are disconnected here;
+    // stage inputs (modIn, eqIn) keep their internal fan-out (buildMod / the eq
+    // series), and their incoming links are torn from the source side. The
+    // comp->makeup and delay->fb/wet intra-stage links are rebuilt just below;
+    // the drive/tube/eq internals, fb->delay, rev->revWet, mod internals are static.
+    for (const n of [p.input, p.comp, p.compMakeup, p.level, p.tlevel, p.modOut, p.eqOut, p.vol, p.dry, p.wet, p.delay, p.revWet]) {
       try { n.disconnect() } catch { /* ignore */ }
     }
     p.comp.connect(p.compMakeup)
@@ -291,6 +384,8 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     if (cfg.comp && cfg.comp.on) { cur.connect(p.comp); cur = p.compMakeup }
     if (cfg.drive && cfg.drive.on) { cur.connect(p.pre); cur = p.level }
     if (cfg.tube && cfg.tube.on) { cur.connect(p.tpre); cur = p.tlevel }
+    if (cfg.mod && cfg.mod.on) { cur.connect(p.modIn); cur = p.modOut }
+    if (cfg.eq && cfg.eq.on) { cur.connect(p.eqIn); cur = p.eqOut }
     if (cfg.vol && cfg.vol.on) { cur.connect(p.vol); cur = p.vol }
     cur.connect(p.dry)
     p.dry.connect(p.out) // dry-through (gain compensates the wet energy)
@@ -427,9 +522,11 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     //   { comp:  { on, amount, sustain },
     //     drive: { on, drive, tone, level (50 = unity) },
     //     tube:  { on, drive, tone, level (50 = unity) },
+    //     mod:   { on, type: 'chorus'|'tremolo'|'phaser', rate, depth, mix },
+    //     eq:    { on, bass, mid, treble (50 = flat, +/-15 dB) },
     //     vol:   { on, level (50 = unity, up to 2x) },
     //     delay: { on, time, fb, mix },
-    //     reverb:{ on, size, mix } }
+    //     reverb:{ on, type: 'hall'|'plate'|'spring', size, mix } }
     // null / all-off restores the dry routing.
     setChannelPedal(g, cfg) {
       const idx = (g % 16) + 1
@@ -464,6 +561,24 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
         p.ttone.frequency.value = 900 * Math.pow(10, k01(c.tube.tone, 60)) // 900 Hz .. 9 kHz
         p.tlevel.gain.value = (k01(c.tube.level, 50) * 2) * (0.4 / (1 + d))
       }
+      if (c.mod && c.mod.on) {
+        const type = c.mod.type || 'chorus'
+        if (p.modType !== type) buildMod(p, type)
+        p.lfo.frequency.value = 0.1 + k01(c.mod.rate, 40) * 7.9 // 0.1 .. 8 Hz
+        const depth = k01(c.mod.depth, 50)
+        const mix = k01(c.mod.mix, 35)
+        p.modDry.gain.value = 1 - mix
+        p.modWet.gain.value = mix
+        if (type === 'phaser') p.phaserLfoGain.gain.value = depth * 700 // sweep width (center 1 kHz)
+        else if (type === 'tremolo') { p.tremGain.gain.value = 1 - depth * 0.5; p.tremLfoGain.gain.value = depth * 0.5 }
+        else p.chorusLfoGain.gain.value = depth * 0.003 // +/- delay swing (s)
+      }
+      if (c.eq && c.eq.on) {
+        const dB = (v, d) => (((v == null ? d : v) - 50) / 50) * 15 // 50 = flat, +/-15 dB
+        p.eqIn.gain.value = dB(c.eq.bass, 50)
+        p.eqMid.gain.value = dB(c.eq.mid, 50)
+        p.eqOut.gain.value = dB(c.eq.treble, 50)
+      }
       if (c.vol && c.vol.on) {
         p.vol.gain.value = k01(c.vol.level, 50) * 2 // 0..2x, 50 = unity
       }
@@ -476,10 +591,12 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       }
       if (c.reverb && c.reverb.on) {
         const size = k01(c.reverb.size, 50)
+        const rtype = c.reverb.type || 'hall'
         const bucket = Math.round(size * 12)
-        if (p.revSize !== bucket) { // regenerate the impulse only on real Size moves
-          p.rev.buffer = makeImpulse(ctx, 0.4 + size * 3.6, 2 + size * 1.5)
+        if (p.revSize !== bucket || p.revType !== rtype) { // regenerate on Size/type moves
+          p.rev.buffer = makeImpulse(ctx, 0.4 + size * 3.6, 2 + size * 1.5, rtype)
           p.revSize = bucket
+          p.revType = rtype
         }
         p.revWet.gain.value = k01(c.reverb.mix, 35) * 0.9
         wetSum += p.revWet.gain.value
@@ -489,8 +606,8 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       // as simply louder.
       p.dry.gain.value = 1 / (1 + 0.6 * wetSum)
       const on = !!((c.drive && c.drive.on) || (c.comp && c.comp.on) ||
-        (c.tube && c.tube.on) || (c.vol && c.vol.on) ||
-        (c.delay && c.delay.on) || (c.reverb && c.reverb.on))
+        (c.tube && c.tube.on) || (c.mod && c.mod.on) || (c.eq && c.eq.on) ||
+        (c.vol && c.vol.on) || (c.delay && c.delay.on) || (c.reverb && c.reverb.on))
       try {
         if (on) wireBoard(p, c)
         if (on !== p.routed) {

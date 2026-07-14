@@ -33,11 +33,14 @@ grid, and chords aligned above the lyrics — all colored by scale degree.
   default that renders every song) or **specific** (a subset: one voice/
   instrument — override-only, never the default); the type auto-detects from the
   preset coverage and can be forced in Config. Pick any preset of any uploaded
-  bank per mixer channel via a fuzzy-search modal. Each channel also has a **pedalboard
-  insert** (FX button): comp/sustain → boost/crunch drive → delay, patched into
-  that channel's audio path only, each pedal toggleable with its own knobs.
-  A row's whole sound (instrument + sends + pedalboard) can be saved as a
-  **named preset**, stored server-side and reusable on every song.
+  bank per mixer channel via a fuzzy-search modal. Each mixer row keeps only
+  **volume + pan**; all tone/FX shaping lives in the **pedalboard insert**
+  (FX button): comp/sustain → drive → tube → modulation
+  (chorus/tremolo/phaser) → 3-band EQ → volume → delay → reverb
+  (hall/plate/spring), patched into that channel's audio path only, each pedal
+  toggleable with its own knobs. A row's whole sound (instrument + pedalboard)
+  can be saved as a **named preset**, stored server-side and reusable on every
+  song.
 - **Per-channel MP3 overrides**: bind an existing backing stem to any MIDI mixer
   channel (e.g. the voice) — the synth channel mutes and the stem plays mixed
   into MIDI playback, kept in sync on one clock (pitch-preserving under tempo
