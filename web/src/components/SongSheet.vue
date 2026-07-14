@@ -376,6 +376,8 @@ const {
 // glitch). It only needs the real bar when paused, to settle the cursor.
 const tabSettleIdx = computed(() => (playing.value ? -1 : currentBarIdx.value))
 const tabMode = ref(false)
+// phone: the bar shows only the essentials; this reveals the secondary controls
+const mobExtra = ref(false)
 const tabData = ref(null)
 const tabSelected = ref([])   // indices of tracks shown on the staff (multi-select)
 const tabLoading = ref(false)
@@ -1006,7 +1008,7 @@ function tokenizeRow(row) {
   <!-- transport: the shared floating bar (TransportBar) + its docked strips and
        config panels. The playbar contents are the default slot; the tab/metronome
        strips and the mixer panels go in the #strips / #panel slots. -->
-  <TransportBar v-if="hasSong" :bar-class="['mode-' + source, tabMode ? 'view-tab' : 'view-chords'].join(' ')">
+  <TransportBar v-if="hasSong" :bar-class="['mode-' + source, tabMode ? 'view-tab' : 'view-chords', mobExtra ? 'more-open' : ''].join(' ')">
     <!-- top row, section 1: source + view selectors -->
     <span class="segtoggle seg-src" title="Playback source">
       <button :class="{ on: source === 'midi' }" @click="source = 'midi'">MIDI</button>
@@ -1061,7 +1063,14 @@ function tokenizeRow(row) {
     </span>
     <span class="muted" v-if="hasLoop">Loop: bar {{ loopStart }}–{{ loopEnd }} <button class="linkbtn" @click="clearLoop" title="Clear loop">clear</button></span>
     <span class="spacer" />
-    <IconToggle :on="cfgOpen" @click="cfgOpen = !cfgOpen"
+    <!-- phone only: reveals the secondary controls (transport extras, metronome,
+         mute, mixer…) so the bar can stay at the essentials by default -->
+    <IconToggle class="morebtn" :on="mobExtra" title="More controls" @click="mobExtra = !mobExtra">
+      <svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
+        <circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" />
+      </svg>
+    </IconToggle>
+    <IconToggle class="cfg-gear" :on="cfgOpen" @click="cfgOpen = !cfgOpen"
       :title="source === 'track' ? 'Backing track settings' : 'MIDI settings'">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z" />
@@ -1956,6 +1965,8 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .playbar .help { margin-left: 2px; }
 .playbar label { display: flex; align-items: center; gap: 5px; }
 .playbar .hint { font-size: 11px; opacity: 0.7; }
+/* the ⋯ more button is phone-only (see the @media block) */
+.playbar .morebtn { display: none; }
 
 /* config panels (synth / metronome / backing track) */
 .cfgpanel {
@@ -2287,8 +2298,24 @@ h3.fold.open .caret { transform: rotate(90deg); }
   .masterrow { gap: 6px 8px; padding-top: 4px; flex-wrap: wrap; }
   .masterrow .mrgroup { gap: 4px; }
   .masterrow .mrvol { display: none; } /* master volume: use the device keys */
-  /* the seek bar (with its mute button) drops to its own full-width line */
+  /* the seek bar drops to its own full-width line */
   .masterrow .mr-play { flex: 1 1 100%; order: 5; }
   .masterrow .ptime.big { font-size: 13px; padding: 3px 8px; margin-left: auto; }
+
+  /* essentials only: source · view · tempo · play · seek + time. Everything else
+     collapses behind the ⋯ button (.morebtn → .more-open). */
+  .playbar .morebtn { display: inline-flex; }
+  .playbar .loadtrack.ico,
+  .playbar .temposec .ico,
+  .playbar .cfg-gear,
+  .masterrow .transportg .ico,
+  .masterrow .mrgroup:not(.transportg),
+  .masterrow .mrbtn { display: none; }
+  .playbar.more-open .loadtrack.ico,
+  .playbar.more-open .temposec .ico,
+  .playbar.more-open .cfg-gear,
+  .playbar.more-open .transportg .ico,
+  .playbar.more-open .mrgroup:not(.transportg),
+  .playbar.more-open .mrbtn { display: inline-flex; }
 }
 </style>

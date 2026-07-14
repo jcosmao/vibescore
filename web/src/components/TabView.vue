@@ -558,4 +558,15 @@ const vLyricfit = {
 .linelyrics { position: relative; height: 20px; margin: 3px 0 0 18px; overflow: hidden; }
 .syl { position: absolute; top: 0; transform: translateX(-1px); font-size: 14px; color: var(--fg); white-space: nowrap; transition: color .12s ease; }
 .syl.sung { color: var(--accent); font-weight: 600; }
+
+/* phone: a 4-bar line squished into ~380px is unreadable. Give each bar a fixed
+   width and let the line scroll horizontally instead of shrinking the frets.
+   Lyrics are hidden here (they'd desync from the scrolled staff — read them in
+   chords mode). */
+@media (max-width: 640px) {
+  .line { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
+  .staff { width: max-content; }
+  .bar { flex: 0 0 128px; }
+  .linelyrics { display: none; }
+}
 </style>
