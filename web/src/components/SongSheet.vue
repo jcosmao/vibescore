@@ -118,23 +118,28 @@ function showChordPop(ev, bar, chord, voicing) {
   chordPop.value = {
     x: r.left + r.width / 2, y: r.top - 6, color: chordColor(chord), text,
     name: d && d.name, frets: d && d.frets, baseFret: d ? d.base_fret : 0,
-    deg: degree(chord), editName: chord,
-    // fingering override is a global (per-name) edit — only on a real, saved,
-    // untransposed song, and never in the read-only public view
-    canEdit: props.songId != null && !props.song.transpose && !props.publicToken,
+    deg: degree(chord), editName: chord, bar,
+    // per-bar voicing override edits that bar's annotation — only in the grid
+    // (a real bar), on a saved untransposed song, never in the public view
+    canEdit: bar != null && props.songId != null && !props.song.transpose && !props.publicToken,
   }
 }
 function hideChordPop() { keepChordPop(); popHideTimer = setTimeout(() => { chordPop.value = null }, 160) }
-// Edit the hovered chord's fingering: open the "Song chords" panel (it holds the
-// editor) on that chord and scroll it into view.
+// Edit the hovered chord's voicing for THIS BAR: open that bar's editor,
+// pre-filled with the chord + its current voicing when the bar has none yet.
 function editChordFromPop() {
   const p = chordPop.value
-  if (!p || !p.canEdit) return
-  chordsFolded.value = false
-  startChordEdit(p.editName, chordMap.value[p.editName] || { frets: p.frets, base_fret: p.baseFret })
+  if (!p || !p.canEdit || p.bar == null) return
+  startEdit(p.bar)
+  const a = annMap[p.bar]
+  if (!a || !a.diagram) {
+    form.name = p.editName
+    form.frets = serializeFrets(p.frets)
+    form.base = p.baseFret ? String(p.baseFret) : ''
+  }
   chordPop.value = null
   nextTick(() => {
-    const el = document.querySelector('.chords .annot-pop')
+    const el = document.querySelector(`[data-bar="${p.bar}"] .annot-pop`)
     if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' })
   })
 }
@@ -1073,7 +1078,7 @@ function tokenizeRow(row) {
           class="chord-edit"
           :class="{ on: overriddenSet.has(nm) }"
           :disabled="!cw"
-          :title="!cw ? 'Read-only access' : overriddenSet.has(nm) ? 'Edit fingering (overridden)' : 'Edit fingering'"
+          :title="!cw ? 'Read-only access' : overriddenSet.has(nm) ? 'Edit voicing (overridden)' : 'Edit voicing'"
           @click="startChordEdit(nm, c)"
         >✎</button>
 
@@ -1699,7 +1704,7 @@ function tokenizeRow(row) {
       <div class="annot-text" v-if="chordPop.text">{{ chordPop.text }}</div>
       <div class="pop-deg" v-if="chordPop.deg">{{ chordPop.deg }}</div>
       <ChordDiagram v-if="chordPop.frets" :name="chordPop.name" :frets="chordPop.frets" :base-fret="chordPop.baseFret" :color="chordPop.color" />
-      <button v-if="chordPop.frets && chordPop.canEdit" class="pop-edit" @click="editChordFromPop">✎ Fingering</button>
+      <button v-if="chordPop.frets && chordPop.canEdit" class="pop-edit" @click="editChordFromPop">✎ Voicing (this bar)</button>
     </div>
   </Teleport>
 
