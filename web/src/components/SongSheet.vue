@@ -355,6 +355,18 @@ function barCells(bars) {
 }
 const sectionCells = computed(() => (view.value.sections || []).map((s) => barCells(s.bars || [])))
 
+// Which chip index is sounding inside the currently playing bar, from the
+// playhead fraction and the cell's proportional weights (beat durations). Lets
+// a multi-chord bar follow the progression, not just outline the whole bar.
+function activeChipIdx(cell) {
+  const w = cell.weights || [1]
+  const total = w.reduce((a, b) => a + b, 0) || 1
+  const f = (playheadFrac.value || 0) * total
+  let acc = 0
+  for (let i = 0; i < w.length; i++) { acc += w[i]; if (f < acc) return i }
+  return w.length - 1
+}
+
 // --- playback (synth / backing track / metronome / transport) ------------- //
 const {
   playing, source, trackBpm, tempo, tempoBase, resetTempo, stepTempo, metronome, autoscroll, countIn, startBar, currentBar,
@@ -1548,7 +1560,10 @@ function tokenizeRow(row) {
                 v-for="(c, ci) in sectionCells[si][bi].chords"
                 :key="ci"
                 class="chip"
-                :class="{ multi: sectionCells[si][bi].chords.length > 1 }"
+                :class="{
+                  multi: sectionCells[si][bi].chords.length > 1,
+                  now: currentBar === sec.start_bar + bi && sectionCells[si][bi].chords.length > 1 && ci === activeChipIdx(sectionCells[si][bi]),
+                }"
                 :style="{ ...tileStyle(c), flexGrow: sectionCells[si][bi].weights[ci] }"
                 @mouseenter="showChordPop($event, sec.start_bar + bi, c)"
                 @mouseleave="hideChordPop"
@@ -1768,6 +1783,11 @@ function tokenizeRow(row) {
   padding: 4px 3px;
   min-width: 0;
   box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.18);
+}
+/* the chord currently sounding inside a multi-chord bar: red ring to follow the
+   progression within the already-red-outlined bar */
+.chip.now {
+  box-shadow: inset 0 0 0 2px #ff2f2f, inset 0 -2px 0 rgba(0, 0, 0, 0.18);
 }
 /* clip the name only (not the chip) so the hover popover can still escape */
 .chip.multi .chip-name {
