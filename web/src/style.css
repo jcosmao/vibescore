@@ -13,7 +13,7 @@
   /* scale-degree colours I..VII — Gruvbox Material flavour, a touch lighter, on
      the dark background. Warm/earthy but hue-separated so adjacent degrees stay
      distinct on the chord tiles. */
-  --deg-0: #e6c17a; /* I   yellow */
+  --deg-0: #a99adf; /* I   violet */
   --deg-1: #83c0a9; /* II  teal   */
   --deg-2: #d98fb0; /* III purple */
   --deg-3: #83b0d4; /* IV  blue   */
@@ -34,7 +34,7 @@
   color-scheme: light;
   --track: #d8d2c2;
   /* saturated degree colours tuned for the light paper */
-  --deg-0: #c8860a;
+  --deg-0: #6741d9; /* I   violet */
   --deg-1: #2f9e44;
   --deg-2: #9c36b5;
   --deg-3: #1971c2;

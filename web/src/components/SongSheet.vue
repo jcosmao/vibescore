@@ -112,6 +112,7 @@ function showChordPop(ev, bar, chord, voicing) {
   chordPop.value = {
     x: r.left + r.width / 2, y: r.top - 6, color: chordColor(chord), text,
     name: d && d.name, frets: d && d.frets, baseFret: d ? d.base_fret : 0,
+    deg: degree(chord),
   }
 }
 function hideChordPop() { chordPop.value = null }
@@ -1246,8 +1247,8 @@ function tokenizeRow(row) {
       <span v-if="midiLoading" class="muted">Loading soundfont…</span>
       <span v-if="midiErr" class="midi-err">{{ midiErr }}</span>
     </div>
-    <div class="midi-headrow"><span></span><span></span><span></span><span></span><span>track</span><span>instrument</span><span>oct</span><span>vol</span><span>pan</span><span>rev</span><span>cho</span><span>bri</span><span>dec</span><span>fx</span><span></span><span>audio</span></div>
-    <!-- per-instrument mixer: colour / mute / solo / VU / instrument / octave / volume / pan / reverb / chorus -->
+    <div class="midi-headrow"><span></span><span></span><span></span><span></span><span>track</span><span>instrument</span><span>oct</span><span>vol</span><span>pan</span><span>fx</span><span></span><span>audio</span></div>
+    <!-- per-instrument mixer: colour / mute / solo / VU / instrument / octave / volume / pan / FX pedalboard / audio override -->
     <div class="midi-mixer" v-if="midiChannels.length" ref="midiMixerEl">
       <template v-for="(ch, i) in midiChannels" :key="ch.g">
       <div class="mrow" :class="{ off: ch.muted, drop: midiDragIdx != null && midiDragIdx !== i }"
@@ -1660,6 +1661,7 @@ function tokenizeRow(row) {
   <Teleport to="body">
     <div class="chord-float" v-if="chordPop" :style="{ left: chordPop.x + 'px', top: chordPop.y + 'px' }">
       <div class="annot-text" v-if="chordPop.text">{{ chordPop.text }}</div>
+      <div class="pop-deg" v-if="chordPop.deg">{{ chordPop.deg }}</div>
       <ChordDiagram v-if="chordPop.frets" :name="chordPop.name" :frets="chordPop.frets" :base-fret="chordPop.baseFret" :color="chordPop.color" />
     </div>
   </Teleport>
@@ -1866,6 +1868,7 @@ function tokenizeRow(row) {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
 .chord-float .annot-text { color: var(--fg); font-size: 12px; margin-bottom: 4px; max-width: 220px; white-space: pre-wrap; }
+.chord-float .pop-deg { text-align: center; font-size: 13px; font-weight: 800; letter-spacing: .04em; color: var(--fg); margin-bottom: 3px; }
 
 /* scale strip + chord strip */
 h3 {
@@ -2221,7 +2224,7 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .midi-mixer { display: flex; flex-direction: column; gap: 2px; }
 /* every column is fixed or 1fr (never content-`auto`) so empty cells on the drum
    row don't collapse and misalign it. track + instrument share the flexible space. */
-.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: 18px 24px 24px 30px minmax(70px, 0.8fr) minmax(140px, 1.6fr) 56px minmax(80px, 1fr) 26px 26px 26px 26px 26px 26px 26px 104px; gap: 7px; align-items: center; }
+.midi-mixer .mrow, .midi-headrow { display: grid; grid-template-columns: 18px 24px 24px 30px minmax(64px, 0.7fr) minmax(200px, 2.6fr) 56px minmax(80px, 1fr) 26px 26px 26px 104px; gap: 7px; align-items: center; }
 .midi-mixer .chreset { color: var(--muted); }
 .midi-mixer .chreset:hover { color: var(--fg); }
 /* pedal FX button + its settings row */
