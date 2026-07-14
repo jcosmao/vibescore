@@ -50,10 +50,10 @@ export function usePlayback({ props, view, meta, emit }) {
     // source==='track', or the MIDI mixer when source==='midi'.
     cfgOpen: ref(false),
     // true while a channel's FX pedalboard is expanded. The pedalboard holds
-    // native <select> popups (mod/reverb type, presets); Chromium draws those
-    // in the OS layer and flickers them whenever the page pushes a compositor
-    // frame nearby — which the per-frame VU paint does every rAF. Freeze the
-    // meters while a pedalboard is open so the dropdowns stay put.
+    // native <select> popups (mod/reverb type, presets). Autoscroll's per-bar
+    // scrollIntoView (smooth) dismisses an open native popup, so playback pauses
+    // autoscroll while a pedalboard is open (see midi.js) — that's what actually
+    // stops the dropdown flicker.
     fxEditing: ref(false),
     // engine-owned Web Audio nodes (see playback/engine.js)
     actx: null, masterGain: null, masterLimiter: null, safetyClip: null,

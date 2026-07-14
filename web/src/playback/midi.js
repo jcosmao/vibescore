@@ -202,7 +202,10 @@ export function createMidi(pb) {
     const ab = midiBarFromTime(midiCur.value)
     if (ab !== pb.currentBar.value) {
       pb.currentBar.value = ab
-      if (pb.autoscroll.value) pb.scrollToBar(ab)
+      // Don't autoscroll while a pedalboard is open: scrollIntoView's smooth
+      // scroll dismisses the open native <select> popups (mod/reverb type,
+      // presets) every bar — that was the real "flickering dropdown", not the VU.
+      if (pb.autoscroll.value && !pb.fxEditing.value) pb.scrollToBar(ab)
     }
     // play-order index + fraction through the current bar, for the tab cursor
     if (pb.midiBarTimes.length) {
@@ -213,10 +216,8 @@ export function createMidi(pb) {
       pb.playheadFrac.value = t1 > t0 ? Math.min(1, Math.max(0, (midiCur.value - t0) / (t1 - t0))) : 0
     }
     // sample per-channel VU levels only while the mixer panel is open (saves
-    // per-frame work so the tab cursor stays smooth when it's closed). Freeze
-    // them while a pedalboard is open: the per-frame VU paint flickers the
-    // native <select> popups inside it (see pb.fxEditing).
-    if (pb.cfgOpen.value && !pb.fxEditing.value && pb.midiPlayer.channelLevel) {
+    // per-frame work so the tab cursor stays smooth when it's closed).
+    if (pb.cfgOpen.value && pb.midiPlayer.channelLevel) {
       const lv = {}
       for (const g of pb.midiPlayer.channels) lv[g] = pb.midiPlayer.channelLevel(g)
       midiLevels.value = lv
