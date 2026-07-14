@@ -90,8 +90,11 @@ const form = reactive({ text: '', name: '', frets: '', base: '' })
 function popDiagram(bar, chord, voicing) {
   const a = annMap[bar]
   if (a && a.diagram) return a.diagram
-  if (voicing && voicing.frets) return { name: chord, frets: voicing.frets, base_fret: voicing.base_fret || 0 }
   const c = chordMap.value[chord]
+  // a user fingering override (Song chords ✎) is explicit — it wins over the
+  // tab-lifted voicing everywhere the diagram is shown
+  if (c && overriddenSet.value.has(chord)) return { name: chord, frets: c.frets, base_fret: c.base_fret }
+  if (voicing && voicing.frets) return { name: chord, frets: voicing.frets, base_fret: voicing.base_fret || 0 }
   if (c) return { name: chord, frets: c.frets, base_fret: c.base_fret }
   const s = chordShape(chord)
   if (s) return { name: chord, frets: s.frets, base_fret: s.base_fret }
@@ -1921,9 +1924,9 @@ h3.fold.open .caret { transform: rotate(90deg); }
   box-shadow: 0 0 9px rgba(255, 47, 47, 0.55);
   border-radius: 8px;
 }
-.bar.startbar {
-  box-shadow: inset 0 0 0 2px var(--accent);
-}
+/* start bar (click-to-set play position) draws no ring of its own — the red
+   .playing outline already marks the current bar; a second yellow ring on the
+   same bar just read as noise. */
 .bar.pick { cursor: pointer; user-select: none; }
 .bar.pick:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
 /* loop region (committed) + live drag selection */
