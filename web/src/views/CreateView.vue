@@ -58,6 +58,13 @@ const keyMode = computed(() => {
   return MODES.includes(norm) ? norm : (/minor|aeolian/i.test(w) ? 'Minor' : 'Major')
 })
 function setKey(note, mode) { if (cur.value) cur.value.key = `${note} ${mode}` }
+// picker label: show the church-mode name behind the common one (Major = Ionian,
+// Minor = Aeolian) — the stored key string keeps the common word.
+function modeLabel(m) {
+  if (m === 'Major') return 'Major (Ionian)'
+  if (m === 'Minor') return 'Minor (Aeolian)'
+  return m
+}
 
 // diatonic chords of the current key, with degree colour + guitar shape
 const scale = computed(() => (cur.value ? diatonicChords(cur.value.key) : []))
@@ -325,7 +332,7 @@ onUnmounted(() => stop())
             <option v-for="n in NOTE_NAMES" :key="n">{{ n }}</option>
           </select>
           <select class="modesel" :value="keyMode" @change="setKey(keyNote, $event.target.value)" title="Mode — Major/Minor plus the church modes">
-            <option v-for="m in MODES" :key="m">{{ m }}</option>
+            <option v-for="m in MODES" :key="m" :value="m">{{ modeLabel(m) }}</option>
           </select>
         </span>
       </div>
