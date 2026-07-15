@@ -10,6 +10,8 @@ import { diatonicChords, chordDegree, MODES } from '../music.js'
 import { useChordTiles } from '../chordTiles.js'
 import { chordShape } from '../chordlib.js'
 import ChordDiagram from '../components/ChordDiagram.vue'
+import Knob from '../components/Knob.vue'
+import { GM_NAMES } from '../midiPlayer.js'
 import TransportBar from '../components/transport/TransportBar.vue'
 import PlayButton from '../components/transport/PlayButton.vue'
 import IconToggle from '../components/transport/IconToggle.vue'
@@ -124,13 +126,19 @@ function cycleClick(i) { const nx = [...clicks.value]; nx[i] = (nx[i] + 1) % 3; 
 const patternList = ref([])   // [{id, title, bars, tags}] — songs tagged "pattern"
 const overlays = ref([])      // [{ id, title, vol, data: {drums,notes,beats}|null, err }]
 
+// default per-overlay mixer strip: fingered bass, centred, a touch of reverb
+const MIX_DEF = { prog: 33, pan: 0, rev: 0.3, cho: 0 }
 function persistOverlays() {
-  localStorage.setItem('createOverlays', JSON.stringify(overlays.value.map((o) => ({ id: o.id, vol: o.vol }))))
+  localStorage.setItem('createOverlays', JSON.stringify(
+    overlays.value.map((o) => ({ id: o.id, vol: o.vol, mute: o.mute, mix: o.mix }))))
 }
-async function addOverlay(id, vol = 1, applyGrid = true) {
+async function addOverlay(id, vol = 1, applyGrid = true, saved = null) {
   const song = patternList.value.find((s) => String(s.id) === String(id))
   if (!song || overlays.value.some((o) => String(o.id) === String(id))) return
-  const row = { id: song.id, title: song.title, vol, data: null, err: '' }
+  const row = {
+    id: song.id, title: song.title, vol, data: null, err: '',
+    mute: !!(saved && saved.mute), mix: { ...MIX_DEF, ...(saved && saved.mix) },
+  }
   overlays.value.push(row)
   persistOverlays()
   try { row.data = await fetchPattern(song.id) }
@@ -179,14 +187,20 @@ function isStacked(id) { return overlays.value.some((o) => String(o.id) === Stri
 function onPickerKey(e) { if (e.key === 'Escape') pickerOpen.value = false }
 // what the player consumes each beat: only the successfully loaded overlays
 const activeOverlays = computed(() =>
-  overlays.value.filter((o) => o.data).map((o) => ({ ...o.data, vol: o.vol })))
+  overlays.value.filter((o) => o.data).map((o) => ({ ...o.data, vol: o.vol, mute: o.mute, mix: o.mix })))
 onMounted(async () => {
   try { patternList.value = (await searchSongs({ tag: ['pattern'], limit: 200, sort: 'title' })).songs } catch { /* none */ }
   // restore the saved stack (ids + volumes)
   let saved = []
   try { saved = JSON.parse(localStorage.getItem('createOverlays') || '[]') } catch { /* reset */ }
-  for (const s of saved) addOverlay(s.id, s.vol, false) // restore: don't re-clobber the grid
+  for (const s of saved) addOverlay(s.id, s.vol, false, s) // restore: keep mix, don't re-clobber the grid
 })
+
+// --- drone mixer strip (mute / pan live in the same mixer as the overlays) ---
+const droneMute = ref(localStorage.getItem('createDroneMute') === '1')
+watch(droneMute, (v) => localStorage.setItem('createDroneMute', v ? '1' : '0'))
+const dronePan = ref(parseFloat(localStorage.getItem('createDronePan')) || 0)
+watch(dronePan, (v) => localStorage.setItem('createDronePan', String(v)))
 
 // --- transport (play / pause / stop, mirroring the song sheet) ---------------
 const playing = ref(false)
@@ -205,8 +219,8 @@ function play() {
     beatsPerBar: Number(cur.value.beatsPerBar) || 4,
     bars: bars.value.map((b) => ({ absBar: b.absBar, chord: b.chords[0], chords: b.chords })),
     opts: () => ({
-      metronome: metronome.value, bass: true, metroVol: metroVol.value, clicks: clicks.value,
-      loop: true, overlays: activeOverlays.value, ...params.value, // create ALWAYS loops
+      metronome: metronome.value, bass: !droneMute.value, metroVol: metroVol.value, clicks: clicks.value,
+      loop: true, overlays: activeOverlays.value, dronePan: dronePan.value, ...params.value, // create ALWAYS loops
     }),
     onBar: (ab) => { currentBar.value = ab },
     onStop: () => { playing.value = false; paused.value = false; currentBar.value = 0; player = null },
@@ -296,21 +310,44 @@ onUnmounted(() => stop())
             <span class="muted small">Metronome</span>
             <MetronomeSettings v-model:vol="metroVol" :clicks="clicks" @cycle="cycleClick" />
           </div>
-          <!-- pattern overlay stack: one row per loaded pattern (volume, length, remove) -->
+          <!-- MIXER: one channel strip per pattern overlay (mute / vol / pan /
+               reverb+chorus sends / instrument for melodic patterns) + the drone -->
           <div class="secstrip ovrow" v-for="(o, i) in overlays" :key="o.id">
-            <span class="muted small ovname">{{ o.title }}</span>
+            <button class="chbtn" :class="{ on: o.mute }" @click="o.mute = !o.mute; persistOverlays()" title="Mute">M</button>
+            <span class="muted small ovname" :title="o.title">{{ o.title }}</span>
             <template v-if="o.data">
               <input type="range" min="0" max="1.5" step="0.05" v-model.number="o.vol" @change="persistOverlays"
                 :title="'Volume ' + Math.round(o.vol * 100) + '%'" />
-              <span class="muted small">{{ Math.round(o.vol * 100) }}%</span>
-              <span class="muted small">{{ o.data.beats }} beats ≈ {{ Math.ceil(o.data.beats / (cur.beatsPerBar || 4)) }} bars
-                · {{ o.data.drums.length ? 'drums' : '' }}{{ o.data.drums.length && o.data.notes.length ? ' + ' : '' }}{{ o.data.notes.length ? 'bass' : '' }}</span>
+              <Knob :model-value="o.mix.pan" @update:model-value="o.mix = { ...o.mix, pan: $event }; persistOverlays()"
+                :min="-1" :max="1" :default="0" color="var(--deg-5)" title="Pan (L/R)" />
+              <Knob :model-value="o.mix.rev" @update:model-value="o.mix = { ...o.mix, rev: $event }; persistOverlays()"
+                :min="0" :max="1" :default="0.3" color="var(--deg-2)" title="Reverb send" />
+              <Knob :model-value="o.mix.cho" @update:model-value="o.mix = { ...o.mix, cho: $event }; persistOverlays()"
+                :min="0" :max="1" :default="0" color="var(--deg-1)" title="Chorus send" />
+              <select v-if="o.data.notes.length" class="ovinst" :value="o.mix.prog"
+                @change="o.mix = { ...o.mix, prog: Number($event.target.value) }; persistOverlays()"
+                title="Instrument (soundfont)">
+                <option v-for="(nm, p) in GM_NAMES" :key="p" :value="p">{{ nm }}</option>
+              </select>
+              <span class="muted small">{{ o.data.beats }} beats ≈ {{ Math.ceil(o.data.beats / (cur.beatsPerBar || 4)) }} bars</span>
             </template>
             <span v-else-if="o.err" class="muted small drumerr">⚠ {{ o.err }}</span>
             <span v-else class="muted small">loading…</span>
             <button v-if="o.data && o.data.notes.length" class="ovgrid" @click="applyPatternGrid(o)"
               title="Load this pattern's chord grid (chords + key + meter) so the drone follows it">grid ⟳</button>
             <button class="ovdel" @click="removeOverlay(i)" title="Remove this pattern">×</button>
+          </div>
+          <!-- the drone as a strip in the same mixer (full sound design in the gear panel) -->
+          <div class="secstrip ovrow" v-if="overlays.length">
+            <button class="chbtn" :class="{ on: droneMute }" @click="droneMute = !droneMute" title="Mute the drone">M</button>
+            <span class="muted small ovname">Bourdon (drone)</span>
+            <input type="range" min="-40" max="0" step="1" v-model.number="params.volume"
+              :title="'Drone volume ' + params.volume + ' dB'" />
+            <Knob :model-value="dronePan" @update:model-value="dronePan = $event"
+              :min="-1" :max="1" :default="0" color="var(--deg-5)" title="Pan (L/R)" />
+            <Knob :model-value="params.wet" @update:model-value="params.wet = $event"
+              :min="0" :max="1" :default="0.45" color="var(--deg-2)" title="Reverb" />
+            <span class="muted small">chords of the grid · full settings in ⚙</span>
           </div>
         </template>
 
@@ -462,6 +499,11 @@ onUnmounted(() => stop())
 .ovrow input[type=range] { width: 110px; }
 .ovrow .ovdel { background: none; border: none; color: var(--muted); font-size: 15px; cursor: pointer; padding: 0 4px; }
 .ovrow .ovdel:hover { color: #e2555a; }
+.ovrow .chbtn { width: 22px; height: 22px; padding: 0; font-size: 11px; font-weight: 700;
+  border: 1px solid var(--border); border-radius: 5px; background: var(--card); color: var(--muted); cursor: pointer; }
+.ovrow .chbtn.on { color: #e2555a; border-color: #e2555a; }
+.ovrow .ovinst { max-width: 150px; background: var(--card); color: var(--fg);
+  border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; font-size: 12px; }
 .ovrow .ovgrid { background: none; border: 1px solid var(--border); border-radius: 6px; color: var(--muted);
   font-size: 11px; padding: 2px 7px; cursor: pointer; }
 .ovrow .ovgrid:hover { color: var(--accent); border-color: var(--accent); }

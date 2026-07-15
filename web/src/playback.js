@@ -64,14 +64,14 @@ export async function previewSynth(o) {
 // createPlayer(bars in play order) → { stop }. opts() returns live toggles.
 export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
   let disposed = false
-  let metro, bassSynth, bassFilter, bassVerb, bassVibrato, bassChorus, out, transport, repeatId
+  let metro, bassSynth, bassFilter, bassVerb, bassVibrato, bassChorus, bassPan, out, transport, repeatId
   let patSynth = null // soundfont synth for the pattern overlays (the real sound)
   let drumKit = null  // Tone-primitive fallbacks, only if the synth can't come up
   let patBass = null
 
   function teardown() {
     if (transport) { transport.stop(); transport.cancel() }
-    for (const n of [metro, bassSynth, bassVibrato, bassChorus, bassFilter, bassVerb, out]) if (n) n.dispose()
+    for (const n of [metro, bassSynth, bassVibrato, bassChorus, bassFilter, bassVerb, bassPan, out]) if (n) n.dispose()
     if (patSynth) { patSynth.dispose(); patSynth = null }
     if (drumKit) { drumKit.dispose(); drumKit = null }
     if (patBass) { patBass.dispose(); patBass = null }
@@ -111,9 +111,10 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
     }).connect(out)
     metro.volume.value = -14
 
-    // Bourdon voice → vibrato → chorus → low-pass → reverb. All params are
-    // live-tunable from the UI.
-    bassVerb = new Tone.Reverb({ decay: 4, wet: a.wet }).connect(out)
+    // Bourdon voice → vibrato → chorus → low-pass → reverb → pan. All params are
+    // live-tunable from the UI (pan comes from the create mixer strip).
+    bassPan = new Tone.Panner(0).connect(out)
+    bassVerb = new Tone.Reverb({ decay: 4, wet: a.wet }).connect(bassPan)
     bassFilter = new Tone.Filter({ type: 'lowpass', frequency: a.cutoff, rolloff: -24 }).connect(bassVerb)
     bassChorus = new Tone.Chorus({ frequency: 0.6, delayTime: 3.5, depth: 0.6, wet: 0 }).connect(bassFilter).start()
     bassVibrato = new Tone.Vibrato({ frequency: 4.5, depth: 0 }).connect(bassChorus)
@@ -139,6 +140,7 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
       }
       const beatInBar = beat % beatsPerBar
       applyParams(o)
+      if (bassPan) bassPan.pan.value = Math.max(-1, Math.min(1, o.dronePan || 0))
       // Pattern overlays (drum + bass, several may stack): schedule this beat's
       // slice of each looping pattern. o.overlays = [{ drums, notes, beats, vol }]
       // with beat-relative events, so every pattern rides the live grid tempo and
@@ -149,8 +151,14 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
         // schedules on its own context. Both contexts tick on the same hardware
         // clock, so a fresh offset per callback keeps them locked.
         const synthDt = patSynth ? patSynth.now() - Tone.immediate() : 0
+        // channel allocation: each MELODIC overlay gets its own synth channel so
+        // it can have its own instrument/pan/sends; drums all share GM ch 10.
+        let melChan = 0
         for (const ov of o.overlays) {
-          if (!ov || ov.vol === 0) continue
+          if (!ov) continue
+          const chan = ov.notes.length ? (melChan === 9 ? ++melChan : melChan++) : 9
+          if (patSynth) patSynth.applyMix(chan, ov.mix || {})
+          if (ov.mute || ov.vol === 0) continue
           const vol = ov.vol != null ? ov.vol : 1
           const loopBeats = Math.max(beatsPerBar, Math.ceil(ov.beats / beatsPerBar) * beatsPerBar)
           const pos = beat % loopBeats
@@ -163,7 +171,7 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
           for (const ev of ov.notes) {
             if (ev.beat < pos || ev.beat >= pos + 1) continue
             const t = time + (ev.beat - pos) * spb
-            if (patSynth) patSynth.bass(ev.note, ev.vel * vol, ev.dur * spb, t + synthDt)
+            if (patSynth) patSynth.bass(chan, ev.note, ev.vel * vol, ev.dur * spb, t + synthDt)
             else { if (!patBass) patBass = makePatternBass(out); patBass.trigger(ev.note, ev.vel * vol, ev.dur * spb, t) }
           }
         }

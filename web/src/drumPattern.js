@@ -84,17 +84,30 @@ export async function createPatternSynth() {
   limiter.attack.value = 0.003; limiter.release.value = 0.25
   synth.connect(limiter)
   limiter.connect(ctx.destination)
-  synth.programChange(0, 33) // GM 34 "Electric Bass (finger)" for melodic patterns
   const v127 = (v) => Math.max(1, Math.min(127, Math.round(v * 127)))
+  const cc127 = (v) => Math.max(0, Math.min(127, Math.round(v)))
+  const applied = new Map() // channel -> JSON of the last-applied mix (diffing)
   return {
     now() { return ctx.currentTime }, // for the caller's Tone-clock bridge
     drum(note, vel, time) {
       synth.noteOn(9, note, v127(vel), { time })
       synth.noteOff(9, note, { time: time + 0.5 }) // GM drums mostly ignore off; tidy anyway
     },
-    bass(note, vel, durSec, time) {
-      synth.noteOn(0, note, v127(vel), { time })
-      synth.noteOff(0, note, { time: time + Math.max(0.05, durSec) })
+    // melodic notes carry their overlay's own channel (allocated by the caller)
+    bass(chan, note, vel, durSec, time) {
+      synth.noteOn(chan, note, v127(vel), { time })
+      synth.noteOff(chan, note, { time: time + Math.max(0.05, durSec) })
+    },
+    // Per-channel mixer: program (melodic only), pan (-1..1), reverb/chorus sends
+    // (0..1). Cheap to call every beat — CCs are only pushed on a real change.
+    applyMix(chan, { prog, pan = 0, rev = 0.3, cho = 0 } = {}) {
+      const key = JSON.stringify([prog, pan, rev, cho])
+      if (applied.get(chan) === key) return
+      applied.set(chan, key)
+      if (chan !== 9 && prog != null) synth.programChange(chan, cc127(prog))
+      synth.controllerChange(chan, 10, cc127((pan + 1) * 63.5)) // CC10 pan
+      synth.controllerChange(chan, 91, cc127(rev * 127))        // CC91 reverb send
+      synth.controllerChange(chan, 93, cc127(cho * 127))        // CC93 chorus send
     },
     dispose() {
       try { synth.stopAll && synth.stopAll(true) } catch { /* ignore */ }
