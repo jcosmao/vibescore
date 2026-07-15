@@ -10,19 +10,6 @@ function midiFreq(midi) {
   return 440 * Math.pow(2, (midi - 69) / 12)
 }
 
-// One NATIVE AudioContext shared by Tone (wrapped) and the pattern synth: Tone's
-// rawContext is a standardized-audio-context wrapper that spessasynth's
-// AudioWorkletNode constructor rejects, so we flip the ownership — create the
-// native context ourselves and hand Tone the wrapper. Same context = same clock,
-// so the synth's {time}-scheduled notes line up exactly with the Tone transport.
-let nativeCtx = null
-export function ensureNativeContext() {
-  if (!nativeCtx) {
-    nativeCtx = new AudioContext()
-    Tone.setContext(new Tone.Context(nativeCtx))
-  }
-  return nativeCtx
-}
 
 // The bass voice is a "Bourdon": a sustained, polyphonic voice on a detuned
 // "fat" oscillator, gently animated by vibrato + chorus so it never sounds too
@@ -62,7 +49,6 @@ function applyVoiceParams(voice, o, { vibrato, chorus, filt, verb } = {}) {
 
 // previewSynth auditions the current params with a held drone chord.
 export async function previewSynth(o) {
-  ensureNativeContext()
   await Tone.start()
   const out = new Tone.Limiter(-3).toDestination()
   const verb = new Tone.Reverb({ decay: 4, wet: o.wet }).connect(out)
@@ -97,19 +83,23 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
     if (onStop) onStop()
   }
 
-  const ctx = ensureNativeContext() // must precede Tone.start()/getTransport()
-  Tone.start().then(async () => {
+  Tone.start().then(() => {
     if (disposed) return
 
     const a = opts()
     // Pattern overlays play through the REAL synth (spessasynth + soundfont, the
-    // same engine as the song pages), built on the shared native context so its
-    // {time} scheduling rides the transport's clock. Brought up BEFORE the
-    // transport starts so the first bar already grooves; falls back to the
-    // Tone-primitive kit below if no soundfont is available.
+    // same engine as the song pages). It lives on its OWN native AudioContext —
+    // Tone's context is a standardized-audio-context wrapper the worklet rejects,
+    // and swapping Tone onto a shared native context froze its transport — so the
+    // two clocks are bridged with a per-callback offset instead (see below).
+    // Brought up IN PARALLEL: the transport never waits on it (a slow soundfont
+    // fetch or a hung worklet must not block play); until it's ready (or if it
+    // fails — no soundfont, worklet unavailable) the Tone-primitive kit covers.
     if (a.overlays && a.overlays.length) {
-      try { patSynth = await createPatternSynth(ctx) } catch { /* fallback kit */ }
-      if (disposed) { teardown(); return }
+      createPatternSynth().then((s) => {
+        if (disposed) { s.dispose(); return }
+        patSynth = s
+      }).catch(() => { /* fallback kit keeps playing */ })
     }
     // Master limiter so nothing clips/saturates.
     out = new Tone.Limiter(-3).toDestination()
@@ -155,6 +145,10 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
       // loops on its OWN length (rounded up to whole grid bars).
       if (o.overlays && o.overlays.length) {
         const spb = 60 / bpm()
+        // clock bridge: callback `time` is in TONE-context seconds; the synth
+        // schedules on its own context. Both contexts tick on the same hardware
+        // clock, so a fresh offset per callback keeps them locked.
+        const synthDt = patSynth ? patSynth.now() - Tone.immediate() : 0
         for (const ov of o.overlays) {
           if (!ov || ov.vol === 0) continue
           const vol = ov.vol != null ? ov.vol : 1
@@ -163,13 +157,13 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
           for (const ev of ov.drums) {
             if (ev.beat < pos || ev.beat >= pos + 1) continue
             const t = time + (ev.beat - pos) * spb
-            if (patSynth) patSynth.drum(ev.note, ev.vel * vol, t)
+            if (patSynth) patSynth.drum(ev.note, ev.vel * vol, t + synthDt)
             else { if (!drumKit) drumKit = makeDrumKit(out); drumKit.trigger(ev.note, ev.vel * vol, t) }
           }
           for (const ev of ov.notes) {
             if (ev.beat < pos || ev.beat >= pos + 1) continue
             const t = time + (ev.beat - pos) * spb
-            if (patSynth) patSynth.bass(ev.note, ev.vel * vol, ev.dur * spb, t)
+            if (patSynth) patSynth.bass(ev.note, ev.vel * vol, ev.dur * spb, t + synthDt)
             else { if (!patBass) patBass = makePatternBass(out); patBass.trigger(ev.note, ev.vel * vol, ev.dur * spb, t) }
           }
         }

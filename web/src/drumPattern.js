@@ -61,13 +61,18 @@ export async function fetchPattern(id) {
   return pat
 }
 
-// createPatternSynth(ctx) -> the REAL synth for the pattern overlays: the same
+// createPatternSynth() -> the REAL synth for the pattern overlays: the same
 // spessasynth + soundfont engine the song pages use, so drums sound like drums
 // and bass like bass (the Tone-primitive kit below is only a fallback when no
-// soundfont is available). Events are scheduled sample-accurately via the
-// synth's {time} option on the SAME AudioContext clock Tone's transport uses.
+// soundfont is available). It runs on its OWN native AudioContext (Tone's is a
+// standardized-audio-context wrapper the AudioWorkletNode rejects); the caller
+// bridges the two clocks with `now()` and schedules via the {time} option.
 // Channel 9 = GM percussion; channel 0 carries the melodic notes (fingered bass).
-export async function createPatternSynth(ctx) {
+let patCtx = null
+export async function createPatternSynth() {
+  if (!patCtx) patCtx = new AudioContext()
+  const ctx = patCtx
+  try { await ctx.resume() } catch { /* ignore */ }
   await ensureWorklet(ctx)
   const synth = new WorkletSynthesizer(ctx)
   await synth.isReady
@@ -82,6 +87,7 @@ export async function createPatternSynth(ctx) {
   synth.programChange(0, 33) // GM 34 "Electric Bass (finger)" for melodic patterns
   const v127 = (v) => Math.max(1, Math.min(127, Math.round(v * 127)))
   return {
+    now() { return ctx.currentTime }, // for the caller's Tone-clock bridge
     drum(note, vel, time) {
       synth.noteOn(9, note, v127(vel), { time })
       synth.noteOff(9, note, { time: time + 0.5 }) // GM drums mostly ignore off; tidy anyway
