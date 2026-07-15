@@ -4,10 +4,24 @@
 
 import * as Tone from 'tone'
 import { noteSemitone, chordRoot, chordIntervals } from './music.js'
-import { makeDrumKit, makePatternBass } from './drumPattern.js'
+import { makeDrumKit, makePatternBass, createPatternSynth } from './drumPattern.js'
 
 function midiFreq(midi) {
   return 440 * Math.pow(2, (midi - 69) / 12)
+}
+
+// One NATIVE AudioContext shared by Tone (wrapped) and the pattern synth: Tone's
+// rawContext is a standardized-audio-context wrapper that spessasynth's
+// AudioWorkletNode constructor rejects, so we flip the ownership — create the
+// native context ourselves and hand Tone the wrapper. Same context = same clock,
+// so the synth's {time}-scheduled notes line up exactly with the Tone transport.
+let nativeCtx = null
+export function ensureNativeContext() {
+  if (!nativeCtx) {
+    nativeCtx = new AudioContext()
+    Tone.setContext(new Tone.Context(nativeCtx))
+  }
+  return nativeCtx
 }
 
 // The bass voice is a "Bourdon": a sustained, polyphonic voice on a detuned
@@ -48,6 +62,7 @@ function applyVoiceParams(voice, o, { vibrato, chorus, filt, verb } = {}) {
 
 // previewSynth auditions the current params with a held drone chord.
 export async function previewSynth(o) {
+  ensureNativeContext()
   await Tone.start()
   const out = new Tone.Limiter(-3).toDestination()
   const verb = new Tone.Reverb({ decay: 4, wet: o.wet }).connect(out)
@@ -64,12 +79,14 @@ export async function previewSynth(o) {
 export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
   let disposed = false
   let metro, bassSynth, bassFilter, bassVerb, bassVibrato, bassChorus, out, transport, repeatId
-  let drumKit = null
+  let patSynth = null // soundfont synth for the pattern overlays (the real sound)
+  let drumKit = null  // Tone-primitive fallbacks, only if the synth can't come up
   let patBass = null
 
   function teardown() {
     if (transport) { transport.stop(); transport.cancel() }
     for (const n of [metro, bassSynth, bassVibrato, bassChorus, bassFilter, bassVerb, out]) if (n) n.dispose()
+    if (patSynth) { patSynth.dispose(); patSynth = null }
     if (drumKit) { drumKit.dispose(); drumKit = null }
     if (patBass) { patBass.dispose(); patBass = null }
   }
@@ -80,10 +97,20 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
     if (onStop) onStop()
   }
 
-  Tone.start().then(() => {
+  const ctx = ensureNativeContext() // must precede Tone.start()/getTransport()
+  Tone.start().then(async () => {
     if (disposed) return
 
     const a = opts()
+    // Pattern overlays play through the REAL synth (spessasynth + soundfont, the
+    // same engine as the song pages), built on the shared native context so its
+    // {time} scheduling rides the transport's clock. Brought up BEFORE the
+    // transport starts so the first bar already grooves; falls back to the
+    // Tone-primitive kit below if no soundfont is available.
+    if (a.overlays && a.overlays.length) {
+      try { patSynth = await createPatternSynth(ctx) } catch { /* fallback kit */ }
+      if (disposed) { teardown(); return }
+    }
     // Master limiter so nothing clips/saturates.
     out = new Tone.Limiter(-3).toDestination()
 
@@ -133,15 +160,17 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
           const vol = ov.vol != null ? ov.vol : 1
           const loopBeats = Math.max(beatsPerBar, Math.ceil(ov.beats / beatsPerBar) * beatsPerBar)
           const pos = beat % loopBeats
-          if (ov.drums.length && !drumKit) drumKit = makeDrumKit(out)
           for (const ev of ov.drums) {
-            if (ev.beat >= pos && ev.beat < pos + 1) drumKit.trigger(ev.note, ev.vel * vol, time + (ev.beat - pos) * spb)
+            if (ev.beat < pos || ev.beat >= pos + 1) continue
+            const t = time + (ev.beat - pos) * spb
+            if (patSynth) patSynth.drum(ev.note, ev.vel * vol, t)
+            else { if (!drumKit) drumKit = makeDrumKit(out); drumKit.trigger(ev.note, ev.vel * vol, t) }
           }
-          if (ov.notes.length && !patBass) patBass = makePatternBass(out)
           for (const ev of ov.notes) {
-            if (ev.beat >= pos && ev.beat < pos + 1) {
-              patBass.trigger(ev.note, ev.vel * vol, ev.dur * spb, time + (ev.beat - pos) * spb)
-            }
+            if (ev.beat < pos || ev.beat >= pos + 1) continue
+            const t = time + (ev.beat - pos) * spb
+            if (patSynth) patSynth.bass(ev.note, ev.vel * vol, ev.dur * spb, t)
+            else { if (!patBass) patBass = makePatternBass(out); patBass.trigger(ev.note, ev.vel * vol, ev.dur * spb, t) }
           }
         }
       }

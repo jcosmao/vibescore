@@ -45,8 +45,11 @@ const isShare = computed(() => route.path.startsWith('/share'))
 const onCurrentSongPage = computed(() =>
   (route.name === 'song' && String(route.params.id) === String(player.currentSongId)) ||
   (route.name === 'share' && route.params.token === player.currentPublicToken && !!player.currentPublicToken))
-// visible when something is loaded OR the playlist has songs waiting to be played
-const showPlayerBar = computed(() => (player.hasSong || queue.length > 0) && !onCurrentSongPage.value)
+// visible when something is loaded OR the playlist has songs waiting to be played.
+// Hidden on /create too: that page has its OWN fixed transport (the grid player),
+// and the two bars stacked on top of each other made create's play unreachable.
+const showPlayerBar = computed(() =>
+  (player.hasSong || queue.length > 0) && !onCurrentSongPage.value && route.path !== '/create')
 const starredTab = computed(() => route.path === '/' && route.query.starred === '1')
 const allTab = computed(() => route.path === '/' && route.query.starred !== '1')
 </script>

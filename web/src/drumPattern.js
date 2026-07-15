@@ -10,7 +10,9 @@
 // only needs to groove, not to sound like a record.
 import * as Tone from 'tone'
 import { BasicMIDI } from 'spessasynth_core'
-import { songMidiUrl, generateMidi } from './api.js'
+import { WorkletSynthesizer } from 'spessasynth_lib'
+import { ensureWorklet } from './midiPlayer.js'
+import { songMidiUrl, generateMidi, fetchSoundfont } from './api.js'
 
 // parsePattern(ArrayBuffer) -> { drums, notes, beats }
 //   drums: [{beat, note, vel}]           — ch10 percussion hits
@@ -59,8 +61,46 @@ export async function fetchPattern(id) {
   return pat
 }
 
+// createPatternSynth(ctx) -> the REAL synth for the pattern overlays: the same
+// spessasynth + soundfont engine the song pages use, so drums sound like drums
+// and bass like bass (the Tone-primitive kit below is only a fallback when no
+// soundfont is available). Events are scheduled sample-accurately via the
+// synth's {time} option on the SAME AudioContext clock Tone's transport uses.
+// Channel 9 = GM percussion; channel 0 carries the melodic notes (fingered bass).
+export async function createPatternSynth(ctx) {
+  await ensureWorklet(ctx)
+  const synth = new WorkletSynthesizer(ctx)
+  await synth.isReady
+  // slice(): addSoundBank transfers/detaches the buffer; keep the cache intact.
+  await synth.soundBankManager.addSoundBank((await fetchSoundfont()).slice(0), 'patterns')
+  // own brickwall so a loud kit + bass can't clip the destination
+  const limiter = ctx.createDynamicsCompressor()
+  limiter.threshold.value = -10; limiter.knee.value = 6; limiter.ratio.value = 12
+  limiter.attack.value = 0.003; limiter.release.value = 0.25
+  synth.connect(limiter)
+  limiter.connect(ctx.destination)
+  synth.programChange(0, 33) // GM 34 "Electric Bass (finger)" for melodic patterns
+  const v127 = (v) => Math.max(1, Math.min(127, Math.round(v * 127)))
+  return {
+    drum(note, vel, time) {
+      synth.noteOn(9, note, v127(vel), { time })
+      synth.noteOff(9, note, { time: time + 0.5 }) // GM drums mostly ignore off; tidy anyway
+    },
+    bass(note, vel, durSec, time) {
+      synth.noteOn(0, note, v127(vel), { time })
+      synth.noteOff(0, note, { time: time + Math.max(0.05, durSec) })
+    },
+    dispose() {
+      try { synth.stopAll && synth.stopAll(true) } catch { /* ignore */ }
+      try { synth.destroy() } catch { /* ignore */ }
+      try { limiter.disconnect() } catch { /* ignore */ }
+    },
+  }
+}
+
 // makeDrumKit(out) -> { trigger(note, vel, time), dispose() }.
-// A compact GM mapping onto four synthesized voices.
+// A compact GM mapping onto four synthesized voices. FALLBACK only — used when
+// the soundfont synth can't come up (no soundfont installed / worklet failure).
 export function makeDrumKit(out) {
   const bus = new Tone.Gain(1).connect(out)
   const kick = new Tone.MembraneSynth({

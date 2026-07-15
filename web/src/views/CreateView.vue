@@ -193,7 +193,6 @@ const playing = ref(false)
 const paused = ref(false) // stopped mid-grid, position kept (resume vs restart)
 const currentBar = ref(0)
 const metronome = ref(false)
-const loopAll = ref(false)
 const cfgOpen = ref(false)
 let player = null
 
@@ -207,7 +206,7 @@ function play() {
     bars: bars.value.map((b) => ({ absBar: b.absBar, chord: b.chords[0], chords: b.chords })),
     opts: () => ({
       metronome: metronome.value, bass: true, metroVol: metroVol.value, clicks: clicks.value,
-      loop: loopAll.value, overlays: activeOverlays.value, ...params.value,
+      loop: true, overlays: activeOverlays.value, ...params.value, // create ALWAYS loops
     }),
     onBar: (ab) => { currentBar.value = ab },
     onStop: () => { playing.value = false; paused.value = false; currentBar.value = 0; player = null },
@@ -229,7 +228,7 @@ function stop() {
   currentBar.value = 0
 }
 // the player captures its bars/tempo at creation — restart on a structural change
-watch([() => cur.value?.beatsPerBar, () => cur.value?.chords, selId, loopAll], () => {
+watch([() => cur.value?.beatsPerBar, () => cur.value?.chords, selId], () => {
   if (playing.value) play()
 })
 
@@ -270,11 +269,6 @@ onUnmounted(() => stop())
         <IconToggle :on="metronome" title="Metronome" @click="metronome = !metronome">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M8 21h8l-2.2-15.5A1.5 1.5 0 0 0 12.3 4h-.6a1.5 1.5 0 0 0-1.5 1.5L8 21Z" /><path d="M6.5 16h11" /><path d="m12 14 4-7" />
-          </svg>
-        </IconToggle>
-        <IconToggle :on="loopAll" title="Loop the whole grid" @click="loopAll = !loopAll">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14" /><path d="m7 22-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" />
           </svg>
         </IconToggle>
         <!-- pattern overlays: stack drum/bass patterns from the library under the grid -->
@@ -365,7 +359,12 @@ onUnmounted(() => stop())
             <li v-for="d in pickerFiltered" :key="d.id" class="pm-item" :class="{ added: isStacked(d.id) }">
               <button class="pm-add" :disabled="isStacked(d.id)" @click="addOverlay(d.id)"
                 :title="isStacked(d.id) ? 'Already in the stack' : 'Add to the stack'">
-                {{ isStacked(d.id) ? '✓' : '+' }}
+                <svg v-if="isStacked(d.id)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+                <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                  <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+                </svg>
               </button>
               <span class="pm-meta" @click="!isStacked(d.id) && addOverlay(d.id)">
                 <span class="pm-title">{{ d.title }}</span>
@@ -490,8 +489,12 @@ onUnmounted(() => stop())
 .pm-item:hover { background: var(--border); }
 .pm-item.added { opacity: .55; }
 .pm-add { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--accent);
-  background: none; color: var(--accent); font-size: 15px; cursor: pointer; }
+  background: none; color: var(--accent); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.pm-add svg { width: 14px; height: 14px; display: block; }
+.pm-add:hover:not(:disabled) { background: var(--accent); color: #1a1a1a; }
 .pm-add:disabled { border-color: var(--border); color: var(--muted); cursor: default; }
+.pm-close { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; }
 .pm-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; cursor: pointer; }
 .pm-title { color: var(--fg); font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pm-tags { display: flex; flex-wrap: wrap; gap: 4px; }

@@ -40,7 +40,7 @@ export const GM_NAMES = [
 // (addModule is idempotent for an already-registered processor).
 let workletCtx = null
 let workletAdded = null
-function ensureWorklet(ctx) {
+export function ensureWorklet(ctx) {
   if (workletCtx !== ctx || !workletAdded) {
     workletCtx = ctx
     workletAdded = ctx.audioWorklet.addModule(workletURL)
