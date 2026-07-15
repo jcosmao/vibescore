@@ -206,6 +206,11 @@ func Open(path string) (*Store, error) {
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN category TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN pattern_type TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN midi_mix TEXT NOT NULL DEFAULT ''`)
+	// Patterns merged into the song list: backfill the prebuilt tags ("pattern"
+	// + bass/drum type) for databases indexed before this change (idempotent;
+	// new/reindexed patterns get them in Upsert).
+	_, _ = db.Exec(`INSERT OR IGNORE INTO song_tags (song_id, tag) SELECT id, 'pattern' FROM songs WHERE category = 'pattern'`)
+	_, _ = db.Exec(`INSERT OR IGNORE INTO song_tags (song_id, tag) SELECT id, pattern_type FROM songs WHERE category = 'pattern' AND pattern_type <> ''`)
 	// Public read-only share capability (unguessable token; NULL = not shared).
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN share_token TEXT`)
 	_, _ = db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_songs_share_token ON songs(share_token) WHERE share_token IS NOT NULL`)
@@ -420,7 +425,20 @@ ON CONFLICT(rel_path) DO UPDATE SET
 		song.RelPath, song.Filename, song.Title, song.Artist, song.Album,
 		song.TempoBPM, song.TimeSignatures, song.Key, song.Bars, song.Format, song.Category,
 		song.PatternType, song.Mtime, song.Size, time.Now().Unix())
-	return err
+	if err != nil {
+		return err
+	}
+	// Patterns are merged into the normal song list and identified by prebuilt
+	// tags instead of a separate view: ensure "pattern" (+ the type, bass/drum)
+	// are present in song_tags. INSERT OR IGNORE keeps this idempotent across
+	// reindexes and preserves any user-added tags.
+	if song.Category == "pattern" {
+		_, _ = s.db.Exec(`INSERT OR IGNORE INTO song_tags (song_id, tag) SELECT id, 'pattern' FROM songs WHERE rel_path = ?`, song.RelPath)
+		if song.PatternType != "" {
+			_, _ = s.db.Exec(`INSERT OR IGNORE INTO song_tags (song_id, tag) SELECT id, ? FROM songs WHERE rel_path = ?`, song.PatternType, song.RelPath)
+		}
+	}
+	return nil
 }
 
 // Prune deletes songs whose rel_path is not in seen (their source file no longer
@@ -541,17 +559,15 @@ func (p SearchParams) where() (string, []any) {
 		}
 		args = append(args, len(p.Tags))
 	}
-	// Patterns (bass/drum exercises) live in their own category so they don't get
-	// lost among songs: show them only on the dedicated Patterns view, and exclude
-	// them everywhere else.
+	// Patterns are merged into the normal list, identified by their prebuilt tags
+	// ("pattern" + bass/drum) — no default exclusion. The explicit category filter
+	// remains for API compatibility.
 	if p.Category == "pattern" {
 		conds = append(conds, "category = 'pattern'")
 		if p.PatternType != "" {
 			conds = append(conds, "pattern_type = ?")
 			args = append(args, p.PatternType)
 		}
-	} else {
-		conds = append(conds, "category = ''")
 	}
 	if len(conds) == 0 {
 		return "", args
@@ -755,12 +771,12 @@ type Facets struct {
 // Facets returns distinct artists (capped), signature tokens, and the tempo range.
 func (s *Store) Facets() (Facets, error) {
 	var f Facets
-	// Facets describe the song library; patterns are excluded so they don't skew
-	// the artist/signature/key/tempo filters.
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM songs WHERE category = ''`).Scan(&f.Count); err != nil {
+	// Facets describe the whole library — patterns included (they're merged into
+	// the song list, identified by their prebuilt tags).
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM songs`).Scan(&f.Count); err != nil {
 		return f, err
 	}
-	rows, err := s.db.Query(`SELECT DISTINCT artist FROM songs WHERE artist <> '' AND category = '' ORDER BY artist COLLATE NOCASE LIMIT 2000`)
+	rows, err := s.db.Query(`SELECT DISTINCT artist FROM songs WHERE artist <> '' ORDER BY artist COLLATE NOCASE LIMIT 2000`)
 	if err != nil {
 		return f, err
 	}
@@ -775,7 +791,7 @@ func (s *Store) Facets() (Facets, error) {
 	rows.Close()
 
 	// Signatures: split the space-joined lists into a distinct set.
-	sigRows, err := s.db.Query(`SELECT DISTINCT time_signatures FROM songs WHERE time_signatures <> '' AND category = ''`)
+	sigRows, err := s.db.Query(`SELECT DISTINCT time_signatures FROM songs WHERE time_signatures <> ''`)
 	if err != nil {
 		return f, err
 	}
@@ -795,7 +811,7 @@ func (s *Store) Facets() (Facets, error) {
 		f.Signatures = append(f.Signatures, k)
 	}
 
-	keyRows, err := s.db.Query(`SELECT DISTINCT "key" FROM songs WHERE "key" <> '' AND category = '' ORDER BY "key"`)
+	keyRows, err := s.db.Query(`SELECT DISTINCT "key" FROM songs WHERE "key" <> '' ORDER BY "key"`)
 	if err != nil {
 		return f, err
 	}
@@ -810,7 +826,7 @@ func (s *Store) Facets() (Facets, error) {
 	keyRows.Close()
 
 	var lo, hi sql.NullInt64
-	if err := s.db.QueryRow(`SELECT MIN(tempo_bpm), MAX(tempo_bpm) FROM songs WHERE tempo_bpm IS NOT NULL AND category = ''`).Scan(&lo, &hi); err != nil {
+	if err := s.db.QueryRow(`SELECT MIN(tempo_bpm), MAX(tempo_bpm) FROM songs WHERE tempo_bpm IS NOT NULL`).Scan(&lo, &hi); err != nil {
 		return f, err
 	}
 	f.TempoMin, f.TempoMax = int(lo.Int64), int(hi.Int64)
@@ -830,9 +846,8 @@ func (s *Store) Facets() (Facets, error) {
 	}
 	ptRows.Close()
 
-	// Tags with usage counts (songs only, patterns excluded), most-used first.
+	// Tags with usage counts (patterns included via their prebuilt tags), most-used first.
 	tagRows, err := s.db.Query(`SELECT t.tag, COUNT(*) FROM song_tags t
-	  JOIN songs s ON s.id = t.song_id AND s.category = ''
 	  GROUP BY t.tag ORDER BY COUNT(*) DESC, t.tag COLLATE NOCASE`)
 	if err != nil {
 		return f, err

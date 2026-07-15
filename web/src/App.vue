@@ -40,7 +40,6 @@ const midiTab = computed(() => route.path === '/midi')
 const configTab = computed(() => route.path === '/config')
 // public share pages show only the song — no app menu/header
 const isShare = computed(() => route.path.startsWith('/share'))
-const patternsTab = computed(() => route.path === '/' && route.query.category === 'pattern')
 // The app-wide player bar shows on every route EXCEPT the current song's own page,
 // where SongSheet already renders the full transport + mixer (avoids two bars).
 const onCurrentSongPage = computed(() =>
@@ -48,8 +47,8 @@ const onCurrentSongPage = computed(() =>
   (route.name === 'share' && route.params.token === player.currentPublicToken && !!player.currentPublicToken))
 // visible when something is loaded OR the playlist has songs waiting to be played
 const showPlayerBar = computed(() => (player.hasSong || queue.length > 0) && !onCurrentSongPage.value)
-const starredTab = computed(() => route.path === '/' && route.query.starred === '1' && !patternsTab.value)
-const allTab = computed(() => route.path === '/' && route.query.starred !== '1' && !patternsTab.value)
+const starredTab = computed(() => route.path === '/' && route.query.starred === '1')
+const allTab = computed(() => route.path === '/' && route.query.starred !== '1')
 </script>
 
 <template>
@@ -59,7 +58,6 @@ const allTab = computed(() => route.path === '/' && route.query.starred !== '1' 
     <nav class="nav">
       <RouterLink to="/" :class="{ active: allTab }">Search</RouterLink>
       <RouterLink :to="{ path: '/', query: { starred: 1 } }" :class="{ active: starredTab }">★ My songs</RouterLink>
-      <RouterLink :to="{ path: '/', query: { category: 'pattern' } }" :class="{ active: patternsTab }">Patterns</RouterLink>
       <RouterLink to="/create" :class="{ active: createTab }">✎ Create</RouterLink>
       <RouterLink to="/midi" :class="{ active: midiTab }">
         <svg class="navico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">

@@ -10,8 +10,6 @@ const route = useRoute()
 const vFocus = { mounted: (el) => el.focus() }
 
 const starredOnly = computed(() => route.query.starred === '1')
-const patternsOnly = computed(() => route.query.category === 'pattern')
-const patternType = ref('') // '' | 'bass' | 'drum' — sub-filter on the patterns view
 
 const filters = reactive({
   q: '',
@@ -55,10 +53,6 @@ async function runSearch() {
     const params = { ...filters, limit, offset: offset.value }
     if (selectedTags.value.length) params.tag = [...selectedTags.value]
     if (starredOnly.value) params.starred = 1
-    if (patternsOnly.value) {
-      params.category = 'pattern'
-      if (patternType.value) params.pattern_type = patternType.value
-    }
     result.value = await searchSongs(params)
   } catch (e) {
     error.value = String(e)
@@ -148,8 +142,6 @@ function open(song) {
 watch(() => ({ ...filters }), debouncedSearch, { deep: true })
 watch(selectedTags, debouncedSearch, { deep: true })
 watch(starredOnly, () => { offset.value = 0; runSearch() })
-watch(patternsOnly, () => { if (!patternsOnly.value) patternType.value = ''; offset.value = 0; runSearch() })
-watch(patternType, () => { offset.value = 0; runSearch() })
 
 onMounted(async () => {
   try { facets.value = await getFacets() } catch { /* ignore */ }
@@ -236,10 +228,6 @@ const pageInfo = () => {
     </label>
   </div>
 
-  <div class="ptype-bar" v-if="patternsOnly">
-    <button :class="{ on: patternType === '' }" @click="patternType = ''">All</button>
-    <button v-for="t in facets.pattern_types" :key="t" :class="{ on: patternType === t }" @click="patternType = t">{{ t }}</button>
-  </div>
 
   <div class="filters">
     <label>Artist <input type="text" v-model="filters.artist" placeholder="e.g. Bowie" /></label>
@@ -297,7 +285,7 @@ const pageInfo = () => {
     </div>
     <div v-if="loading && !result.songs.length" class="state">Loading…</div>
     <div v-else-if="!result.songs.length" class="state">
-      {{ patternsOnly ? 'No patterns indexed yet.' : starredOnly ? 'No starred songs yet.' : 'No results.' }}
+      {{ starredOnly ? 'No starred songs yet.' : 'No results.' }}
     </div>
     <div v-for="song in result.songs" :key="song.id" class="row" @click="open(song)">
       <span
@@ -306,7 +294,7 @@ const pageInfo = () => {
         @click.stop="auth.canWrite && toggleStar(song)"
         :title="!auth.canWrite ? 'Read-only access' : song.starred ? 'Remove from worked-on songs' : 'Mark as worked on'"
       >{{ song.starred ? '★' : '☆' }}</span>
-      <span class="title ellipsis col-title"><span v-if="patternsOnly && song.pattern_type" class="ptag">{{ song.pattern_type }}</span>{{ song.title }}</span>
+      <span class="title ellipsis col-title">{{ song.title }}</span>
       <span class="ellipsis muted col-artist">{{ song.artist || '—' }}</span>
       <span
         class="col-backing"
