@@ -5,7 +5,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { createPlayer } from '../playback.js'
 import { fetchPattern } from '../drumPattern.js'
-import { searchSongs } from '../api.js'
+import { searchSongs, getSong } from '../api.js'
 import { diatonicChords, chordDegree, MODES } from '../music.js'
 import { useChordTiles } from '../chordTiles.js'
 import { chordShape } from '../chordlib.js'
@@ -122,39 +122,70 @@ function cycleClick(i) { const nx = [...clicks.value]; nx[i] = (nx[i] + 1) % 3; 
 // The picker shows each pattern's length (bars, from the index) so you can avoid
 // stacking patterns of wildly different lengths; loaded rows show exact beats.
 const patternList = ref([])   // [{id, title, bars, tags}] — songs tagged "pattern"
-const patternSel = ref('')    // the picker's transient selection
 const overlays = ref([])      // [{ id, title, vol, data: {drums,notes,beats}|null, err }]
-const overlayErr = ref('')
 
 function persistOverlays() {
   localStorage.setItem('createOverlays', JSON.stringify(overlays.value.map((o) => ({ id: o.id, vol: o.vol }))))
 }
-async function addOverlay(id, vol = 1) {
+async function addOverlay(id, vol = 1, applyGrid = true) {
   const song = patternList.value.find((s) => String(s.id) === String(id))
   if (!song || overlays.value.some((o) => String(o.id) === String(id))) return
   const row = { id: song.id, title: song.title, vol, data: null, err: '' }
   overlays.value.push(row)
   persistOverlays()
   try { row.data = await fetchPattern(song.id) }
-  catch (e) { row.err = String(e?.message || e) }
+  catch (e) { row.err = String(e?.message || e); return }
+  // A BASS pattern implies a harmony: pull its chord grid into the structure
+  // (chords + key + meter) so the bourdon drones the chords the bass line walks —
+  // a bass loop under an unrelated grid just clashes. Drum patterns don't touch
+  // the grid. (Restores from localStorage skip this: applyGrid=false.)
+  if (applyGrid && row.data.notes.length) applyPatternGrid(row)
+}
+// Load the pattern's own chord grid into the current structure. Flattens the
+// parsed song's bars into the create syntax (space = bar, comma = splits within
+// a bar; chordless bars sustain the previous chord).
+async function applyPatternGrid(row) {
+  try {
+    const s = await getSong(row.id)
+    const toks = []
+    let last = ''
+    for (const sec of s.sections || []) {
+      for (const b of sec.bars || []) {
+        const chs = (b.chords || []).filter(Boolean)
+        if (chs.length) { toks.push(chs.join(',')); last = chs[chs.length - 1] }
+        else if (last) toks.push(last)
+      }
+    }
+    if (!toks.length || !cur.value) return
+    cur.value.chords = toks.join(' ')
+    if (s.metadata?.key) cur.value.key = s.metadata.key
+    const sig = String(s.metadata?.time_signatures || '').match(/^(\d+)\//)
+    if (sig) cur.value.beatsPerBar = Number(sig[1])
+  } catch { /* keep the current grid */ }
 }
 function removeOverlay(i) { overlays.value.splice(i, 1); persistOverlays() }
-function onPickPattern() {
-  overlayErr.value = ''
-  if (patternSel.value) addOverlay(patternSel.value)
-  patternSel.value = ''
-}
+// pattern picker modal: search over title + tags; rows show every ADDITIONAL
+// tag (all patterns carry "pattern" — the interesting ones are drum/bass/blues…)
+const pickerOpen = ref(false)
+const pickerQuery = ref('')
+function extraTags(s) { return (s.tags || []).filter((t) => t !== 'pattern') }
+const pickerFiltered = computed(() => {
+  const q = pickerQuery.value.trim().toLowerCase()
+  if (!q) return patternList.value
+  return patternList.value.filter((s) =>
+    (s.title || '').toLowerCase().includes(q) || (s.tags || []).some((t) => t.toLowerCase().includes(q)))
+})
+function isStacked(id) { return overlays.value.some((o) => String(o.id) === String(id)) }
+function onPickerKey(e) { if (e.key === 'Escape') pickerOpen.value = false }
 // what the player consumes each beat: only the successfully loaded overlays
 const activeOverlays = computed(() =>
   overlays.value.filter((o) => o.data).map((o) => ({ ...o.data, vol: o.vol })))
-// pattern type for the picker label ("drum" / "bass"), from its prebuilt tags
-function patType(s) { return (s.tags || []).find((t) => t === 'drum' || t === 'bass') || 'pattern' }
 onMounted(async () => {
   try { patternList.value = (await searchSongs({ tag: ['pattern'], limit: 200, sort: 'title' })).songs } catch { /* none */ }
   // restore the saved stack (ids + volumes)
   let saved = []
   try { saved = JSON.parse(localStorage.getItem('createOverlays') || '[]') } catch { /* reset */ }
-  for (const s of saved) addOverlay(s.id, s.vol)
+  for (const s of saved) addOverlay(s.id, s.vol, false) // restore: don't re-clobber the grid
 })
 
 // --- transport (play / pause / stop, mirroring the song sheet) ---------------
@@ -247,18 +278,12 @@ onUnmounted(() => stop())
           </svg>
         </IconToggle>
         <!-- pattern overlays: stack drum/bass patterns from the library under the grid -->
-        <span class="drumsec" title="Add a pattern (drum / bass) looping under the grid">
+        <button class="drumsec patbtn" title="Add patterns (drum / bass) looping under the grid" @click="pickerOpen = true; pickerQuery = ''">
           <svg class="drumico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
             <ellipse cx="12" cy="7" rx="8" ry="3" /><path d="M4 7v9c0 1.7 3.6 3 8 3s8-1.3 8-3V7" /><path d="M12 10v9" />
           </svg>
-          <select class="drumsel" v-model="patternSel" @change="onPickPattern">
-            <option value="">+ pattern…</option>
-            <option v-for="d in patternList" :key="d.id" :value="String(d.id)"
-              :disabled="overlays.some((o) => String(o.id) === String(d.id))">
-              {{ patType(d) }} · {{ d.title }} ({{ d.bars }} bars)
-            </option>
-          </select>
-        </span>
+          + pattern<span v-if="overlays.length" class="patcount">{{ overlays.length }}</span>
+        </button>
         <TempoStepper :tempo="cur.bpm" @update:tempo="cur.bpm = $event" />
         <label class="bpb-l">Beats/bar <input class="bpb" type="number" min="1" max="16" v-model.number="cur.beatsPerBar" /></label>
         <TimeReadout>bar {{ currentBar || 1 }} / {{ bars.length }}</TimeReadout>
@@ -289,6 +314,8 @@ onUnmounted(() => stop())
             </template>
             <span v-else-if="o.err" class="muted small drumerr">⚠ {{ o.err }}</span>
             <span v-else class="muted small">loading…</span>
+            <button v-if="o.data && o.data.notes.length" class="ovgrid" @click="applyPatternGrid(o)"
+              title="Load this pattern's chord grid (chords + key + meter) so the drone follows it">grid ⟳</button>
             <button class="ovdel" @click="removeOverlay(i)" title="Remove this pattern">×</button>
           </div>
         </template>
@@ -322,6 +349,36 @@ onUnmounted(() => stop())
       </TransportBar>
       <!-- clearance so the grid can scroll out from under the fixed bar -->
       <div class="transport-clearance"></div>
+
+      <!-- pattern picker modal: all "pattern"-tagged songs, searchable, with their
+           ADDITIONAL tags (drum / bass / blues / …) and length; click to stack -->
+      <div v-if="pickerOpen" class="patmodal-veil" @mousedown.self="pickerOpen = false" @keydown="onPickerKey">
+        <div class="patmodal">
+          <div class="pm-head">
+            <strong>Patterns</strong>
+            <input class="pm-search" v-model="pickerQuery" v-focus placeholder="filter by name or tag (drum, blues…)"
+              @keydown.esc="pickerOpen = false" />
+            <button class="pm-close" @click="pickerOpen = false" title="Close">×</button>
+          </div>
+          <div v-if="!pickerFiltered.length" class="muted small pm-empty">No pattern matches.</div>
+          <ul class="pm-list">
+            <li v-for="d in pickerFiltered" :key="d.id" class="pm-item" :class="{ added: isStacked(d.id) }">
+              <button class="pm-add" :disabled="isStacked(d.id)" @click="addOverlay(d.id)"
+                :title="isStacked(d.id) ? 'Already in the stack' : 'Add to the stack'">
+                {{ isStacked(d.id) ? '✓' : '+' }}
+              </button>
+              <span class="pm-meta" @click="!isStacked(d.id) && addOverlay(d.id)">
+                <span class="pm-title">{{ d.title }}</span>
+                <span class="pm-tags">
+                  <span v-for="t in extraTags(d)" :key="t" class="pm-tag">{{ t }}</span>
+                  <span v-if="!extraTags(d).length" class="muted small">no extra tags</span>
+                </span>
+              </span>
+              <span class="pm-len muted">{{ d.bars }} bars</span>
+            </li>
+          </ul>
+        </div>
+      </div>
 
       <!-- header: name + key -->
       <div class="toolbar">
@@ -406,6 +463,40 @@ onUnmounted(() => stop())
 .ovrow input[type=range] { width: 110px; }
 .ovrow .ovdel { background: none; border: none; color: var(--muted); font-size: 15px; cursor: pointer; padding: 0 4px; }
 .ovrow .ovdel:hover { color: #e2555a; }
+.ovrow .ovgrid { background: none; border: 1px solid var(--border); border-radius: 6px; color: var(--muted);
+  font-size: 11px; padding: 2px 7px; cursor: pointer; }
+.ovrow .ovgrid:hover { color: var(--accent); border-color: var(--accent); }
+/* "+ pattern" button in the bar */
+.patbtn { background: var(--card); border: 1px solid var(--border); border-radius: 7px;
+  color: var(--muted); padding: 4px 10px; font-size: 12px; cursor: pointer; }
+.patbtn:hover { color: var(--fg); border-color: var(--accent); }
+.patcount { margin-left: 5px; min-width: 15px; height: 15px; padding: 0 3px; display: inline-block;
+  font-size: 10px; line-height: 15px; text-align: center; border-radius: 8px;
+  background: var(--accent); color: #1a1a1a; font-weight: 700; }
+/* pattern picker modal */
+.patmodal-veil { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.45);
+  display: flex; align-items: center; justify-content: center; }
+.patmodal { width: min(560px, 92vw); max-height: 70vh; display: flex; flex-direction: column;
+  background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(0,0,0,.5); padding: 14px; }
+.pm-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.pm-search { flex: 1; background: var(--bg); border: 1px solid var(--border); color: var(--fg);
+  border-radius: 7px; padding: 6px 10px; }
+.pm-close { background: none; border: none; color: var(--muted); font-size: 20px; cursor: pointer; }
+.pm-close:hover { color: var(--fg); }
+.pm-empty { padding: 8px 2px; }
+.pm-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+.pm-item { display: flex; align-items: center; gap: 10px; padding: 7px 6px; border-radius: 8px; }
+.pm-item:hover { background: var(--border); }
+.pm-item.added { opacity: .55; }
+.pm-add { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--accent);
+  background: none; color: var(--accent); font-size: 15px; cursor: pointer; }
+.pm-add:disabled { border-color: var(--border); color: var(--muted); cursor: default; }
+.pm-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; cursor: pointer; }
+.pm-title { color: var(--fg); font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pm-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.pm-tag { font-size: 11px; padding: 1px 8px; border-radius: 9px; border: 1px solid var(--border); color: var(--muted); }
+.pm-len { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
 .bpb { width: 46px; text-align: center; background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 3px 4px; }
 /* clearance so the grid can scroll clear of the fixed bar */
 .transport-clearance { height: 150px; }
