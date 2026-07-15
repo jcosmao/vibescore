@@ -342,7 +342,17 @@ export function createBacking(pb) {
     for (const k in trackVol) delete trackVol[k]
     for (const k in trackMuted) delete trackMuted[k]
     for (const k in trackSolo) delete trackSolo[k]
-    trackOrder.value = []
+    // Seed the track list from the NEW song synchronously (the seeding watch only
+    // flushes later): loadSong picks the source right after this reset, and an
+    // empty trackOrder here made hasBacking read false — so a queued/play-now song
+    // with a backing track started MIDI while the bar showed Track.
+    const list = (pb.props.song?.backing_tracks || []).slice().sort((a, b) => a.sort - b.sort)
+    trackOrder.value = list.map((t) => t.id)
+    for (const t of list) {
+      trackName[t.id] = t.name
+      trackVol[t.id] = t.volume
+      trackMuted[t.id] = t.muted
+    }
     pb.offset.value = 0
     pb.trackBpm.value = 120
     masterVol.value = 1
