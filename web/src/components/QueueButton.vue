@@ -2,8 +2,21 @@
 // The playlist (queue) button + popover, dropped into both PlayerBar and the song
 // page's transport so the queue is reachable app-wide. Lists the queued songs with
 // drag-reorder (⠿), remove (×), click-to-play, and the current song highlighted.
+// Clicking an item's title plays it AND opens its song sheet; the ▶ button plays
+// in the background without leaving the current page.
 import { ref, onMounted, onUnmounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { queue, queueIndex, playQueueAt, removeFromQueue, moveInQueue, clearQueue, player } from '../player.js'
+
+const router = useRouter()
+// play the item and switch to its song sheet (the title click)
+function playAndOpen(i) {
+  const it = queue[i]
+  if (!it) return
+  playQueueAt(i)
+  open.value = false
+  router.push({ name: 'song', params: { id: it.id } })
+}
 
 const open = ref(false)
 const dragIdx = ref(null)
@@ -64,7 +77,7 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
             <svg v-if="isCurrent(i)" class="qico eq" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="10" width="3" height="10"/><rect x="10.5" y="5" width="3" height="15"/><rect x="17" y="13" width="3" height="7"/></svg>
             <svg v-else class="qico" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 5 19 12 7 19"/></svg>
           </button>
-          <span class="qmeta" @click="playQueueAt(i)">
+          <span class="qmeta" @click="playAndOpen(i)" title="Play + open the song sheet">
             <span class="qname">{{ q.title || 'Untitled' }}</span>
             <span v-if="q.artist" class="qartist">{{ q.artist }}</span>
           </span>

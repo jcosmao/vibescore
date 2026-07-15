@@ -292,8 +292,8 @@ const pageInfo = () => {
       <span class="col-key">Key</span>
       <span class="num col-tempo" @click="setSort('tempo')" style="cursor:pointer">Tempo</span>
       <span class="num col-time">Time</span>
-      <span class="col-enqueue"></span>
       <span class="col-tags">Tags</span>
+      <span class="col-enqueue"></span>
     </div>
     <div v-if="loading && !result.songs.length" class="state">Loading…</div>
     <div v-else-if="!result.songs.length" class="state">
@@ -317,12 +317,6 @@ const pageInfo = () => {
       <span class="muted col-key">{{ song.key || '—' }}</span>
       <span class="num col-tempo">{{ song.tempo_bpm || '—' }}</span>
       <span class="num col-time">{{ song.time_signatures || '—' }}</span>
-      <span class="col-enqueue" @click.stop>
-        <button class="enq" :class="{ done: justQueued === song.id }" @click="addToQueue(song)"
-          :title="justQueued === song.id ? 'Added to the playlist' : 'Add to playlist (plays after the current song)'">
-          {{ justQueued === song.id ? '✓' : '+♪' }}
-        </button>
-      </span>
       <span class="col-tags" @click.stop>
         <span v-for="t in song.tags" :key="t" class="stag">
           {{ t }}<button v-if="auth.canWrite" class="stag-x" @click="removeTag(song, t)" title="Remove tag">×</button>
@@ -339,6 +333,12 @@ const pageInfo = () => {
           />
           <button v-else class="stag-add" @click="editingTagsId = song.id" title="Add tag">+</button>
         </template>
+      </span>
+      <span class="col-enqueue" @click.stop>
+        <button class="enq" :class="{ done: justQueued === song.id }" @click="addToQueue(song)"
+          :title="justQueued === song.id ? 'Added to the playlist' : 'Add to playlist (plays after the current song)'">
+          {{ justQueued === song.id ? '✓' : '+♪' }}
+        </button>
       </span>
     </div>
   </div>
