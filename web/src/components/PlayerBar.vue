@@ -25,6 +25,13 @@ const {
 
 // spinner on Play while the backing audio or the MIDI engine is still loading.
 const busy = computed(() => loading.value || midiLoading.value)
+// The bar also shows when the playlist has songs but nothing is loaded yet: the
+// play button then starts the queue from the top (next() with no current song
+// plays item 0).
+function onPlay() {
+  if (!player.hasSong && queue.length) { next(); return }
+  togglePlay()
+}
 
 // where the song label links: the current song's own page (or its share page).
 const songLink = computed(() => {
@@ -35,13 +42,15 @@ const songLink = computed(() => {
 </script>
 
 <template>
-  <TransportBar v-if="player.hasSong" :bar-class="'mode-' + source">
-    <!-- line 1: what's playing (links back to the song page) -->
+  <TransportBar v-if="player.hasSong || queue.length" :bar-class="'mode-' + source">
+    <!-- line 1: what's playing (links back to the song page); with nothing loaded
+         yet (queue only), a hint that play starts the playlist -->
     <div class="nprow">
       <RouterLink v-if="songLink" class="nowplaying" :to="songLink" :title="'Open ' + player.currentTitle">
         <span class="np-title">{{ player.currentTitle || 'Now playing' }}</span>
         <span v-if="player.currentArtist" class="np-artist">— {{ player.currentArtist }}</span>
       </RouterLink>
+      <span v-else class="np-idle muted">Playlist — {{ queue.length }} song{{ queue.length > 1 ? 's' : '' }} · press play</span>
     </div>
     <!-- line 2: the controls -->
     <div class="ctlrow">
@@ -51,7 +60,7 @@ const songLink = computed(() => {
             <polygon points="19 20 9 12 19 4 19 20" /><line x1="5" y1="19" x2="5" y2="5" />
           </svg>
         </IconToggle>
-        <PlayButton :playing="playing" :busy="busy" @click="togglePlay"
+        <PlayButton :playing="playing" :busy="busy" @click="onPlay"
           title="Play / Pause — Space" />
         <IconToggle round :disabled="queueIndex < 0 || queueIndex + 1 >= queue.length" @click="next" title="Next in playlist">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -104,6 +113,7 @@ const songLink = computed(() => {
 .np-title { color: var(--fg); font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .np-artist { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nowplaying:hover .np-title { color: var(--accent); }
+.np-idle { font-size: 13px; }
 .ctlrow { flex-basis: 100%; display: flex; align-items: center; gap: 12px; min-width: 0; }
 .ctlrow .vsep { width: 1px; align-self: stretch; background: var(--border); flex: none; }
 .mrgroup { display: inline-flex; align-items: center; gap: 6px; flex: none; }

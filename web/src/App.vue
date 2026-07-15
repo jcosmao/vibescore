@@ -3,7 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { prefetchSoundfont } from './api.js'
 import { auth, loadAuth } from './auth.js'
-import { initPlayer, player } from './player.js'
+import { initPlayer, player, queue } from './player.js'
 import PlayerBar from './components/PlayerBar.vue'
 
 // Create the global background player once, here in the app root's setup, so the
@@ -46,7 +46,8 @@ const patternsTab = computed(() => route.path === '/' && route.query.category ==
 const onCurrentSongPage = computed(() =>
   (route.name === 'song' && String(route.params.id) === String(player.currentSongId)) ||
   (route.name === 'share' && route.params.token === player.currentPublicToken && !!player.currentPublicToken))
-const showPlayerBar = computed(() => player.hasSong && !onCurrentSongPage.value)
+// visible when something is loaded OR the playlist has songs waiting to be played
+const showPlayerBar = computed(() => (player.hasSong || queue.length > 0) && !onCurrentSongPage.value)
 const starredTab = computed(() => route.path === '/' && route.query.starred === '1' && !patternsTab.value)
 const allTab = computed(() => route.path === '/' && route.query.starred !== '1' && !patternsTab.value)
 </script>
