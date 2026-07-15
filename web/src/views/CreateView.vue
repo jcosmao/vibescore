@@ -11,6 +11,7 @@ import { useChordTiles } from '../chordTiles.js'
 import { chordShape } from '../chordlib.js'
 import ChordDiagram from '../components/ChordDiagram.vue'
 import Knob from '../components/Knob.vue'
+import PedalBoard, { PEDAL_DEF } from '../components/PedalBoard.vue'
 import { GM_NAMES } from '../midiPlayer.js'
 import TransportBar from '../components/transport/TransportBar.vue'
 import PlayButton from '../components/transport/PlayButton.vue'
@@ -127,17 +128,29 @@ const patternList = ref([])   // [{id, title, bars, tags}] — songs tagged "pat
 const overlays = ref([])      // [{ id, title, vol, data: {drums,notes,beats}|null, err }]
 
 // default per-overlay mixer strip: fingered bass, centred, a touch of reverb
-const MIX_DEF = { prog: 33, pan: 0, rev: 0.3, cho: 0 }
+const MIX_DEF = { prog: 33, pan: 0, rev: 0.3, cho: 0, oct: 0 }
 function persistOverlays() {
   localStorage.setItem('createOverlays', JSON.stringify(
-    overlays.value.map((o) => ({ id: o.id, vol: o.vol, mute: o.mute, mix: o.mix }))))
+    overlays.value.map((o) => ({ id: o.id, vol: o.vol, mute: o.mute, solo: o.solo, mix: o.mix, pedal: o.pedal }))))
+}
+// which overlay's pedalboard is open (id), like the song mixer's FX button
+const pedalOpenId = ref(null)
+function pedalActive(o) {
+  const p = o.pedal
+  return !!p && Object.keys(PEDAL_DEF).some((k) => p[k] && p[k].on)
+}
+function patchOverlayPedal(o, stage, part) {
+  const cur = o.pedal || JSON.parse(JSON.stringify(PEDAL_DEF))
+  o.pedal = { ...cur, [stage]: { ...cur[stage], ...part } }
+  persistOverlays()
 }
 async function addOverlay(id, vol = 1, applyGrid = true, saved = null) {
   const song = patternList.value.find((s) => String(s.id) === String(id))
   if (!song || overlays.value.some((o) => String(o.id) === String(id))) return
   const row = {
     id: song.id, title: song.title, vol, data: null, err: '',
-    mute: !!(saved && saved.mute), mix: { ...MIX_DEF, ...(saved && saved.mix) },
+    mute: !!(saved && saved.mute), solo: !!(saved && saved.solo),
+    mix: { ...MIX_DEF, ...(saved && saved.mix) }, pedal: (saved && saved.pedal) || null,
   }
   overlays.value.push(row)
   persistOverlays()
@@ -186,8 +199,14 @@ const pickerFiltered = computed(() => {
 function isStacked(id) { return overlays.value.some((o) => String(o.id) === String(id)) }
 function onPickerKey(e) { if (e.key === 'Escape') pickerOpen.value = false }
 // what the player consumes each beat: only the successfully loaded overlays
-const activeOverlays = computed(() =>
-  overlays.value.filter((o) => o.data).map((o) => ({ ...o.data, vol: o.vol, mute: o.mute, mix: o.mix })))
+// solo semantics like the song mixer: any solo -> only soloed strips sound
+const activeOverlays = computed(() => {
+  const anySolo = overlays.value.some((o) => o.solo)
+  return overlays.value.filter((o) => o.data).map((o) => ({
+    ...o.data, vol: o.vol, mix: o.mix, pedal: o.pedal,
+    mute: o.mute || (anySolo && !o.solo),
+  }))
+})
 onMounted(async () => {
   try { patternList.value = (await searchSongs({ tag: ['pattern'], limit: 200, sort: 'title' })).songs } catch { /* none */ }
   // restore the saved stack (ids + volumes)
@@ -314,8 +333,19 @@ onUnmounted(() => stop())
                reverb+chorus sends / instrument for melodic patterns) + the drone -->
           <div class="secstrip ovrow" v-for="(o, i) in overlays" :key="o.id">
             <button class="chbtn" :class="{ on: o.mute }" @click="o.mute = !o.mute; persistOverlays()" title="Mute">M</button>
+            <button class="chbtn solo" :class="{ on: o.solo }" @click="o.solo = !o.solo; persistOverlays()" title="Solo">S</button>
             <span class="muted small ovname" :title="o.title">{{ o.title }}</span>
             <template v-if="o.data">
+              <select v-if="o.data.notes.length" class="ovinst" :value="o.mix.prog"
+                @change="o.mix = { ...o.mix, prog: Number($event.target.value) }; persistOverlays()"
+                title="Instrument (soundfont)">
+                <option v-for="(nm, p) in GM_NAMES" :key="p" :value="p">{{ nm }}</option>
+              </select>
+              <span v-if="o.data.notes.length" class="ovoct" :title="'Octave ' + (o.mix.oct > 0 ? '+' + o.mix.oct : o.mix.oct)">
+                <button @click="o.mix = { ...o.mix, oct: Math.max(-2, (o.mix.oct || 0) - 1) }; persistOverlays()" :disabled="o.mix.oct <= -2">−</button>
+                <b>{{ o.mix.oct || 0 }}</b>
+                <button @click="o.mix = { ...o.mix, oct: Math.min(2, (o.mix.oct || 0) + 1) }; persistOverlays()" :disabled="o.mix.oct >= 2">+</button>
+              </span>
               <input type="range" min="0" max="1.5" step="0.05" v-model.number="o.vol" @change="persistOverlays"
                 :title="'Volume ' + Math.round(o.vol * 100) + '%'" />
               <Knob :model-value="o.mix.pan" @update:model-value="o.mix = { ...o.mix, pan: $event }; persistOverlays()"
@@ -324,11 +354,9 @@ onUnmounted(() => stop())
                 :min="0" :max="1" :default="0.3" color="var(--deg-2)" title="Reverb send" />
               <Knob :model-value="o.mix.cho" @update:model-value="o.mix = { ...o.mix, cho: $event }; persistOverlays()"
                 :min="0" :max="1" :default="0" color="var(--deg-1)" title="Chorus send" />
-              <select v-if="o.data.notes.length" class="ovinst" :value="o.mix.prog"
-                @change="o.mix = { ...o.mix, prog: Number($event.target.value) }; persistOverlays()"
-                title="Instrument (soundfont)">
-                <option v-for="(nm, p) in GM_NAMES" :key="p" :value="p">{{ nm }}</option>
-              </select>
+              <button class="chbtn fxbtn" :class="{ on: pedalActive(o), open: pedalOpenId === o.id }"
+                @click="pedalOpenId = pedalOpenId === o.id ? null : o.id"
+                :title="'Pedalboard — comp/drive/tube/mod/eq/vol/delay/reverb insert' + (pedalActive(o) ? ' (on)' : '')">FX</button>
               <span class="muted small">{{ o.data.beats }} beats ≈ {{ Math.ceil(o.data.beats / (cur.beatsPerBar || 4)) }} bars</span>
             </template>
             <span v-else-if="o.err" class="muted small drumerr">⚠ {{ o.err }}</span>
@@ -336,6 +364,10 @@ onUnmounted(() => stop())
             <button v-if="o.data && o.data.notes.length" class="ovgrid" @click="applyPatternGrid(o)"
               title="Load this pattern's chord grid (chords + key + meter) so the drone follows it">grid ⟳</button>
             <button class="ovdel" @click="removeOverlay(i)" title="Remove this pattern">×</button>
+          </div>
+          <!-- the open strip's pedalboard: the same board as the song mixer -->
+          <div class="secstrip ovfxrow" v-for="o in overlays.filter((x) => x.id === pedalOpenId && x.data)" :key="'fx' + o.id">
+            <PedalBoard :cfg="o.pedal || PEDAL_DEF" @patch="(st, part) => patchOverlayPedal(o, st, part)" />
           </div>
           <!-- the drone as a strip in the same mixer (full sound design in the gear panel) -->
           <div class="secstrip ovrow" v-if="overlays.length">
@@ -502,6 +534,15 @@ onUnmounted(() => stop())
 .ovrow .chbtn { width: 22px; height: 22px; padding: 0; font-size: 11px; font-weight: 700;
   border: 1px solid var(--border); border-radius: 5px; background: var(--card); color: var(--muted); cursor: pointer; }
 .ovrow .chbtn.on { color: #e2555a; border-color: #e2555a; }
+.ovrow .chbtn.solo.on { color: var(--accent); border-color: var(--accent); }
+.ovrow .fxbtn { width: auto; padding: 0 7px; font-size: 10px; letter-spacing: .3px; }
+.ovrow .fxbtn.on { color: var(--accent); border-color: var(--accent); }
+.ovrow .fxbtn.open { border-color: var(--accent); }
+.ovrow .ovoct { display: inline-flex; align-items: center; gap: 3px; }
+.ovrow .ovoct button { width: 18px; height: 18px; padding: 0; font-size: 12px; line-height: 1;
+  border: 1px solid var(--border); border-radius: 4px; background: var(--card); color: var(--muted); cursor: pointer; }
+.ovrow .ovoct b { min-width: 14px; text-align: center; font-size: 11px; color: var(--fg); }
+.ovfxrow { overflow-x: auto; }
 .ovrow .ovinst { max-width: 150px; background: var(--card); color: var(--fg);
   border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; font-size: 12px; }
 .ovrow .ovgrid { background: none; border: 1px solid var(--border); border-radius: 6px; color: var(--muted);

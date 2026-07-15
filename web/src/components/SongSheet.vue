@@ -9,6 +9,7 @@ import SyncEditor from './SyncEditor.vue'
 import WaveSeek from './WaveSeek.vue'
 import TransportBar from './transport/TransportBar.vue'
 import QueueButton from './QueueButton.vue'
+import PedalBoard, { PEDAL_DEF } from './PedalBoard.vue'
 import PlayButton from './transport/PlayButton.vue'
 import IconToggle from './transport/IconToggle.vue'
 import TempoStepper from './transport/TempoStepper.vue'
@@ -738,16 +739,6 @@ function pickOverride(tid) { bindOverride(overridePickCh.value, tid); closeOverr
 // pedalboard per channel (comp -> drive -> tube -> mod -> eq -> vol ->
 // delay + reverb): FX button opens it
 const pedalOpenG = ref(null)
-const PEDAL_DEF = {
-  comp: { on: false, amount: 50, sustain: 40 },
-  drive: { on: false, drive: 50, tone: 60, level: 50 },
-  tube: { on: false, drive: 50, tone: 60, level: 50 },
-  mod: { on: false, type: 'chorus', rate: 40, depth: 50, mix: 35 },
-  eq: { on: false, bass: 50, mid: 50, treble: 50 },
-  vol: { on: false, level: 50 },
-  delay: { on: false, time: 45, fb: 35, mix: 35 },
-  reverb: { on: false, type: 'hall', size: 50, mix: 35 },
-}
 function pedalCfg(ch) { return ch.pedal || PEDAL_DEF }
 function pedalActive(ch) {
   const p = ch.pedal
@@ -1268,107 +1259,8 @@ function tokenizeRow(row) {
           <button @click="onSavePreset(ch)" title="Save this track's instrument + fx as a preset">Save…</button>
           <button v-if="presetSel" class="del" @click="onDeletePreset()" title="Delete the selected preset">×</button>
         </div>
-        <!-- pedal cards, in signal-chain order -->
-        <div class="fxpedals">
-          <span class="fxpedal" :class="{ on: pedalCfg(ch).comp.on }">
-            <button class="fxhead" @click="patchPedal(ch, 'comp', { on: !pedalCfg(ch).comp.on })"
-              title="Compressor / sustainer">Comp</button>
-            <span class="fxknobs">
-              <span class="fxk"><Knob :model-value="pedalCfg(ch).comp.amount" @update:model-value="patchPedal(ch, 'comp', { amount: $event })"
-                :min="0" :max="100" :default="50" color="var(--deg-3)" title="Comp — squash amount" /><b>Comp</b></span>
-              <span class="fxk"><Knob :model-value="pedalCfg(ch).comp.sustain" @update:model-value="patchPedal(ch, 'comp', { sustain: $event })"
-                :min="0" :max="100" :default="40" color="var(--deg-6)" title="Sustain — longer tail + lift" /><b>Sust</b></span>
-            </span>
-          </span>
-          <span class="fxpedal" :class="{ on: pedalCfg(ch).drive.on }">
-            <button class="fxhead" @click="patchPedal(ch, 'drive', { on: !pedalCfg(ch).drive.on })"
-              title="Drive — boost/crunch overdrive">Drive</button>
-            <span class="fxknobs">
-              <span class="fxk"><Knob :model-value="pedalCfg(ch).drive.drive" @update:model-value="patchPedal(ch, 'drive', { drive: $event })"
-                :min="0" :max="100" :default="50" color="var(--deg-4)" title="Drive — saturation amount" /><b>Drive</b></span>
-              <span class="fxk"><Knob :model-value="pedalCfg(ch).drive.tone" @update:model-value="patchPedal(ch, 'drive', { tone: $event })"
-                :min="0" :max="100" :default="60" color="var(--deg-2)" title="Tone — lowpass (left = darker)" /><b>Tone</b></span>
-              <span class="fxk"><Knob :model-value="pedalCfg(ch).drive.level" @update:model-value="patchPedal(ch, 'drive', { level: $event })"
-                :min="0" :max="100" :default="50" color="var(--deg-1)" title="Level — output volume (50 = unity)" /><b>Level</b></span>
-            </span>
-          </span>
-          <span class="fxpedal" :class="{ on: pedalCfg(ch).tube.on }">
-            <button class="fxhead" @click="patchPedal(ch, 'tube', { on: !pedalCfg(ch).tube.on })"
-              title="Tube — warm asymmetric saturation">Tube</button>
-            <span class="fxknobs">
-              <span class="fxk"><Knob :model-value="pedalCfg(ch).tube.drive" @update:model-value="patchPedal(ch, 'tube', { drive: $event })"
-                :min="0" :max="100" :default="50" color="var(--deg-0)" title="Tube drive — warmth amount" /><b>Drive</b></span>
-              <span class="fxk"><Knob :model-value="pedalCfg(ch).tube.tone" @update:model-value="patchPedal(ch, 'tube', { tone: $event })"
-                :min="0" :max="100" :default="60" color="var(--deg-2)" title="Tone — lowpass (left = darker)" /><b>Tone</b></span>
-              <span class="fxk"><Knob :model-value="pedalCfg(ch).tube.level" @update:model-value="patchPedal(ch, 'tube', { level: $event })"
-                :min="0" :max="100" :default="50" color="var(--deg-1)" title="Level — output volume (50 = unity)" /><b>Level</b></span>
-            </span>
-          </span>
-          <span class="fxpedal" :class="{ on: pedalCfg(ch).mod.on }">
-            <button class="fxhead" @click="patchPedal(ch, 'mod', { on: !pedalCfg(ch).mod.on })"
-              title="Modulation — chorus / tremolo / phaser">Mod</button>
-            <select class="fxtsel" :value="pedalCfg(ch).mod.type" @change="patchPedal(ch, 'mod', { type: $event.target.value })" title="Modulation type">
-              <option value="chorus">Chorus</option>
-              <option value="tremolo">Tremolo</option>
-              <option value="phaser">Phaser</option>
-            </select>
-            <span class="fxknobs">
-              <span class="fxk"><Knob :model-value="pedalCfg(ch).mod.rate" @update:model-value="patchPedal(ch, 'mod', { rate: $event })"
-                :min="0" :max="100" :default="40" color="var(--deg-5)" title="Rate — LFO speed 0.1 .. 8 Hz" /><b>Rate</b></span>
-              <span class="fxk"><Knob :model-value="pedalCfg(ch).mod.depth" @update:model-value="patchPedal(ch, 'mod', { depth: $event })"
-                :min="0" :max="100" :default="50" color="var(--deg-4)" title="Depth — modulation amount" /><b>Depth</b></span>
-              <span class="fxk"><Knob :model-value="pedalCfg(ch).mod.mix" @update:model-value="patchPedal(ch, 'mod', { mix: $event })"
-                :min="0" :max="100" :default="35" color="var(--deg-1)" title="Mix — wet level" /><b>Mix</b></span>
-            </span>
-          </span>
-          <span class="fxpedal" :class="{ on: pedalCfg(ch).eq.on }">
-            <button class="fxhead" @click="patchPedal(ch, 'eq', { on: !pedalCfg(ch).eq.on })"
-              title="3-band EQ — bass / mid / treble">EQ</button>
-            <span class="fxknobs">
-              <span class="fxk"><Knob :model-value="pedalCfg(ch).eq.bass" @update:model-value="patchPedal(ch, 'eq', { bass: $event })"
-                :min="0" :max="100" :default="50" color="var(--deg-0)" title="Bass — low shelf ±15 dB (50 = flat)" /><b>Bass</b></span>
-              <span class="fxk"><Knob :model-value="pedalCfg(ch).eq.mid" @update:model-value="patchPedal(ch, 'eq', { mid: $event })"
-                :min="0" :max="100" :default="50" color="var(--deg-2)" title="Mid — 1 kHz peak ±15 dB (50 = flat)" /><b>Mid</b></span>
-              <span class="fxk"><Knob :model-value="pedalCfg(ch).eq.treble" @update:model-value="patchPedal(ch, 'eq', { treble: $event })"
-                :min="0" :max="100" :default="50" color="var(--deg-3)" title="Treble — high shelf ±15 dB (50 = flat)" /><b>Treble</b></span>
-            </span>
-          </span>
-          <span class="fxpedal" :class="{ on: pedalCfg(ch).vol.on }">
-            <button class="fxhead" @click="patchPedal(ch, 'vol', { on: !pedalCfg(ch).vol.on })"
-              title="Volume pedal — the deliberate boost">Vol</button>
-            <span class="fxknobs">
-              <span class="fxk"><Knob :model-value="pedalCfg(ch).vol.level" @update:model-value="patchPedal(ch, 'vol', { level: $event })"
-                :min="0" :max="100" :default="50" color="var(--deg-3)" title="Volume — 50 = unity, up to 2x" /><b>Level</b></span>
-            </span>
-          </span>
-          <span class="fxpedal" :class="{ on: pedalCfg(ch).delay.on }">
-            <button class="fxhead" @click="patchPedal(ch, 'delay', { on: !pedalCfg(ch).delay.on })"
-              title="Feedback echo">Delay</button>
-            <span class="fxknobs">
-              <span class="fxk"><Knob :model-value="pedalCfg(ch).delay.time" @update:model-value="patchPedal(ch, 'delay', { time: $event })"
-                :min="0" :max="100" :default="45" color="var(--deg-5)" title="Time — 60 ms .. 800 ms" /><b>Time</b></span>
-              <span class="fxk"><Knob :model-value="pedalCfg(ch).delay.fb" @update:model-value="patchPedal(ch, 'delay', { fb: $event })"
-                :min="0" :max="100" :default="35" color="var(--deg-0)" title="Feedback — repeats" /><b>FB</b></span>
-              <span class="fxk"><Knob :model-value="pedalCfg(ch).delay.mix" @update:model-value="patchPedal(ch, 'delay', { mix: $event })"
-                :min="0" :max="100" :default="35" color="var(--deg-1)" title="Mix — echo level" /><b>Mix</b></span>
-            </span>
-          </span>
-          <span class="fxpedal" :class="{ on: pedalCfg(ch).reverb.on }">
-            <button class="fxhead" @click="patchPedal(ch, 'reverb', { on: !pedalCfg(ch).reverb.on })"
-              title="Convolution reverb">Reverb</button>
-            <select class="fxtsel" :value="pedalCfg(ch).reverb.type" @change="patchPedal(ch, 'reverb', { type: $event.target.value })" title="Reverb type">
-              <option value="hall">Hall</option>
-              <option value="plate">Plate</option>
-              <option value="spring">Spring</option>
-            </select>
-            <span class="fxknobs">
-              <span class="fxk"><Knob :model-value="pedalCfg(ch).reverb.size" @update:model-value="patchPedal(ch, 'reverb', { size: $event })"
-                :min="0" :max="100" :default="50" color="var(--deg-2)" title="Size — room 0.4 s .. hall 4 s" /><b>Size</b></span>
-              <span class="fxk"><Knob :model-value="pedalCfg(ch).reverb.mix" @update:model-value="patchPedal(ch, 'reverb', { mix: $event })"
-                :min="0" :max="100" :default="35" color="var(--deg-6)" title="Mix — wet level" /><b>Mix</b></span>
-            </span>
-          </span>
-        </div>
+        <!-- pedal cards, in signal-chain order (shared with /create) -->
+        <PedalBoard :cfg="pedalCfg(ch)" @patch="(st, part) => patchPedal(ch, st, part)" />
       </div>
       </template>
       <div class="trow"><button @click="midiUnmuteAll">Unmute all</button></div>
@@ -2128,23 +2020,7 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .midi-mixer .fxbtn.open { border-color: var(--accent); }
 .midi-mixer .fxrow { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; margin: 0 0 2px 42px;
   background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
-/* pedal cards in signal-chain order: header toggle on top, knobs below */
-.midi-mixer .fxpedals { display: flex; align-items: stretch; gap: 8px; flex-wrap: nowrap;
-  overflow-x: auto; padding-bottom: 4px; }
-.midi-mixer .fxpedal { display: inline-flex; flex-direction: column; align-items: stretch; gap: 6px;
-  padding: 6px 8px 5px; min-width: 74px; flex: 0 0 auto;
-  border: 1px solid var(--border); border-radius: 8px; opacity: 0.55; background: var(--card); }
-.midi-mixer .fxpedal.on { opacity: 1; border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-.midi-mixer .fxhead { border: none; border-radius: 6px; padding: 2px 8px; cursor: pointer;
-  font-size: 11px; font-weight: 700; letter-spacing: .3px; text-align: center;
-  background: color-mix(in srgb, var(--border) 55%, transparent); color: var(--muted); }
-.midi-mixer .fxpedal.on .fxhead { background: var(--accent); color: #1a1a1a; }
-/* type selector inside a pedal card (mod type, reverb type) */
-.midi-mixer .fxtsel { background: var(--bg); color: var(--fg); border: 1px solid var(--border);
-  border-radius: 6px; padding: 1px 3px; font-size: 10px; text-align: center; }
-.midi-mixer .fxknobs { display: flex; justify-content: center; gap: 10px; }
-.midi-mixer .fxrow .fxk { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; }
-.midi-mixer .fxrow .fxk b { font-size: 10px; color: var(--muted); font-weight: 600; }
+/* (the pedal-card styles live in PedalBoard.vue with the markup) */
 /* channel presets picker (instrument + fx bundles, global) */
 .midi-mixer .fxpresets { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 .midi-mixer .fxpresets .fxpsel { max-width: 150px; background: var(--bg); color: var(--fg);

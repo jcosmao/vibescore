@@ -10,8 +10,7 @@
 // only needs to groove, not to sound like a record.
 import * as Tone from 'tone'
 import { BasicMIDI } from 'spessasynth_core'
-import { WorkletSynthesizer } from 'spessasynth_lib'
-import { ensureWorklet } from './midiPlayer.js'
+import { createMidiPlayer } from './midiPlayer.js'
 import { songMidiUrl, generateMidi, fetchSoundfont } from './api.js'
 
 // parsePattern(ArrayBuffer) -> { drums, notes, beats }
@@ -61,34 +60,45 @@ export async function fetchPattern(id) {
   return pat
 }
 
-// createPatternSynth() -> the REAL synth for the pattern overlays: the same
-// spessasynth + soundfont engine the song pages use, so drums sound like drums
-// and bass like bass (the Tone-primitive kit below is only a fallback when no
-// soundfont is available). It runs on its OWN native AudioContext (Tone's is a
-// standardized-audio-context wrapper the AudioWorkletNode rejects); the caller
-// bridges the two clocks with `now()` and schedules via the {time} option.
-// Channel 9 = GM percussion; channel 0 carries the melodic notes (fingered bass).
+// Build a tiny in-memory SMF that touches channels 0..10 (one silent note each)
+// so createMidiPlayer registers every channel the overlays may use — the player
+// derives its channel list from the file.
+function makeChannelsMidi() {
+  const PPQ = 480
+  const bytes = []
+  const vlq = (n) => { const b = [n & 0x7f]; for (n >>= 7; n; n >>= 7) b.unshift(0x80 | (n & 0x7f)); return b }
+  for (let ch = 0; ch <= 10; ch++) {
+    bytes.push(...vlq(0), 0x90 | ch, 60, 1, ...vlq(1), 0x80 | ch, 60, 0)
+  }
+  bytes.push(...vlq(0), 0xff, 0x2f, 0x00)
+  const track = new Uint8Array(bytes)
+  const head = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, PPQ >> 8, PPQ & 0xff,
+    0x4d, 0x54, 0x72, 0x6b, (track.length >> 24) & 0xff, (track.length >> 16) & 0xff, (track.length >> 8) & 0xff, track.length & 0xff]
+  const out = new Uint8Array(head.length + track.length)
+  out.set(head); out.set(track, head.length)
+  return out.buffer
+}
+
+// createPatternSynth() -> the SAME engine as the song pages: a full
+// createMidiPlayer (spessasynth + soundfont + the master mastering chain + the
+// per-channel mixer and FX pedalboards), fed a tiny generated MIDI that declares
+// channels 0..10 — its sequencer is simply never started; the create grid
+// schedules noteOn/noteOff itself via the {time} option. It runs on its OWN
+// native AudioContext (Tone's is a standardized-audio-context wrapper the
+// AudioWorkletNode rejects); the caller bridges the two clocks with `now()`.
+// Channel 9 = GM percussion; each melodic overlay gets its own channel.
 let patCtx = null
 export async function createPatternSynth() {
   if (!patCtx) patCtx = new AudioContext()
   const ctx = patCtx
   try { await ctx.resume() } catch { /* ignore */ }
-  await ensureWorklet(ctx)
-  const synth = new WorkletSynthesizer(ctx)
-  await synth.isReady
-  // slice(): addSoundBank transfers/detaches the buffer; keep the cache intact.
-  await synth.soundBankManager.addSoundBank((await fetchSoundfont()).slice(0), 'patterns')
-  // own brickwall so a loud kit + bass can't clip the destination
-  const limiter = ctx.createDynamicsCompressor()
-  limiter.threshold.value = -10; limiter.knee.value = 6; limiter.ratio.value = 12
-  limiter.attack.value = 0.003; limiter.release.value = 0.25
-  synth.connect(limiter)
-  limiter.connect(ctx.destination)
+  const player = await createMidiPlayer(makeChannelsMidi(), await fetchSoundfont(), ctx)
+  const synth = player.synth
   const v127 = (v) => Math.max(1, Math.min(127, Math.round(v * 127)))
-  const cc127 = (v) => Math.max(0, Math.min(127, Math.round(v)))
   const applied = new Map() // channel -> JSON of the last-applied mix (diffing)
   return {
     now() { return ctx.currentTime }, // for the caller's Tone-clock bridge
+    player, // the full song-page mixer API (setChannelPedal, channelLevel, …)
     drum(note, vel, time) {
       synth.noteOn(9, note, v127(vel), { time })
       synth.noteOff(9, note, { time: time + 0.5 }) // GM drums mostly ignore off; tidy anyway
@@ -98,22 +108,22 @@ export async function createPatternSynth() {
       synth.noteOn(chan, note, v127(vel), { time })
       synth.noteOff(chan, note, { time: time + Math.max(0.05, durSec) })
     },
-    // Per-channel mixer: program (melodic only), pan (-1..1), reverb/chorus sends
-    // (0..1). Cheap to call every beat — CCs are only pushed on a real change.
-    applyMix(chan, { prog, pan = 0, rev = 0.3, cho = 0 } = {}) {
-      const key = JSON.stringify([prog, pan, rev, cho])
+    // Per-channel mixer — the SAME controls as the song mixer, driven through
+    // the player. Cheap to call every beat: only pushed on a real change.
+    // (Per-overlay volume/mute stay velocity-side in the scheduler: several drum
+    // overlays share channel 10, so channel-level gain/mute can't separate them.)
+    applyMix(chan, { prog, pan = 0, rev = 0.3, cho = 0, oct = 0, pedal = null } = {}) {
+      const key = JSON.stringify([prog, pan, rev, cho, oct, pedal])
       if (applied.get(chan) === key) return
       applied.set(chan, key)
-      if (chan !== 9 && prog != null) synth.programChange(chan, cc127(prog))
-      synth.controllerChange(chan, 10, cc127((pan + 1) * 63.5)) // CC10 pan
-      synth.controllerChange(chan, 91, cc127(rev * 127))        // CC91 reverb send
-      synth.controllerChange(chan, 93, cc127(cho * 127))        // CC93 chorus send
+      if (chan !== 9 && prog != null) player.setProgram(chan, prog)
+      player.setPan(chan, pan)
+      player.setChannelReverb(chan, Math.round(rev * 127))
+      player.setChannelChorus(chan, Math.round(cho * 127))
+      player.setOctave(chan, oct)
+      player.setChannelPedal(chan, pedal || {})
     },
-    dispose() {
-      try { synth.stopAll && synth.stopAll(true) } catch { /* ignore */ }
-      try { synth.destroy() } catch { /* ignore */ }
-      try { limiter.disconnect() } catch { /* ignore */ }
-    },
+    dispose() { try { player.destroy() } catch { /* ignore */ } },
   }
 }
 

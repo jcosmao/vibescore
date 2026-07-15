@@ -134,8 +134,12 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
       let barIdx = Math.floor(beat / beatsPerBar)
       const o = opts()
       if (barIdx >= bars.length) {
-        // loop the (region) bars instead of stopping when loop is on
-        if (o.loop && bars.length) { beat = 0; barIdx = 0 }
+        // Loop: wrap the GRID by modulo but keep `beat` monotonic — the pattern
+        // overlays cycle on `beat % theirLength`, so a drum pattern LONGER than
+        // the grid keeps its full cycle across grid repeats (resetting beat used
+        // to truncate it every pass), and a shorter bass keeps repeating to fill;
+        // when the lengths are multiples everything stays phase-locked.
+        if (o.loop && bars.length) barIdx = barIdx % bars.length
         else { Tone.Draw.schedule(() => stop(), time); return }
       }
       const beatInBar = beat % beatsPerBar
@@ -157,7 +161,7 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
         for (const ov of o.overlays) {
           if (!ov) continue
           const chan = ov.notes.length ? (melChan === 9 ? ++melChan : melChan++) : 9
-          if (patSynth) patSynth.applyMix(chan, ov.mix || {})
+          if (patSynth) patSynth.applyMix(chan, { ...(ov.mix || {}), pedal: ov.pedal || null })
           if (ov.mute || ov.vol === 0) continue
           const vol = ov.vol != null ? ov.vol : 1
           const loopBeats = Math.max(beatsPerBar, Math.ceil(ov.beats / beatsPerBar) * beatsPerBar)
