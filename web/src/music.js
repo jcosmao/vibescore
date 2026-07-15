@@ -106,14 +106,36 @@ export function chordIsMinor(name) {
   return /^(m(?!aj)|min|dim|°)/.test(rest)
 }
 
-// Parse a key string ("D Major", "A Minor") -> { tonic, minor } or null.
+// The seven diatonic modes as rotations of the major (Ionian) scale. Index =
+// which major-scale degree becomes the tonic. Major/Minor stay the common names
+// for Ionian/Aeolian.
+export const MODES = ['Major', 'Dorian', 'Phrygian', 'Lydian', 'Mixolydian', 'Minor', 'Locrian']
+const MODE_INDEX = {
+  major: 0, ionian: 0, dorian: 1, phrygian: 2, lydian: 3,
+  mixolydian: 4, minor: 5, aeolian: 5, locrian: 6,
+}
+const IONIAN_STEPS = [0, 2, 4, 5, 7, 9, 11]
+const IONIAN_QUAL = ['', 'm', 'm', '', '', 'm', 'dim']
+// scale steps (semitones from the tonic) of mode m: the Ionian steps rotated
+// so degree m becomes the new root.
+function modeSteps(m) {
+  return IONIAN_STEPS.map((_, i) => (IONIAN_STEPS[(i + m) % 7] - IONIAN_STEPS[m] + 12) % 12)
+}
+function modeQual(m) {
+  return IONIAN_QUAL.map((_, i) => IONIAN_QUAL[(i + m) % 7])
+}
+
+// Parse a key string ("D Major", "A Minor", "G Mixolydian") -> { tonic, minor,
+// mode } or null. `minor` stays for the callers that only care about maj/min
+// colouring; `mode` is the rotation index (0=Ionian … 6=Locrian).
 export function parseKey(key) {
   if (!key) return null
-  const m = key.match(/^([A-G][#b]?)\s*(Major|Minor)?/i)
+  const m = key.match(/^([A-G][#b]?)\s*([A-Za-z]+)?/)
   if (!m) return null
   const tonic = noteSemitone(m[1])
   if (tonic === null) return null
-  return { tonic, minor: /minor/i.test(m[2] || '') }
+  const mode = MODE_INDEX[(m[2] || 'major').toLowerCase()] ?? 0
+  return { tonic, minor: mode === 5, mode }
 }
 
 // Degree labels per semitone above the tonic, separate for major and minor keys.
@@ -133,9 +155,23 @@ export function chordDegree(key, chordName) {
   const semi = noteSemitone(root)
   if (semi === null) return ''
   const iv = ((semi - k.tonic) % 12 + 12) % 12
-  const deg = k.minor ? MINOR_DEG : MAJOR_DEG
-  const chrom = k.minor ? MINOR_CHROM : MAJOR_CHROM
-  let label = deg[iv] || chrom[iv] || ''
+  let label = ''
+  if (k.mode === 0 || k.mode === 5) {
+    // major/minor keep their traditional accidental spellings
+    const deg = k.minor ? MINOR_DEG : MAJOR_DEG
+    const chrom = k.minor ? MINOR_CHROM : MAJOR_CHROM
+    label = deg[iv] || chrom[iv] || ''
+  } else {
+    // other modes: the mode's own scale degrees are plain I..VII; anything
+    // chromatic is spelt flat against the next diatonic degree up.
+    const steps = modeSteps(k.mode)
+    const i = steps.indexOf(iv)
+    if (i >= 0) label = ROMAN[i]
+    else {
+      const above = steps.findIndex((st) => st > iv)
+      label = 'b' + ROMAN[above < 0 ? 0 : above]
+    }
+  }
   if (!label) return ''
   const rest = chordName.slice(root.length)
   const dim = /^(dim|°)/.test(rest)
@@ -164,7 +200,7 @@ export function degreeRank(key, chordName) {
   const semi = noteSemitone(root)
   if (semi === null) return 99
   const iv = ((semi - k.tonic) % 12 + 12) % 12
-  const order = k.minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11]
+  const order = modeSteps(k.mode)
   const i = order.indexOf(iv)
   return i >= 0 ? i : 7 + iv / 12
 }
@@ -186,8 +222,9 @@ export function diatonicChords(key) {
   // Flat-spelling for flat keys (tonic written with 'b', or flat minor keys).
   const useFlat = tonicName.includes('b') || (k.minor && FLAT_KEYS.has(tonicName))
   const names = useFlat ? FLAT : SHARP
-  const steps = k.minor ? MINOR_STEPS : MAJOR_STEPS
-  const qual = k.minor ? MINOR_QUAL : MAJOR_QUAL
+  // any mode: its scale steps + triad qualities are rotations of the major scale
+  const steps = modeSteps(k.mode)
+  const qual = modeQual(k.mode)
   return steps.map((st, i) => {
     const note = names[(k.tonic + st) % 12]
     const q = qual[i]

@@ -4,9 +4,9 @@
 // and music-theory helpers. Structures are stored client-side in localStorage.
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { createPlayer } from '../playback.js'
-import { fetchDrumPattern } from '../drumPattern.js'
+import { fetchPattern } from '../drumPattern.js'
 import { searchSongs } from '../api.js'
-import { diatonicChords, chordDegree } from '../music.js'
+import { diatonicChords, chordDegree, MODES } from '../music.js'
 import { useChordTiles } from '../chordTiles.js'
 import { chordShape } from '../chordlib.js'
 import ChordDiagram from '../components/ChordDiagram.vue'
@@ -51,7 +51,12 @@ watch(cur, (c) => { if (c && c.key == null) c.key = 'C Major' }, { immediate: tr
 // --- key helper -------------------------------------------------------------
 const NOTE_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']
 const keyNote = computed(() => (cur.value?.key || 'C Major').match(/^([A-G][#b]?)/)?.[1] || 'C')
-const keyMode = computed(() => (/minor/i.test(cur.value?.key || '') ? 'Minor' : 'Major'))
+// the mode word of the key ("Major", "Minor", "Mixolydian", …) — see music.MODES
+const keyMode = computed(() => {
+  const w = ((cur.value?.key || '').match(/^[A-G][#b]?\s+(\w+)/) || [])[1] || 'Major'
+  const norm = w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()
+  return MODES.includes(norm) ? norm : (/minor|aeolian/i.test(w) ? 'Minor' : 'Major')
+})
 function setKey(note, mode) { if (cur.value) cur.value.key = `${note} ${mode}` }
 
 // diatonic chords of the current key, with degree colour + guitar shape
@@ -102,26 +107,47 @@ watch(() => Number(cur.value?.beatsPerBar) || 4, (n) => {
 }, { immediate: true })
 function cycleClick(i) { const nx = [...clicks.value]; nx[i] = (nx[i] + 1) % 3; clicks.value = nx }
 
-// --- drum-pattern overlay ----------------------------------------------------
-// Pick a drum pattern from the library (the songs tagged "drum") and loop it
-// over the grid: its MIDI drum hits are re-scheduled beat-relative on the same
-// Tone transport as the bourdon, so it follows the grid tempo exactly.
-const drumList = ref([])            // [{id, title}] — songs tagged "drum"
-const drumSelId = ref(localStorage.getItem('createDrumPattern') || '')
-const drumData = ref(null)          // parsed {events, beats} for the selection
-const drumVol = ref(parseFloat(localStorage.getItem('createDrumVol')) || 0.8)
-const drumErr = ref('')
-watch(drumVol, (v) => localStorage.setItem('createDrumVol', String(v)))
-watch(drumSelId, async (id) => {
-  localStorage.setItem('createDrumPattern', id || '')
-  drumErr.value = ''
-  drumData.value = null
-  if (!id) return
-  try { drumData.value = await fetchDrumPattern(id) }
-  catch (e) { drumErr.value = String(e?.message || e); drumSelId.value = drumSelId.value === id ? '' : drumSelId.value }
-}, { immediate: true })
+// --- pattern overlays (drum + bass, stackable) --------------------------------
+// Load any "pattern"-tagged songs from the library and loop them together over
+// the grid: their MIDI events (percussion hits AND bass notes) are re-scheduled
+// beat-relative on the same Tone transport as the bourdon, so they all follow the
+// grid tempo. Several patterns stack — e.g. one drum + one bass under the chords.
+// The picker shows each pattern's length (bars, from the index) so you can avoid
+// stacking patterns of wildly different lengths; loaded rows show exact beats.
+const patternList = ref([])   // [{id, title, bars, tags}] — songs tagged "pattern"
+const patternSel = ref('')    // the picker's transient selection
+const overlays = ref([])      // [{ id, title, vol, data: {drums,notes,beats}|null, err }]
+const overlayErr = ref('')
+
+function persistOverlays() {
+  localStorage.setItem('createOverlays', JSON.stringify(overlays.value.map((o) => ({ id: o.id, vol: o.vol }))))
+}
+async function addOverlay(id, vol = 1) {
+  const song = patternList.value.find((s) => String(s.id) === String(id))
+  if (!song || overlays.value.some((o) => String(o.id) === String(id))) return
+  const row = { id: song.id, title: song.title, vol, data: null, err: '' }
+  overlays.value.push(row)
+  persistOverlays()
+  try { row.data = await fetchPattern(song.id) }
+  catch (e) { row.err = String(e?.message || e) }
+}
+function removeOverlay(i) { overlays.value.splice(i, 1); persistOverlays() }
+function onPickPattern() {
+  overlayErr.value = ''
+  if (patternSel.value) addOverlay(patternSel.value)
+  patternSel.value = ''
+}
+// what the player consumes each beat: only the successfully loaded overlays
+const activeOverlays = computed(() =>
+  overlays.value.filter((o) => o.data).map((o) => ({ ...o.data, vol: o.vol })))
+// pattern type for the picker label ("drum" / "bass"), from its prebuilt tags
+function patType(s) { return (s.tags || []).find((t) => t === 'drum' || t === 'bass') || 'pattern' }
 onMounted(async () => {
-  try { drumList.value = (await searchSongs({ tag: ['drum'], limit: 200, sort: 'title' })).songs } catch { /* none */ }
+  try { patternList.value = (await searchSongs({ tag: ['pattern'], limit: 200, sort: 'title' })).songs } catch { /* none */ }
+  // restore the saved stack (ids + volumes)
+  let saved = []
+  try { saved = JSON.parse(localStorage.getItem('createOverlays') || '[]') } catch { /* reset */ }
+  for (const s of saved) addOverlay(s.id, s.vol)
 })
 
 // --- transport (play / pause / stop, mirroring the song sheet) ---------------
@@ -143,7 +169,7 @@ function play() {
     bars: bars.value.map((b) => ({ absBar: b.absBar, chord: b.chords[0], chords: b.chords })),
     opts: () => ({
       metronome: metronome.value, bass: true, metroVol: metroVol.value, clicks: clicks.value,
-      loop: loopAll.value, drums: drumData.value, drumVol: drumVol.value, ...params.value,
+      loop: loopAll.value, overlays: activeOverlays.value, ...params.value,
     }),
     onBar: (ab) => { currentBar.value = ab },
     onStop: () => { playing.value = false; paused.value = false; currentBar.value = 0; player = null },
@@ -213,14 +239,17 @@ onUnmounted(() => stop())
             <path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14" /><path d="m7 22-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" />
           </svg>
         </IconToggle>
-        <!-- drum-pattern overlay: pick from the library's "drum"-tagged patterns -->
-        <span class="drumsec" title="Loop a drum pattern over the grid">
+        <!-- pattern overlays: stack drum/bass patterns from the library under the grid -->
+        <span class="drumsec" title="Add a pattern (drum / bass) looping under the grid">
           <svg class="drumico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
             <ellipse cx="12" cy="7" rx="8" ry="3" /><path d="M4 7v9c0 1.7 3.6 3 8 3s8-1.3 8-3V7" /><path d="M12 10v9" />
           </svg>
-          <select class="drumsel" v-model="drumSelId">
-            <option value="">no drums</option>
-            <option v-for="d in drumList" :key="d.id" :value="String(d.id)">{{ d.title }}</option>
+          <select class="drumsel" v-model="patternSel" @change="onPickPattern">
+            <option value="">+ pattern…</option>
+            <option v-for="d in patternList" :key="d.id" :value="String(d.id)"
+              :disabled="overlays.some((o) => String(o.id) === String(d.id))">
+              {{ patType(d) }} · {{ d.title }} ({{ d.bars }} bars)
+            </option>
           </select>
         </span>
         <TempoStepper :tempo="cur.bpm" @update:tempo="cur.bpm = $event" />
@@ -241,17 +270,19 @@ onUnmounted(() => stop())
             <span class="muted small">Metronome</span>
             <MetronomeSettings v-model:vol="metroVol" :clicks="clicks" @cycle="cycleClick" />
           </div>
-          <!-- drum overlay strip: volume for the selected pattern (or the error) -->
-          <div class="secstrip" v-if="drumSelId || drumErr">
-            <span class="muted small">Drums</span>
-            <template v-if="drumData">
-              <input type="range" min="0" max="1.5" step="0.05" v-model.number="drumVol"
-                :title="'Drum volume ' + Math.round(drumVol * 100) + '%'" />
-              <span class="muted small">{{ Math.round(drumVol * 100) }}%</span>
-              <span class="muted small">{{ drumData.beats }} beats, loops with the grid</span>
+          <!-- pattern overlay stack: one row per loaded pattern (volume, length, remove) -->
+          <div class="secstrip ovrow" v-for="(o, i) in overlays" :key="o.id">
+            <span class="muted small ovname">{{ o.title }}</span>
+            <template v-if="o.data">
+              <input type="range" min="0" max="1.5" step="0.05" v-model.number="o.vol" @change="persistOverlays"
+                :title="'Volume ' + Math.round(o.vol * 100) + '%'" />
+              <span class="muted small">{{ Math.round(o.vol * 100) }}%</span>
+              <span class="muted small">{{ o.data.beats }} beats ≈ {{ Math.ceil(o.data.beats / (cur.beatsPerBar || 4)) }} bars
+                · {{ o.data.drums.length ? 'drums' : '' }}{{ o.data.drums.length && o.data.notes.length ? ' + ' : '' }}{{ o.data.notes.length ? 'bass' : '' }}</span>
             </template>
-            <span v-else-if="drumErr" class="muted small drumerr">⚠ {{ drumErr }}</span>
-            <span v-else class="muted small">loading pattern…</span>
+            <span v-else-if="o.err" class="muted small drumerr">⚠ {{ o.err }}</span>
+            <span v-else class="muted small">loading…</span>
+            <button class="ovdel" @click="removeOverlay(i)" title="Remove this pattern">×</button>
           </div>
         </template>
 
@@ -293,10 +324,9 @@ onUnmounted(() => stop())
           <select :value="keyNote" @change="setKey($event.target.value, keyMode)">
             <option v-for="n in NOTE_NAMES" :key="n">{{ n }}</option>
           </select>
-          <span class="modetog">
-            <button :class="{ on: keyMode === 'Major' }" @click="setKey(keyNote, 'Major')">Major</button>
-            <button :class="{ on: keyMode === 'Minor' }" @click="setKey(keyNote, 'Minor')">Minor</button>
-          </span>
+          <select class="modesel" :value="keyMode" @change="setKey(keyNote, $event.target.value)" title="Mode — Major/Minor plus the church modes">
+            <option v-for="m in MODES" :key="m">{{ m }}</option>
+          </select>
         </span>
       </div>
 
@@ -365,6 +395,10 @@ onUnmounted(() => stop())
 .drumsel { max-width: 160px; background: var(--card); color: var(--fg);
   border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; font-size: 12px; }
 .secstrip .drumerr { color: #e2a05e; }
+.ovrow .ovname { font-weight: 600; color: var(--fg); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ovrow input[type=range] { width: 110px; }
+.ovrow .ovdel { background: none; border: none; color: var(--muted); font-size: 15px; cursor: pointer; padding: 0 4px; }
+.ovrow .ovdel:hover { color: #e2555a; }
 .bpb { width: 46px; text-align: center; background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 3px 4px; }
 /* clearance so the grid can scroll clear of the fixed bar */
 .transport-clearance { height: 150px; }
@@ -385,9 +419,6 @@ onUnmounted(() => stop())
 .toolbar { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
 .toolbar label, .keysel { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
 .toolbar input, .keysel select { background: var(--bg); border: 1px solid var(--border); color: var(--fg); border-radius: 6px; padding: 4px 8px; }
-.modetog { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
-.modetog button { border: none; background: var(--bg); color: var(--muted); padding: 4px 10px; cursor: pointer; }
-.modetog button.on { background: var(--accent); color: #1a1a1a; font-weight: 600; }
 
 /* tonality helper cards */
 .scale { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }

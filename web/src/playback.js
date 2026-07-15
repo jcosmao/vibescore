@@ -4,7 +4,7 @@
 
 import * as Tone from 'tone'
 import { noteSemitone, chordRoot, chordIntervals } from './music.js'
-import { makeDrumKit } from './drumPattern.js'
+import { makeDrumKit, makePatternBass } from './drumPattern.js'
 
 function midiFreq(midi) {
   return 440 * Math.pow(2, (midi - 69) / 12)
@@ -65,11 +65,13 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
   let disposed = false
   let metro, bassSynth, bassFilter, bassVerb, bassVibrato, bassChorus, out, transport, repeatId
   let drumKit = null
+  let patBass = null
 
   function teardown() {
     if (transport) { transport.stop(); transport.cancel() }
     for (const n of [metro, bassSynth, bassVibrato, bassChorus, bassFilter, bassVerb, out]) if (n) n.dispose()
     if (drumKit) { drumKit.dispose(); drumKit = null }
+    if (patBass) { patBass.dispose(); patBass = null }
   }
   function stop() {
     if (disposed) return
@@ -120,17 +122,27 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
       }
       const beatInBar = beat % beatsPerBar
       applyParams(o)
-      // Drum-pattern overlay: schedule this beat's slice of the (looping) pattern.
-      // o.drums = { events: [{beat, note, vel}], beats } — beat-relative, so the
-      // pattern rides the live grid tempo; it loops on its own length.
-      if (o.drums && o.drums.events.length) {
-        if (!drumKit) drumKit = makeDrumKit(out)
-        drumKit.bus.gain.value = o.drumVol != null ? o.drumVol : 0.8
+      // Pattern overlays (drum + bass, several may stack): schedule this beat's
+      // slice of each looping pattern. o.overlays = [{ drums, notes, beats, vol }]
+      // with beat-relative events, so every pattern rides the live grid tempo and
+      // loops on its OWN length (rounded up to whole grid bars).
+      if (o.overlays && o.overlays.length) {
         const spb = 60 / bpm()
-        const loopBeats = Math.max(beatsPerBar, Math.ceil(o.drums.beats / beatsPerBar) * beatsPerBar)
-        const pos = beat % loopBeats
-        for (const ev of o.drums.events) {
-          if (ev.beat >= pos && ev.beat < pos + 1) drumKit.trigger(ev.note, ev.vel, time + (ev.beat - pos) * spb)
+        for (const ov of o.overlays) {
+          if (!ov || ov.vol === 0) continue
+          const vol = ov.vol != null ? ov.vol : 1
+          const loopBeats = Math.max(beatsPerBar, Math.ceil(ov.beats / beatsPerBar) * beatsPerBar)
+          const pos = beat % loopBeats
+          if (ov.drums.length && !drumKit) drumKit = makeDrumKit(out)
+          for (const ev of ov.drums) {
+            if (ev.beat >= pos && ev.beat < pos + 1) drumKit.trigger(ev.note, ev.vel * vol, time + (ev.beat - pos) * spb)
+          }
+          if (ov.notes.length && !patBass) patBass = makePatternBass(out)
+          for (const ev of ov.notes) {
+            if (ev.beat >= pos && ev.beat < pos + 1) {
+              patBass.trigger(ev.note, ev.vel * vol, ev.dur * spb, time + (ev.beat - pos) * spb)
+            }
+          }
         }
       }
       if (o.metronome) {

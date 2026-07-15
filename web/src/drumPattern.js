@@ -1,53 +1,68 @@
-// Drum-pattern overlay for the /create grid: parse a pattern song's MIDI, keep
-// only the drum-channel hits as beat-relative events, and play them with a small
-// synthesized Tone.js kit scheduled on the SAME transport as the bourdon — so the
-// pattern follows the grid's tempo exactly and loops for as long as the grid runs.
+// Pattern overlays for the /create grid: parse a pattern song's MIDI into
+// beat-relative events — drum hits (channel 10) AND melodic notes (bass lines) —
+// and play them with small synthesized Tone.js voices scheduled on the SAME
+// transport as the bourdon, so every overlay follows the grid tempo exactly and
+// loops for as long as the grid runs. Several overlays stack (e.g. one drum
+// pattern + one bass pattern under the grid's chords).
 //
-// The kit is deliberately synthesized (kick/snare/hats/toms from Tone primitives),
-// not soundfont-rendered: the create page has no spessasynth engine, and a full
-// GM kit is overkill for a practice backing beat.
+// The voices are deliberately synthesized (Tone primitives), not soundfont-
+// rendered: the create page has no spessasynth engine, and a practice backing
+// only needs to groove, not to sound like a record.
 import * as Tone from 'tone'
 import { BasicMIDI } from 'spessasynth_core'
 import { songMidiUrl, generateMidi } from './api.js'
 
-// parseDrumPattern(ArrayBuffer) -> { events: [{beat, note, vel}], beats }
-// `beat` is the hit position in beats from the start (ticks / timeDivision), so
-// the pattern is tempo-independent; `beats` is the pattern length in whole beats.
-export function parseDrumPattern(buf) {
+// parsePattern(ArrayBuffer) -> { drums, notes, beats }
+//   drums: [{beat, note, vel}]           — ch10 percussion hits
+//   notes: [{beat, note, vel, dur}]      — melodic notes (bass…), dur in beats
+//   beats: pattern length in whole beats — the overlay's own loop length
+// `beat` is ticks / timeDivision, so patterns are tempo-independent.
+export function parsePattern(buf) {
   const mid = BasicMIDI.fromArrayBuffer(buf)
   const div = mid.timeDivision || 480
-  const events = []
+  const drums = []
+  const notes = []
+  const open = new Map() // (channel<<8)|note -> {beat, vel}
   let maxTick = 0
   for (const tr of mid.tracks) {
     for (const ev of tr.events) {
       if (ev.ticks > maxTick) maxTick = ev.ticks
-      // note-on, channel 10 (0-based 9) = GM percussion
-      if ((ev.statusByte & 0xf0) === 0x90 && (ev.statusByte & 0x0f) === 9 && ev.data[1] > 0) {
-        events.push({ beat: ev.ticks / div, note: ev.data[0], vel: ev.data[1] / 127 })
+      const type = ev.statusByte & 0xf0
+      const ch = ev.statusByte & 0x0f
+      if (type === 0x90 && ev.data[1] > 0) {
+        if (ch === 9) drums.push({ beat: ev.ticks / div, note: ev.data[0], vel: ev.data[1] / 127 })
+        else open.set((ch << 8) | ev.data[0], { beat: ev.ticks / div, vel: ev.data[1] / 127 })
+      } else if ((type === 0x80 || (type === 0x90 && ev.data[1] === 0)) && ch !== 9) {
+        const k = (ch << 8) | ev.data[0]
+        const on = open.get(k)
+        if (on) {
+          open.delete(k)
+          notes.push({ beat: on.beat, note: ev.data[0], vel: on.vel, dur: Math.max(0.05, ev.ticks / div - on.beat) })
+        }
       }
     }
   }
-  return { events, beats: Math.max(1, Math.ceil(maxTick / div)) }
+  return { drums, notes, beats: Math.max(1, Math.ceil(maxTick / div)) }
 }
 
-// fetchDrumPattern(songId) -> parsed pattern. Tries the song's .mid; if the
-// server has none yet, asks it to generate one (needs MuseScore) and retries.
-export async function fetchDrumPattern(id) {
+// fetchPattern(songId) -> parsed pattern. Tries the song's .mid; if the server
+// has none yet, asks it to generate one (needs MuseScore) and retries.
+export async function fetchPattern(id) {
   let r = await fetch(songMidiUrl(id))
   if (!r.ok) {
     try { await generateMidi(id, {}) } catch { /* generation unavailable */ }
     r = await fetch(songMidiUrl(id))
     if (!r.ok) throw new Error('no MIDI for this pattern (generate it from its song page first)')
   }
-  const pat = parseDrumPattern(await r.arrayBuffer())
-  if (!pat.events.length) throw new Error('this pattern has no drum track')
+  const pat = parsePattern(await r.arrayBuffer())
+  if (!pat.drums.length && !pat.notes.length) throw new Error('this pattern has no playable notes')
   return pat
 }
 
-// makeDrumKit(out) -> { trigger(note, vel, time), volume, dispose() }.
+// makeDrumKit(out) -> { trigger(note, vel, time), dispose() }.
 // A compact GM mapping onto four synthesized voices.
 export function makeDrumKit(out) {
-  const bus = new Tone.Gain(0.8).connect(out)
+  const bus = new Tone.Gain(1).connect(out)
   const kick = new Tone.MembraneSynth({
     pitchDecay: 0.04, octaves: 6,
     envelope: { attack: 0.001, decay: 0.35, sustain: 0, release: 0.05 },
@@ -84,5 +99,24 @@ export function makeDrumKit(out) {
     }
   }
   function dispose() { for (const n of [kick, snare, hat, openHat, tom, hatFilter, bus]) n.dispose() }
-  return { trigger, bus, dispose }
+  return { trigger, dispose }
+}
+
+// makePatternBass(out) -> { trigger(note, vel, dur, time), dispose() }.
+// A round synth-bass voice for the melodic (bass) patterns: slightly saturated
+// saw through a lowpass, quick envelope. Polyphonic so overlapping lines don't cut.
+export function makePatternBass(out) {
+  const filt = new Tone.Filter({ type: 'lowpass', frequency: 900, rolloff: -24, Q: 1 }).connect(out)
+  const voice = new Tone.PolySynth(Tone.Synth, {
+    oscillator: { type: 'fatsawtooth', count: 2, spread: 12 },
+    envelope: { attack: 0.005, decay: 0.12, sustain: 0.7, release: 0.08 },
+  }).connect(filt)
+  voice.maxPolyphony = 8
+  voice.volume.value = -4
+  function trigger(note, vel, durSec, time) {
+    const freq = 440 * Math.pow(2, (note - 69) / 12)
+    voice.triggerAttackRelease(freq, Math.max(0.05, durSec), time, Math.max(0.05, Math.min(1, vel)))
+  }
+  function dispose() { voice.dispose(); filt.dispose() }
+  return { trigger, dispose }
 }
