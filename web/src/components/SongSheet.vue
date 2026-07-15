@@ -1489,7 +1489,9 @@ function tokenizeRow(row) {
     @chord-enter="onTabChordEnter" @chord-leave="hideChordPop" />
 
   <template v-if="!tabMode">
-  <div class="section" v-for="(sec, si) in view.sections" :key="si">
+  <!-- sheet-current: the playback clock's autoscroll (scrollToBar) only targets
+       the sheet of the CURRENT player song, never a merely-viewed one -->
+  <div class="section" :class="{ 'sheet-current': isCurrent }" v-for="(sec, si) in view.sections" :key="si">
     <h2>
       {{ sec.name }} <span class="muted">(bar {{ sec.start_bar }})</span>
       <button

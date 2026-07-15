@@ -51,8 +51,11 @@ export function createTimeline(pb) {
   // clock). `:not(.syl)` skips the tab lyric syllables, which also carry data-bar:
   // in tab mode this then matches nothing, so TabView owns its own (per-line)
   // scrolling — otherwise the two fought and the page bounced up/down every bar.
+  // Scoped to `.sheet-current` (set by SongSheet only when it IS the player's
+  // current song): with background playback, the viewed sheet may be a DIFFERENT
+  // song, and the playing song's bar numbers must not scroll that grid.
   function scrollToBar(absBar) {
-    const el = document.querySelector(`[data-bar="${absBar}"]:not(.syl)`)
+    const el = document.querySelector(`.sheet-current [data-bar="${absBar}"]:not(.syl)`)
     if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }
 
