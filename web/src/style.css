@@ -195,7 +195,7 @@ input[type='range']:disabled { opacity: 0.45; cursor: default; }
 .results { margin-top: 16px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .row {
   display: grid;
-  grid-template-columns: 28px 1fr 1fr 70px 64px 90px 70px 70px minmax(150px, 1.4fr);
+  grid-template-columns: 28px 1fr 1fr 70px 64px 90px 70px 70px 36px minmax(150px, 1.4fr);
   gap: 12px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--border);
@@ -214,11 +214,20 @@ input[type='range']:disabled { opacity: 0.45; cursor: default; }
 .col-backing { white-space: nowrap; }
 .col-backing.has-backing { color: var(--accent); font-weight: 600; }
 .col-backing.multi { color: var(--accent); font-weight: 700; font-variant-numeric: tabular-nums; }
+/* "+ playlist" per-row action: enqueue without interrupting playback */
+.col-enqueue { text-align: center; }
+.enq {
+  padding: 2px 6px; font-size: 12px; line-height: 1.4; white-space: nowrap;
+  background: none; border: 1px solid var(--border); border-radius: 6px;
+  color: var(--muted); cursor: pointer;
+}
+.enq:hover { color: var(--accent); border-color: var(--accent); }
+.enq.done { color: var(--accent); border-color: var(--accent); font-weight: 700; }
 
 /* phone: keep only title / artist / backing */
 @media (max-width: 640px) {
   .row {
-    grid-template-columns: 28px 1fr 1fr 70px;
+    grid-template-columns: 28px 1fr 1fr 70px 36px;
   }
   .col-type, .col-key, .col-tempo, .col-time, .col-tags { display: none; }
   /* tighter header so it doesn't wrap into a tall block */

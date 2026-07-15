@@ -204,7 +204,10 @@ export function usePlayback({ props, view, meta, emit }) {
     if (pb.usingMidi) pb.stopMidi()
     pb.playing.value = false
   }
-  watch(pb.source, () => { fullStop() })
+  // A song swap (loadSong) sets the source synchronously and may start playback
+  // before this watcher flushes — don't let the deferred callback kill it.
+  let skipSourceStop = false
+  watch(pb.source, () => { if (skipSourceStop) { skipSourceStop = false; return } fullStop() })
   // binding / unbinding an MP3 override changes which synth channels must be muted
   // (and which MP3s play) — re-apply the MIDI mix, which also re-syncs overrides.
   watch(pb.overrideOf, () => { pb.applyMidiMix() })
@@ -373,6 +376,12 @@ export function usePlayback({ props, view, meta, emit }) {
     props.publicToken = publicToken || ''
     pb.pubTok = publicToken || ''
     resetSongState()
+    // Pick the source for the new song NOW, not on the next watcher flush: playSong
+    // calls togglePlay() synchronously right after loadSong, and the async
+    // hasBacking watch would otherwise leave it starting the OLD song's source
+    // (e.g. MIDI kicking in while the bar shows Track).
+    const src = pb.hasBacking.value ? 'track' : 'midi'
+    if (pb.source.value !== src) { skipSourceStop = true; pb.source.value = src }
   }
 
   onMounted(() => {

@@ -8,6 +8,7 @@ import TabView from './TabView.vue'
 import SyncEditor from './SyncEditor.vue'
 import WaveSeek from './WaveSeek.vue'
 import TransportBar from './transport/TransportBar.vue'
+import QueueButton from './QueueButton.vue'
 import PlayButton from './transport/PlayButton.vue'
 import IconToggle from './transport/IconToggle.vue'
 import TempoStepper from './transport/TempoStepper.vue'
@@ -1083,6 +1084,7 @@ function tokenizeRow(row) {
         <circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" />
       </svg>
     </IconToggle>
+    <QueueButton />
     <IconToggle class="cfg-gear" :on="cfgOpen" @click="cfgOpen = !cfgOpen"
       :title="source === 'track' ? 'Backing track settings' : 'MIDI settings'">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

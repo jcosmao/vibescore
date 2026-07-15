@@ -56,11 +56,12 @@ function hsl2rgb(h, s, l) {
   }
   return [hue(h + 1 / 3) * 255, hue(h) * 255, hue(h - 1 / 3) * 255]
 }
-// Minor chords: a deeper but still VIVID shade — drop lightness and push
-// saturation up (a flat rgb*0.6 just muddied the hue toward grey).
+// Minor chords: a deeper shade of the same hue, kept PASTEL — saturation is
+// capped instead of boosted (the old s*1.25 made the red minors scream) and the
+// lightness drop is gentler, so major/minor still read apart without the glare.
 function darkenMinor(rgb) {
   const [h, s, l] = rgb2hsl(rgb[0], rgb[1], rgb[2])
-  return hsl2rgb(h, Math.min(1, s * 1.25), l * 0.62).map(Math.round)
+  return hsl2rgb(h, Math.min(0.55, s), l * 0.72).map(Math.round)
 }
 
 // Composable: `getKey` is a function returning the current key string. Returns a

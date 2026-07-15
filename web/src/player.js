@@ -1,4 +1,4 @@
-import { reactive, computed } from 'vue'
+import { reactive, computed, watch } from 'vue'
 import { transposeSong } from './chordlib.js'
 import { getSong, getPublicSong } from './api.js'
 import { usePlayback } from './usePlayback.js'
@@ -40,11 +40,90 @@ export const player = reactive({
   hasSong: false,
 })
 
+// --- the queue (Phase 2) --------------------------------------------------- //
+// An ordered playlist of light song refs, persisted per-device in localStorage
+// (mirrors the /create structures pattern — no server-side playlists). Enqueue
+// never interrupts; the current song is whichever the engine holds. Prev/next and
+// auto-advance walk this order.
+const QKEY = 'vibescore.queue'
+function loadQueue() { try { return JSON.parse(localStorage.getItem(QKEY) || '[]') } catch { return [] } }
+export const queue = reactive(loadQueue())
+function persistQueue() { try { localStorage.setItem(QKEY, JSON.stringify([...queue])) } catch { /* quota */ } }
+
+// index of the current song within the queue (−1 if the current song isn't queued)
+export const queueIndex = computed(() => queue.findIndex((q) => String(q.id) === String(player.currentSongId)))
+
+// Append a song to the queue WITHOUT touching current playback. `s` is a song row
+// (id + metadata) or a {id,title,artist} lite ref. Skips exact duplicates in a row.
+export function enqueue(s) {
+  const id = s.id
+  if (id == null) return
+  const title = s.title || (s.metadata && s.metadata.title) || ''
+  const artist = s.artist || (s.metadata && s.metadata.artist) || ''
+  queue.push({ id, title, artist })
+  persistQueue()
+}
+export function removeFromQueue(i) {
+  if (i < 0 || i >= queue.length) return
+  const wasCurrent = String(queue[i].id) === String(player.currentSongId)
+  queue.splice(i, 1)
+  persistQueue()
+  // removing the current song advances to what slid into its slot (spec)
+  if (wasCurrent) { if (i < queue.length) playQueueAt(i); else pausePlayback() }
+}
+export function moveInQueue(from, to) {
+  if (from === to || from < 0 || to < 0 || from >= queue.length || to >= queue.length) return
+  const [it] = queue.splice(from, 1)
+  queue.splice(to, 0, it)
+  persistQueue()
+}
+export function clearQueue() { queue.splice(0, queue.length); persistQueue() }
+
+// Play the queue item at index i (fetch its full song, become current, play).
+export async function playQueueAt(i) {
+  const it = queue[i]
+  if (!it) return
+  try { playSong(await getSong(it.id), it.id) } catch { /* gone / unreachable */ }
+}
+// Prev/next walk the queue order relative to the current song. If the current song
+// isn't in the queue, next starts at the top.
+export function next() {
+  const i = queueIndex.value
+  const n = i >= 0 ? i + 1 : 0
+  if (n < queue.length) playQueueAt(n)
+}
+export function prev() {
+  const i = queueIndex.value
+  if (i > 0) playQueueAt(i - 1)
+  else pb && pb.restart() // no previous item → just restart the current song
+}
+function pausePlayback() { if (pb && pb.playing.value) pb.togglePlay() }
+
 let pb = null
 // Created once, from App.vue's setup(). Idempotent.
 export function initPlayer() {
   if (pb) return pb
   pb = usePlayback({ props: state, view, meta, emit: onEmit })
+  // Auto-advance: when the current song plays through to its end, move to the next
+  // queue item. Source-agnostic — watch the unified transport clock (songCur/Dur)
+  // rather than hooking each engine's end callback. Patterns loop forever (never
+  // end) and a loop region repeats, so both are excluded. `armed` makes it fire
+  // exactly once per play-through (the clock parks at the end while playing).
+  let armed = false
+  watch(() => pb.songCur.value, (cur) => {
+    const dur = pb.songDur.value
+    const pattern = state.song && state.song.category === 'pattern'
+    if (!pb.playing.value || pattern || pb.hasLoop.value || !(dur > 0)) { armed = false; return }
+    if (cur >= dur - 0.25) {
+      if (armed) return
+      armed = true
+      const i = queueIndex.value
+      if (i >= 0 && i + 1 < queue.length) playQueueAt(i + 1)
+      else pausePlayback() // end of the queue (or unqueued) — stop at the end
+    } else {
+      armed = false
+    }
+  })
   return pb
 }
 export function usePlayer() { return pb || initPlayer() }

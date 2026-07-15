@@ -3,6 +3,7 @@ import { ref, reactive, watch, onMounted, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { searchSongs, getFacets, setStar, setSongTags, uploadSong } from '../api.js'
 import { auth } from '../auth.js'
+import { enqueue } from '../player.js'
 
 const router = useRouter()
 const route = useRoute()
@@ -96,6 +97,16 @@ async function toggleStar(song) {
 
 // --- inline tag editing (writers) ---------------------------------------- //
 const editingTagsId = ref(null) // song id whose add-tag input is open
+
+// "+ playlist": enqueue without interrupting playback; brief ✓ as confirmation.
+const justQueued = ref(null)
+let queuedTimer = null
+function addToQueue(song) {
+  enqueue(song)
+  justQueued.value = song.id
+  clearTimeout(queuedTimer)
+  queuedTimer = setTimeout(() => { justQueued.value = null }, 1200)
+}
 async function saveTags(song, tags) {
   const prev = song.tags || []
   song.tags = tags
@@ -281,6 +292,7 @@ const pageInfo = () => {
       <span class="col-key">Key</span>
       <span class="num col-tempo" @click="setSort('tempo')" style="cursor:pointer">Tempo</span>
       <span class="num col-time">Time</span>
+      <span class="col-enqueue"></span>
       <span class="col-tags">Tags</span>
     </div>
     <div v-if="loading && !result.songs.length" class="state">Loading…</div>
@@ -305,6 +317,12 @@ const pageInfo = () => {
       <span class="muted col-key">{{ song.key || '—' }}</span>
       <span class="num col-tempo">{{ song.tempo_bpm || '—' }}</span>
       <span class="num col-time">{{ song.time_signatures || '—' }}</span>
+      <span class="col-enqueue" @click.stop>
+        <button class="enq" :class="{ done: justQueued === song.id }" @click="addToQueue(song)"
+          :title="justQueued === song.id ? 'Added to the playlist' : 'Add to playlist (plays after the current song)'">
+          {{ justQueued === song.id ? '✓' : '+♪' }}
+        </button>
+      </span>
       <span class="col-tags" @click.stop>
         <span v-for="t in song.tags" :key="t" class="stag">
           {{ t }}<button v-if="auth.canWrite" class="stag-x" @click="removeTag(song, t)" title="Remove tag">×</button>
