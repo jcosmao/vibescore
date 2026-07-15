@@ -157,6 +157,8 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
         const synthDt = patSynth ? patSynth.now() - Tone.immediate() : 0
         // channel allocation: each MELODIC overlay gets its own synth channel so
         // it can have its own instrument/pan/sends; drums all share GM ch 10.
+        // (__ovSpy: test hook — lets an E2E driver observe the loop positions.)
+        if (typeof window !== 'undefined' && window.__ovSpy) window.__ovSpy(beat, o.overlays.map((ov) => ov && beat % Math.max(beatsPerBar, Math.ceil(ov.beats / beatsPerBar) * beatsPerBar)))
         let melChan = 0
         for (const ov of o.overlays) {
           if (!ov) continue

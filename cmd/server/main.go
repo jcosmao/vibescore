@@ -159,7 +159,26 @@ func envOr(key, def string) string {
 // (rather than a "/*" route) keeps the router tree free of a catch-all that
 // would otherwise shadow the API's deeper parameter routes. HTML5:true falls
 // back to index.html for client-side routes; the Skipper lets /api through.
+//
+// Cache policy: without explicit headers browsers HEURISTICALLY cache
+// index.html, so after a deploy clients kept running the previous bundle
+// (hash-named assets never match again) — "my fix isn't there" bugs. The
+// hashed /assets/* are immutable forever; everything else (index.html, logos)
+// must revalidate on every load.
 func serveSPA(e *echo.Echo, fsys fs.FS) {
+	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			p := c.Request().URL.Path
+			if !strings.HasPrefix(p, "/api/") {
+				if strings.HasPrefix(p, "/assets/") {
+					c.Response().Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				} else {
+					c.Response().Header().Set("Cache-Control", "no-cache")
+				}
+			}
+			return next(c)
+		}
+	})
 	e.Use(middleware.StaticWithConfig(middleware.StaticConfig{
 		Root:       ".",
 		Filesystem: http.FS(fsys),
