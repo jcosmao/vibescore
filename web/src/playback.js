@@ -4,6 +4,7 @@
 
 import * as Tone from 'tone'
 import { noteSemitone, chordRoot, chordIntervals } from './music.js'
+import { makeDrumKit } from './drumPattern.js'
 
 function midiFreq(midi) {
   return 440 * Math.pow(2, (midi - 69) / 12)
@@ -63,10 +64,12 @@ export async function previewSynth(o) {
 export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
   let disposed = false
   let metro, bassSynth, bassFilter, bassVerb, bassVibrato, bassChorus, out, transport, repeatId
+  let drumKit = null
 
   function teardown() {
     if (transport) { transport.stop(); transport.cancel() }
     for (const n of [metro, bassSynth, bassVibrato, bassChorus, bassFilter, bassVerb, out]) if (n) n.dispose()
+    if (drumKit) { drumKit.dispose(); drumKit = null }
   }
   function stop() {
     if (disposed) return
@@ -117,6 +120,19 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
       }
       const beatInBar = beat % beatsPerBar
       applyParams(o)
+      // Drum-pattern overlay: schedule this beat's slice of the (looping) pattern.
+      // o.drums = { events: [{beat, note, vel}], beats } — beat-relative, so the
+      // pattern rides the live grid tempo; it loops on its own length.
+      if (o.drums && o.drums.events.length) {
+        if (!drumKit) drumKit = makeDrumKit(out)
+        drumKit.bus.gain.value = o.drumVol != null ? o.drumVol : 0.8
+        const spb = 60 / bpm()
+        const loopBeats = Math.max(beatsPerBar, Math.ceil(o.drums.beats / beatsPerBar) * beatsPerBar)
+        const pos = beat % loopBeats
+        for (const ev of o.drums.events) {
+          if (ev.beat >= pos && ev.beat < pos + 1) drumKit.trigger(ev.note, ev.vel, time + (ev.beat - pos) * spb)
+        }
+      }
       if (o.metronome) {
         // per-beat pattern: 0=off, 1=click, 2=accent (default: accent on beat 1)
         const mode = (o.clicks && o.clicks[beatInBar] != null) ? o.clicks[beatInBar] : (beatInBar === 0 ? 2 : 1)

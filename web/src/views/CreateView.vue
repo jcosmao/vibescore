@@ -4,6 +4,8 @@
 // and music-theory helpers. Structures are stored client-side in localStorage.
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { createPlayer } from '../playback.js'
+import { fetchDrumPattern } from '../drumPattern.js'
+import { searchSongs } from '../api.js'
 import { diatonicChords, chordDegree } from '../music.js'
 import { useChordTiles } from '../chordTiles.js'
 import { chordShape } from '../chordlib.js'
@@ -100,6 +102,28 @@ watch(() => Number(cur.value?.beatsPerBar) || 4, (n) => {
 }, { immediate: true })
 function cycleClick(i) { const nx = [...clicks.value]; nx[i] = (nx[i] + 1) % 3; clicks.value = nx }
 
+// --- drum-pattern overlay ----------------------------------------------------
+// Pick a drum pattern from the library (the songs tagged "drum") and loop it
+// over the grid: its MIDI drum hits are re-scheduled beat-relative on the same
+// Tone transport as the bourdon, so it follows the grid tempo exactly.
+const drumList = ref([])            // [{id, title}] — songs tagged "drum"
+const drumSelId = ref(localStorage.getItem('createDrumPattern') || '')
+const drumData = ref(null)          // parsed {events, beats} for the selection
+const drumVol = ref(parseFloat(localStorage.getItem('createDrumVol')) || 0.8)
+const drumErr = ref('')
+watch(drumVol, (v) => localStorage.setItem('createDrumVol', String(v)))
+watch(drumSelId, async (id) => {
+  localStorage.setItem('createDrumPattern', id || '')
+  drumErr.value = ''
+  drumData.value = null
+  if (!id) return
+  try { drumData.value = await fetchDrumPattern(id) }
+  catch (e) { drumErr.value = String(e?.message || e); drumSelId.value = drumSelId.value === id ? '' : drumSelId.value }
+}, { immediate: true })
+onMounted(async () => {
+  try { drumList.value = (await searchSongs({ tag: ['drum'], limit: 200, sort: 'title' })).songs } catch { /* none */ }
+})
+
 // --- transport (play / pause / stop, mirroring the song sheet) ---------------
 const playing = ref(false)
 const paused = ref(false) // stopped mid-grid, position kept (resume vs restart)
@@ -119,7 +143,7 @@ function play() {
     bars: bars.value.map((b) => ({ absBar: b.absBar, chord: b.chords[0], chords: b.chords })),
     opts: () => ({
       metronome: metronome.value, bass: true, metroVol: metroVol.value, clicks: clicks.value,
-      loop: loopAll.value, ...params.value,
+      loop: loopAll.value, drums: drumData.value, drumVol: drumVol.value, ...params.value,
     }),
     onBar: (ab) => { currentBar.value = ab },
     onStop: () => { playing.value = false; paused.value = false; currentBar.value = 0; player = null },
@@ -189,6 +213,16 @@ onUnmounted(() => stop())
             <path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14" /><path d="m7 22-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" />
           </svg>
         </IconToggle>
+        <!-- drum-pattern overlay: pick from the library's "drum"-tagged patterns -->
+        <span class="drumsec" title="Loop a drum pattern over the grid">
+          <svg class="drumico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <ellipse cx="12" cy="7" rx="8" ry="3" /><path d="M4 7v9c0 1.7 3.6 3 8 3s8-1.3 8-3V7" /><path d="M12 10v9" />
+          </svg>
+          <select class="drumsel" v-model="drumSelId">
+            <option value="">no drums</option>
+            <option v-for="d in drumList" :key="d.id" :value="String(d.id)">{{ d.title }}</option>
+          </select>
+        </span>
         <TempoStepper :tempo="cur.bpm" @update:tempo="cur.bpm = $event" />
         <label class="bpb-l">Beats/bar <input class="bpb" type="number" min="1" max="16" v-model.number="cur.beatsPerBar" /></label>
         <TimeReadout>bar {{ currentBar || 1 }} / {{ bars.length }}</TimeReadout>
@@ -206,6 +240,18 @@ onUnmounted(() => stop())
           <div class="secstrip" v-if="metronome">
             <span class="muted small">Metronome</span>
             <MetronomeSettings v-model:vol="metroVol" :clicks="clicks" @cycle="cycleClick" />
+          </div>
+          <!-- drum overlay strip: volume for the selected pattern (or the error) -->
+          <div class="secstrip" v-if="drumSelId || drumErr">
+            <span class="muted small">Drums</span>
+            <template v-if="drumData">
+              <input type="range" min="0" max="1.5" step="0.05" v-model.number="drumVol"
+                :title="'Drum volume ' + Math.round(drumVol * 100) + '%'" />
+              <span class="muted small">{{ Math.round(drumVol * 100) }}%</span>
+              <span class="muted small">{{ drumData.beats }} beats, loops with the grid</span>
+            </template>
+            <span v-else-if="drumErr" class="muted small drumerr">⚠ {{ drumErr }}</span>
+            <span v-else class="muted small">loading pattern…</span>
           </div>
         </template>
 
@@ -313,6 +359,12 @@ onUnmounted(() => stop())
 /* transport: the shell (TransportBar, fixed to the viewport bottom) and the
    control atoms carry their own styles — only the create-specific bits live here */
 .bpb-l { display: flex; align-items: center; gap: 5px; color: var(--muted); }
+/* drum-pattern picker in the bar */
+.drumsec { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+.drumsec .drumico { width: 15px; height: 15px; flex: none; }
+.drumsel { max-width: 160px; background: var(--card); color: var(--fg);
+  border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; font-size: 12px; }
+.secstrip .drumerr { color: #e2a05e; }
 .bpb { width: 46px; text-align: center; background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 3px 4px; }
 /* clearance so the grid can scroll clear of the fixed bar */
 .transport-clearance { height: 150px; }
