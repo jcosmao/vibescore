@@ -94,6 +94,9 @@ export async function createPatternSynth() {
   try { await ctx.resume() } catch { /* ignore */ }
   const player = await createMidiPlayer(makeChannelsMidi(), await fetchSoundfont(), ctx)
   const synth = player.synth
+  // Headroom: this chain sums with Tone's (drone + metronome) at the hardware —
+  // two full-scale masters together crackle. Its own limiter still catches peaks.
+  player.setMasterGain(0.5)
   const v127 = (v) => Math.max(1, Math.min(127, Math.round(v * 127)))
   const applied = new Map() // channel -> JSON of the last-applied mix (diffing)
   return {

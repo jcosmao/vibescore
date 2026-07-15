@@ -3,7 +3,7 @@ import { ref, reactive, watch, onMounted, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { searchSongs, getFacets, setStar, setSongTags, uploadSong } from '../api.js'
 import { auth } from '../auth.js'
-import { enqueue } from '../player.js'
+import { enqueue, player } from '../player.js'
 
 const router = useRouter()
 const route = useRoute()
@@ -219,7 +219,7 @@ const pageInfo = () => {
       type="text"
       v-model="filters.q"
       placeholder="Search by title or artist…"
-      autofocus
+      :autofocus="!player.hasSong"
     />
     <span class="pill" v-if="facets.count">{{ facets.count.toLocaleString() }} songs indexed</span>
     <label v-if="auth.canWrite" class="upload-btn" :class="{ busy: uploading }">

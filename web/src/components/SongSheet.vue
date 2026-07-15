@@ -10,6 +10,7 @@ import WaveSeek from './WaveSeek.vue'
 import TransportBar from './transport/TransportBar.vue'
 import QueueButton from './QueueButton.vue'
 import PedalBoard, { PEDAL_DEF } from './PedalBoard.vue'
+import InstrumentPicker from './InstrumentPicker.vue'
 import PlayButton from './transport/PlayButton.vue'
 import IconToggle from './transport/IconToggle.vue'
 import TempoStepper from './transport/TempoStepper.vue'
@@ -508,31 +509,6 @@ async function onInst(ch, val) {
 // filtered by a subsequence fuzzy match: every query token must match the
 // "font name" haystack; consecutive hits and word starts score higher.
 const instPickCh = ref(null) // mixer row whose instrument is being picked
-const instQuery = ref('')
-const instIdx = ref(0)       // keyboard-highlighted row in the filtered list
-function fuzzyScore(q, s) {
-  let qi = 0
-  let score = 0
-  let streak = 0
-  let last = -2
-  for (let i = 0; i < s.length && qi < q.length; i++) {
-    if (s[i] === q[qi]) {
-      streak = last === i - 1 ? streak + 1 : 1
-      score += 1 + streak * 2 + (i === 0 || /[\s\-_(/.]/.test(s[i - 1]) ? 3 : 0)
-      last = i
-      qi++
-    }
-  }
-  return qi < q.length ? -1 : score - s.length * 0.01
-}
-// starred instruments float to the top of the picker (persisted per browser)
-const instStars = ref(new Set(JSON.parse(localStorage.getItem('instStars') || '[]')))
-function toggleInstStar(key) {
-  const s = new Set(instStars.value)
-  s.has(key) ? s.delete(key) : s.add(key)
-  instStars.value = s
-  localStorage.setItem('instStars', JSON.stringify([...s]))
-}
 const instOptions = computed(() => {
   const out = []
   // Named channel presets first: full sound bundles (font/instrument + synth
@@ -556,35 +532,7 @@ const instOptions = computed(() => {
   })
   return out
 })
-const instFiltered = computed(() => {
-  const q = instQuery.value.trim().toLowerCase()
-  const opts = instOptions.value
-  const stars = instStars.value
-  const rank = (o) => (o.preset ? 2 : 0) + (stars.has(o.key) ? 4 : 0) // starred > preset > rest
-  if (!q) {
-    return opts.slice().sort((a, b) => rank(b) - rank(a)) // stable: keeps list order within a rank
-  }
-  const tokens = q.split(/\s+/)
-  const scored = []
-  for (const o of opts) {
-    const hay = (o.font + ' ' + (o.tags || '') + ' ' + o.name).toLowerCase()
-    let total = 0
-    for (const t of tokens) {
-      const sc = fuzzyScore(t, hay)
-      if (sc < 0) { total = -1; break }
-      total += sc
-    }
-    if (total >= 0) scored.push([total + rank(o) * 1000, o])
-  }
-  scored.sort((a, b) => b[0] - a[0])
-  return scored.map((x) => x[1])
-})
-function openInstPicker(ch) {
-  instPickCh.value = ch
-  instQuery.value = ''
-  const cur = instKey(ch)
-  instIdx.value = Math.max(0, instOptions.value.findIndex((o) => o.key === cur))
-}
+function openInstPicker(ch) { instPickCh.value = ch }
 function closeInstPicker() { instPickCh.value = null }
 function pickInst(opt) {
   if (instPickCh.value) {
@@ -593,20 +541,6 @@ function pickInst(opt) {
   }
   closeInstPicker()
 }
-function instNav(d) {
-  const n = instFiltered.value.length
-  if (!n) return
-  instIdx.value = Math.max(0, Math.min(n - 1, instIdx.value + d))
-  nextTick(() => {
-    const el = document.querySelector('.inst-item.sel')
-    if (el) el.scrollIntoView({ block: 'nearest' })
-  })
-}
-function instEnter() {
-  const o = instFiltered.value[instIdx.value]
-  if (o) pickInst(o)
-}
-watch(instQuery, () => { instIdx.value = 0 })
 
 // --- loop region drag-selection over bars -------------------------------- //
 // mousedown on a bar starts a selection; dragging over bars extends it; release
@@ -1542,34 +1476,10 @@ function tokenizeRow(row) {
     </div>
   </Teleport>
 
-  <!-- instrument picker: fuzzy search over GM + every uploaded soundfont -->
-  <Teleport to="body">
-    <div v-if="instPickCh != null" class="ovr-modal" @click.self="closeInstPicker">
-      <div class="ovr-modal-box inst-box">
-        <div class="ovr-modal-head">
-          <span>Instrument — {{ instPickCh.trackName }}</span>
-          <button class="ovr-modal-x" @click="closeInstPicker" title="Close">×</button>
-        </div>
-        <input class="inst-search" v-model="instQuery" v-focus type="text"
-          placeholder="Search instrument… (e.g. 'str ens', 'gm piano', font name)"
-          @keydown.down.prevent="instNav(1)" @keydown.up.prevent="instNav(-1)"
-          @keydown.enter.prevent="instEnter()" @keydown.esc="closeInstPicker" />
-        <ul class="inst-list">
-          <li v-for="(o, i) in instFiltered" :key="o.key">
-            <button class="inst-item" :class="{ sel: i === instIdx, cur: instPickCh && instKey(instPickCh) === o.key, preset: !!o.preset }"
-              @click="pickInst(o)" @mousemove="instIdx = i">
-              <span class="inst-font">{{ o.font }}</span>{{ o.name }}
-              <span v-if="o.tags && !o.preset" class="inst-tags">{{ o.tags }}</span>
-              <span class="inst-star" :class="{ on: instStars.has(o.key) }"
-                title="Star — keep at the top of the list"
-                @click.stop="toggleInstStar(o.key)">★</span>
-            </button>
-          </li>
-          <li v-if="!instFiltered.length" class="ovr-modal-empty">No match.</li>
-        </ul>
-      </div>
-    </div>
-  </Teleport>
+  <!-- instrument picker: the shared fuzzy modal (same as /create) -->
+  <InstrumentPicker v-if="instPickCh != null" :title="'Instrument — ' + instPickCh.trackName"
+    :options="instOptions" :current-key="instKey(instPickCh)"
+    @pick="pickInst" @close="closeInstPicker" />
 
 </template>
 
