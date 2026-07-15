@@ -102,8 +102,9 @@ const allTab = computed(() => route.path === '/' && route.query.starred !== '1' 
 </template>
 
 <style scoped>
-/* keep page content clear of the fixed app-wide player bar */
-main.has-playerbar { padding-bottom: 84px; }
+/* keep page content clear of the fixed app-wide player bar: exact height
+   published by PlayerBar as --playerbar-h (ResizeObserver), plus breathing room */
+main.has-playerbar { padding-bottom: calc(var(--playerbar-h, 110px) + 16px); }
 .nav { display: flex; gap: 14px; }
 .nav a { color: var(--muted); font-size: 14px; padding: 4px 0; border-bottom: 2px solid transparent; }
 .nav a .navico { width: 13px; height: 13px; vertical-align: -1.5px; }

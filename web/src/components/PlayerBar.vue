@@ -8,7 +8,7 @@
 // Deliberately minimal (user feedback): the song title gets its OWN line above the
 // controls; no tempo stepper, no autoscroll (that's a song-view concern), and a
 // plain progress bar without the section markers.
-import { computed } from 'vue'
+import { computed, ref, watch, onUnmounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import { usePlayer, player, queue, queueIndex, next, prev } from '../player.js'
 import TransportBar from './transport/TransportBar.vue'
@@ -33,6 +33,25 @@ function onPlay() {
   togglePlay()
 }
 
+// Publish the bar's real height as --playerbar-h on <html> so the page can pad
+// its bottom exactly (the bar is fixed and two lines tall — a hardcoded padding
+// left the pagination hidden underneath). Tracks wraps / mobile via ResizeObserver.
+const barEl = ref(null)
+let ro = null
+watch(barEl, (c) => {
+  if (ro) { ro.disconnect(); ro = null }
+  const el = c && c.$el
+  if (!el) { document.documentElement.style.removeProperty('--playerbar-h'); return }
+  ro = new ResizeObserver(() => {
+    document.documentElement.style.setProperty('--playerbar-h', el.offsetHeight + 'px')
+  })
+  ro.observe(el)
+})
+onUnmounted(() => {
+  if (ro) ro.disconnect()
+  document.documentElement.style.removeProperty('--playerbar-h')
+})
+
 // where the song label links: the current song's own page (or its share page).
 const songLink = computed(() => {
   if (player.currentSongId != null) return { name: 'song', params: { id: player.currentSongId } }
@@ -42,7 +61,7 @@ const songLink = computed(() => {
 </script>
 
 <template>
-  <TransportBar v-if="player.hasSong || queue.length" :bar-class="'mode-' + source">
+  <TransportBar v-if="player.hasSong || queue.length" ref="barEl" :bar-class="'mode-' + source">
     <!-- line 1: what's playing (links back to the song page); with nothing loaded
          yet (queue only), a hint that play starts the playlist -->
     <div class="nprow">
