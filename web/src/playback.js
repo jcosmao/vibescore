@@ -163,6 +163,10 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
         if (disposed) { s.allOff(); return }
         patSynth = s
       }).catch(() => { synthFailed = true /* only then the fallback kit plays */ })
+      // never leave the user in SILENCE: if the synth still isn't up 6s into
+      // playback (hung boot, slow soundfont), fall back audibly — the synth
+      // still takes over the moment it arrives.
+      setTimeout(() => { if (!disposed && !patSynth) synthFailed = true }, 6000)
     }
     // Master limiter so nothing clips/saturates.
     out = new Tone.Limiter(-3).toDestination()

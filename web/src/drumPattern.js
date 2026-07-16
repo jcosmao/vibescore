@@ -97,7 +97,10 @@ let patSynthPromise = null
 export function ensurePatternSynth() {
   if (!patSynthPromise) {
     patSynthPromise = createPatternSynth()
-    patSynthPromise.catch(() => { patSynthPromise = null }) // allow a retry
+    patSynthPromise.catch((e) => {
+      console.warn('[patterns] synth boot failed:', e && e.message)
+      patSynthPromise = null // allow a retry
+    })
   }
   return patSynthPromise
 }
@@ -118,7 +121,11 @@ export async function createPatternSynth() {
       window.addEventListener('keydown', h, { once: true, passive: true })
     })
   }
-  const player = await createMidiPlayer(makeChannelsMidi(), await fetchSoundfont(), ctx)
+  console.info('[patterns] synth boot: context running, fetching soundfont…')
+  const sf = await fetchSoundfont()
+  console.info('[patterns] synth boot: building player…')
+  const player = await createMidiPlayer(makeChannelsMidi(), sf, ctx)
+  console.info('[patterns] synth boot: READY')
   const synth = player.synth
   // Headroom: this chain sums with Tone's (drone + metronome) at the hardware —
   // two full-scale masters together crackle. Its own limiter still catches peaks.

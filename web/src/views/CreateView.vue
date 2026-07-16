@@ -213,14 +213,14 @@ const pickerFiltered = computed(() => {
 function isStacked(id) { return overlays.value.some((o) => String(o.id) === String(id)) }
 function onPickerKey(e) { if (e.key === 'Escape') pickerOpen.value = false }
 // what the player consumes each beat: only the successfully loaded overlays
-// solo semantics like the song mixer: any solo -> only soloed strips sound
-const activeOverlays = computed(() => {
-  const anySolo = overlays.value.some((o) => o.solo)
-  return overlays.value.filter((o) => o.data).map((o) => ({
-    ...o.data, vol: o.vol, mix: o.mix, pedal: o.pedal,
-    mute: o.mute || (anySolo && !o.solo),
-  }))
-})
+// solo semantics like the song mixer, across the WHOLE board (patterns + drone):
+// any solo -> only soloed strips sound
+const anySolo = computed(() => droneSolo.value || overlays.value.some((o) => o.solo))
+const activeOverlays = computed(() => overlays.value.filter((o) => o.data).map((o) => ({
+  ...o.data, vol: o.vol, mix: o.mix, pedal: o.pedal,
+  mute: o.mute || (anySolo.value && !o.solo),
+})))
+const droneAudible = computed(() => !droneMute.value && (!anySolo.value || droneSolo.value))
 onMounted(async () => {
   try { patternList.value = (await searchSongs({ tag: ['pattern'], limit: 200, sort: 'title' })).songs } catch { /* none */ }
   // restore the saved stack (ids + volumes)
@@ -232,6 +232,8 @@ onMounted(async () => {
 // --- drone mixer strip (mute / pan live in the same mixer as the overlays) ---
 const droneMute = ref(localStorage.getItem('createDroneMute') === '1')
 watch(droneMute, (v) => localStorage.setItem('createDroneMute', v ? '1' : '0'))
+const droneSolo = ref(localStorage.getItem('createDroneSolo') === '1')
+watch(droneSolo, (v) => localStorage.setItem('createDroneSolo', v ? '1' : '0'))
 const dronePan = ref(parseFloat(localStorage.getItem('createDronePan')) || 0)
 watch(dronePan, (v) => localStorage.setItem('createDronePan', String(v)))
 // the drone's FX pedalboard config (same board as the pattern strips)
@@ -278,7 +280,7 @@ function play() {
     beatsPerBar: Number(cur.value.beatsPerBar) || 4,
     bars: bars.value.map((b) => ({ absBar: b.absBar, chord: b.chords[0], chords: b.chords })),
     opts: () => ({
-      metronome: metronome.value, bass: !droneMute.value, metroVol: metroVol.value, clicks: clicks.value,
+      metronome: metronome.value, bass: droneAudible.value, metroVol: metroVol.value, clicks: clicks.value,
       loop: true, overlays: activeOverlays.value, dronePan: dronePan.value, dronePedal: dronePedal.value, ...params.value, // create ALWAYS loops
     }),
     onBar: (ab) => { currentBar.value = ab },
@@ -410,6 +412,7 @@ onUnmounted(() => stop())
           <!-- the drone as a strip in the same mixer (full sound design in the gear panel) -->
           <div class="secstrip ovrow" v-if="overlays.length">
             <button class="chbtn" :class="{ on: droneMute }" @click="droneMute = !droneMute" title="Mute the drone">M</button>
+            <button class="chbtn solo" :class="{ on: droneSolo }" @click="droneSolo = !droneSolo" title="Solo the drone">S</button>
             <span class="muted small ovname">Drone</span>
             <input type="range" min="-40" max="0" step="1" v-model.number="params.volume"
               :title="'Drone volume ' + params.volume + ' dB'" />
