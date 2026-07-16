@@ -105,7 +105,19 @@ export function ensurePatternSynth() {
 export async function createPatternSynth() {
   if (!patCtx) patCtx = new AudioContext()
   const ctx = patCtx
-  try { await ctx.resume() } catch { /* ignore */ }
+  // The worklet handshake (synth.isReady) NEVER resolves on a suspended
+  // context, and warming from a page load (no user gesture yet) creates
+  // exactly that — the singleton promise then hangs forever and the overlays
+  // stay on the fallback kit for good. Wait for a real gesture to resume.
+  while (ctx.state !== 'running') {
+    try { await ctx.resume() } catch { /* not allowed yet */ }
+    if (ctx.state === 'running') break
+    await new Promise((resolve) => {
+      const h = () => { ctx.resume().catch(() => {}).then(resolve) }
+      window.addEventListener('pointerdown', h, { once: true, passive: true })
+      window.addEventListener('keydown', h, { once: true, passive: true })
+    })
+  }
   const player = await createMidiPlayer(makeChannelsMidi(), await fetchSoundfont(), ctx)
   const synth = player.synth
   // Headroom: this chain sums with Tone's (drone + metronome) at the hardware —

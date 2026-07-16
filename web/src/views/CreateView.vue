@@ -234,6 +234,17 @@ const droneMute = ref(localStorage.getItem('createDroneMute') === '1')
 watch(droneMute, (v) => localStorage.setItem('createDroneMute', v ? '1' : '0'))
 const dronePan = ref(parseFloat(localStorage.getItem('createDronePan')) || 0)
 watch(dronePan, (v) => localStorage.setItem('createDronePan', String(v)))
+// the drone's FX pedalboard config (same board as the pattern strips)
+const dronePedal = ref(loadJSON('createDronePedal', null))
+watch(dronePedal, (v) => localStorage.setItem('createDronePedal', JSON.stringify(v)), { deep: true })
+function droneFxActive() {
+  const p = dronePedal.value
+  return !!p && Object.keys(PEDAL_DEF).some((k) => p[k] && p[k].on)
+}
+function patchDronePedal(stage, part) {
+  const cur = dronePedal.value || JSON.parse(JSON.stringify(PEDAL_DEF))
+  dronePedal.value = { ...cur, [stage]: { ...cur[stage], ...part } }
+}
 
 // total bars of the COMMON cycle: the grid extended to the longest overlay
 // (missing chord bars play as silence — spec: track length == drum length)
@@ -268,7 +279,7 @@ function play() {
     bars: bars.value.map((b) => ({ absBar: b.absBar, chord: b.chords[0], chords: b.chords })),
     opts: () => ({
       metronome: metronome.value, bass: !droneMute.value, metroVol: metroVol.value, clicks: clicks.value,
-      loop: true, overlays: activeOverlays.value, dronePan: dronePan.value, ...params.value, // create ALWAYS loops
+      loop: true, overlays: activeOverlays.value, dronePan: dronePan.value, dronePedal: dronePedal.value, ...params.value, // create ALWAYS loops
     }),
     onBar: (ab) => { currentBar.value = ab },
     onStop: () => { playing.value = false; paused.value = false; currentBar.value = 0; player = null },
@@ -406,7 +417,13 @@ onUnmounted(() => stop())
               :min="-1" :max="1" :default="0" color="var(--deg-5)" title="Pan (L/R)" />
             <Knob :model-value="params.wet" @update:model-value="params.wet = $event"
               :min="0" :max="1" :default="0.45" color="var(--deg-2)" title="Reverb" />
+            <button class="chbtn fxbtn" :class="{ on: droneFxActive(), open: pedalOpenId === 'drone' }"
+              @click="pedalOpenId = pedalOpenId === 'drone' ? null : 'drone'"
+              :title="'Pedalboard — comp/drive/tube/mod/eq/vol/delay/reverb' + (droneFxActive() ? ' (on)' : '')">FX</button>
             <span class="muted small">chords of the grid · full settings in ⚙</span>
+          </div>
+          <div class="secstrip ovfxrow" v-if="pedalOpenId === 'drone'">
+            <PedalBoard :cfg="dronePedal || PEDAL_DEF" @patch="patchDronePedal" />
           </div>
         </template>
 

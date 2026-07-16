@@ -61,11 +61,69 @@ export async function previewSynth(o) {
   setTimeout(() => { s.dispose(); vibrato.dispose(); chorus.dispose(); filt.dispose(); verb.dispose(); out.dispose() }, 3500)
 }
 
+// The drone's FX pedalboard: the same stages as the synth channels' board
+// (comp -> drive -> tube -> mod -> eq -> vol -> delay -> reverb), realized with
+// Tone nodes and kept PERMANENTLY in the chain — a disengaged pedal sits at
+// neutral settings (wet 0 / unity), so toggling never re-routes (no clicks).
+function makeDronePedals() {
+  const k01 = (v, d) => Math.max(0, Math.min(1, (v == null ? d : v) / 100))
+  const comp = new Tone.Compressor({ threshold: 0, ratio: 1, attack: 0.004, release: 0.2 })
+  const drive = new Tone.Distortion({ distortion: 0.4, wet: 0 })
+  const tube = new Tone.Chebyshev({ order: 3, wet: 0 })
+  const chorus = new Tone.Chorus({ frequency: 1.5, delayTime: 3.5, depth: 0.6, wet: 0 }).start()
+  const tremolo = new Tone.Tremolo({ frequency: 4, depth: 0.6, wet: 0 }).start()
+  const phaser = new Tone.Phaser({ frequency: 0.8, octaves: 3, wet: 0 })
+  const eq = new Tone.EQ3({ low: 0, mid: 0, high: 0 })
+  const vol = new Tone.Gain(1)
+  const delay = new Tone.FeedbackDelay({ delayTime: 0.3, feedback: 0.35, wet: 0 })
+  const reverb = new Tone.Reverb({ decay: 2, wet: 0 })
+  const nodes = [comp, drive, tube, chorus, tremolo, phaser, eq, vol, delay, reverb]
+  for (let i = 0; i < nodes.length - 1; i++) nodes[i].connect(nodes[i + 1])
+  let last = ''
+  function apply(cfg) {
+    const c = cfg || {}
+    const key = JSON.stringify(c)
+    if (key === last) return
+    last = key
+    const on = (st) => c[st] && c[st].on
+    comp.threshold.value = on('comp') ? -12 - k01(c.comp.amount, 50) * 28 : 0
+    comp.ratio.value = on('comp') ? 2 + k01(c.comp.amount, 50) * 10 : 1
+    comp.release.value = on('comp') ? 0.1 + k01(c.comp.sustain, 40) * 0.5 : 0.2
+    drive.wet.value = on('drive') ? k01(c.drive.level, 50) : 0
+    drive.distortion = on('drive') ? 0.2 + k01(c.drive.drive, 50) * 0.8 : 0.4
+    tube.wet.value = on('tube') ? k01(c.tube.level, 50) * 0.6 : 0
+    const type = (c.mod && c.mod.type) || 'chorus'
+    const modWet = on('mod') ? k01(c.mod.mix, 35) : 0
+    chorus.wet.value = type === 'chorus' ? modWet : 0
+    tremolo.wet.value = type === 'tremolo' ? modWet : 0
+    phaser.wet.value = type === 'phaser' ? modWet : 0
+    if (on('mod')) {
+      const rate = 0.1 + k01(c.mod.rate, 40) * 7.9
+      chorus.frequency.value = rate; tremolo.frequency.value = rate; phaser.frequency.value = rate
+      const depth = k01(c.mod.depth, 50)
+      chorus.depth = depth; tremolo.depth.value = depth
+    }
+    eq.low.value = on('eq') ? (k01(c.eq.bass, 50) - 0.5) * 30 : 0
+    eq.mid.value = on('eq') ? (k01(c.eq.mid, 50) - 0.5) * 30 : 0
+    eq.high.value = on('eq') ? (k01(c.eq.treble, 50) - 0.5) * 30 : 0
+    vol.gain.value = on('vol') ? k01(c.vol.level, 50) * 2 : 1
+    delay.wet.value = on('delay') ? k01(c.delay.mix, 35) : 0
+    if (on('delay')) {
+      delay.delayTime.value = 0.06 + k01(c.delay.time, 45) * 0.74
+      delay.feedback.value = k01(c.delay.fb, 35) * 0.85
+    }
+    reverb.wet.value = on('reverb') ? k01(c.reverb.mix, 35) : 0
+    if (on('reverb')) reverb.decay = 0.4 + k01(c.reverb.size, 50) * 3.6
+  }
+  return { input: comp, output: reverb, apply, dispose: () => nodes.forEach((n) => n.dispose()) }
+}
+
 // createPlayer(bars in play order) → { stop }. opts() returns live toggles.
 export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
   let disposed = false
   let metro, bassSynth, bassFilter, bassVerb, bassVibrato, bassChorus, bassPan, out, transport, repeatId
   let beat = 0 // monotonic beat counter (hoisted so seekBar below can move it)
+  let dronePedals = null // the drone's own FX pedalboard (Tone chain)
   let patSynth = null    // soundfont synth for the overlays (module singleton)
   let synthFailed = false // definitively unavailable -> Tone-primitive fallback
   let drumKit = null
@@ -74,6 +132,7 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
   function teardown() {
     if (transport) { transport.stop(); transport.cancel() }
     for (const n of [metro, bassSynth, bassVibrato, bassChorus, bassFilter, bassVerb, bassPan, out]) if (n) n.dispose()
+    if (dronePedals) { dronePedals.dispose(); dronePedals = null }
     // the pattern synth is a module singleton — silence it but keep it alive so
     // the next play starts on the real sound instantly (no fallback-kit window)
     if (patSynth) { patSynth.allOff(); patSynth = null }
@@ -118,7 +177,10 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
     // Bourdon voice → vibrato → chorus → low-pass → reverb → pan. All params are
     // live-tunable from the UI (pan comes from the create mixer strip).
     bassPan = new Tone.Panner(0).connect(out)
-    bassVerb = new Tone.Reverb({ decay: 4, wet: a.wet }).connect(bassPan)
+    dronePedals = makeDronePedals()
+    dronePedals.output.connect(bassPan)
+    dronePedals.apply(a.dronePedal)
+    bassVerb = new Tone.Reverb({ decay: 4, wet: a.wet }).connect(dronePedals.input)
     bassFilter = new Tone.Filter({ type: 'lowpass', frequency: a.cutoff, rolloff: -24 }).connect(bassVerb)
     bassChorus = new Tone.Chorus({ frequency: 0.6, delayTime: 3.5, depth: 0.6, wet: 0 }).connect(bassFilter).start()
     bassVibrato = new Tone.Vibrato({ frequency: 4.5, depth: 0 }).connect(bassChorus)
@@ -166,6 +228,7 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
       const gridBar = barIdx < bars.length ? bars[barIdx] : null
       const beatInBar = beat % beatsPerBar
       applyParams(o)
+      if (dronePedals) dronePedals.apply(o.dronePedal)
       // Pattern overlays (drum + bass, several may stack): schedule this beat's
       // slice of each looping pattern. o.overlays = [{ drums, notes, beats, vol }]
       // with beat-relative events, so every pattern rides the live grid tempo and
@@ -189,17 +252,19 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
           const vol = ov.vol != null ? ov.vol : 1
           const loopBeats = Math.max(beatsPerBar, Math.ceil(ov.beats / beatsPerBar) * beatsPerBar)
           const pos = beat % loopBeats
+          // while the soundfont synth boots the overlays stay SILENT — the
+          // Tone-primitive kit only ever plays if it definitively failed.
           for (const ev of ov.drums) {
             if (ev.beat < pos || ev.beat >= pos + 1) continue
             const t = time + (ev.beat - pos) * spb
             if (patSynth) patSynth.drum(ev.note, ev.vel * vol, t + synthDt)
-            else { if (!drumKit) drumKit = makeDrumKit(out); drumKit.trigger(ev.note, ev.vel * vol, t) }
+            else if (synthFailed) { if (!drumKit) drumKit = makeDrumKit(out); drumKit.trigger(ev.note, ev.vel * vol, t) }
           }
           for (const ev of ov.notes) {
             if (ev.beat < pos || ev.beat >= pos + 1) continue
             const t = time + (ev.beat - pos) * spb
             if (patSynth) patSynth.bass(chan, ev.note, ev.vel * vol, ev.dur * spb, t + synthDt)
-            else { if (!patBass) patBass = makePatternBass(out); patBass.trigger(ev.note, ev.vel * vol, ev.dur * spb, t) }
+            else if (synthFailed) { if (!patBass) patBass = makePatternBass(out); patBass.trigger(ev.note, ev.vel * vol, ev.dur * spb, t) }
           }
         }
       }
