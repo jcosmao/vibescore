@@ -113,14 +113,15 @@ export function ensurePatternSynth() {
 }
 
 export async function createPatternSynth() {
+  // Fetch the soundfont BYTES first — pure network, needs no AudioContext, so
+  // it runs in the background the moment a pattern is loaded (page restore
+  // included). Only the build below has to wait for a user gesture.
+  console.info('[patterns] synth boot: fetching soundfont (background)…')
+  const sf = await fetchSoundfont()
   // SAME AudioContext as the global song player: that context + worklet path is
-  // the one proven on the song pages (a separate context bootstrapped fine in
-  // the harness but not on every real setup). The engine never closes it.
+  // the one proven on the song pages. The worklet handshake (synth.isReady)
+  // NEVER resolves on a suspended context — wait for a real gesture to resume.
   const ctx = usePlayer().ensureCtx()
-  // The worklet handshake (synth.isReady) NEVER resolves on a suspended
-  // context, and warming from a page load (no user gesture yet) creates
-  // exactly that — the singleton promise then hangs forever and the overlays
-  // stay on the fallback kit for good. Wait for a real gesture to resume.
   while (ctx.state !== 'running') {
     try { await ctx.resume() } catch { /* not allowed yet */ }
     if (ctx.state === 'running') break
@@ -130,8 +131,6 @@ export async function createPatternSynth() {
       window.addEventListener('keydown', h, { once: true, passive: true })
     })
   }
-  console.info('[patterns] synth boot: context running, fetching soundfont…')
-  const sf = await fetchSoundfont()
   console.info('[patterns] synth boot: building player…')
   const player = await createMidiPlayer(makeChannelsMidi(), sf, ctx)
   console.info('[patterns] synth boot: READY')

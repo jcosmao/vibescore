@@ -6,11 +6,14 @@ ARG BASE_IMAGE=jcosmao/musescore:4.7.3
 
 # --- Stage 1: build the Vue SPA (embedded into the Go binary) ---
 FROM node:alpine AS web
+# Build stamp: docker builds have no .git, so the hash is passed in explicitly
+# (falls back to "dev" when absent). See web/vite.config.js.
+ARG BUILD_STAMP=
 WORKDIR /app/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
-RUN npm run build
+RUN BUILD_STAMP="$BUILD_STAMP" npm run build
 
 # --- Stage 2: build the static Go server (pure-Go SQLite, no cgo) ---
 FROM golang:1-alpine AS build

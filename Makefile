@@ -94,7 +94,8 @@ docker-base-push: docker-base
 
 # App image (FROM the base). Fast: just web+go+binary.
 docker:
-	$(DOCKER) build --network=$(NET) --build-arg BASE_IMAGE=$(BASE_IMAGE) -t $(IMAGE):$(TAG) .
+	$(DOCKER) build --network=$(NET) --build-arg BASE_IMAGE=$(BASE_IMAGE) \
+	  --build-arg BUILD_STAMP="$$(git rev-parse --short HEAD) $$(date -u +%Y-%m-%dT%H:%M)" -t $(IMAGE):$(TAG) .
 docker-push: docker
 	$(DOCKER) push $(IMAGE):$(TAG)
 
