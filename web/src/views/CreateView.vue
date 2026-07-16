@@ -4,7 +4,7 @@
 // and music-theory helpers. Structures are stored client-side in localStorage.
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { createPlayer } from '../playback.js'
-import { fetchPattern } from '../drumPattern.js'
+import { fetchPattern, ensurePatternSynth } from '../drumPattern.js'
 import { searchSongs, getSong } from '../api.js'
 import { diatonicChords, chordDegree, MODES } from '../music.js'
 import { useChordTiles } from '../chordTiles.js'
@@ -169,6 +169,7 @@ async function addOverlay(id, vol = 1, applyGrid = true, saved = null) {
   persistOverlays()
   try { row.data = await fetchPattern(song.id) }
   catch (e) { row.err = String(e?.message || e); return }
+  ensurePatternSynth().catch(() => { /* no soundfont — fallback kit will cover */ })
   // A BASS pattern implies a harmony: pull its chord grid into the structure
   // (chords + key + meter) so the bourdon drones the chords the bass line walks —
   // a bass loop under an unrelated grid just clashes. Drum patterns don't touch
@@ -233,6 +234,21 @@ const droneMute = ref(localStorage.getItem('createDroneMute') === '1')
 watch(droneMute, (v) => localStorage.setItem('createDroneMute', v ? '1' : '0'))
 const dronePan = ref(parseFloat(localStorage.getItem('createDronePan')) || 0)
 watch(dronePan, (v) => localStorage.setItem('createDronePan', String(v)))
+
+// total bars of the COMMON cycle: the grid extended to the longest overlay
+// (missing chord bars play as silence — spec: track length == drum length)
+const totalBars = computed(() => {
+  const bpb = Number(cur.value?.beatsPerBar) || 4
+  let beats = bars.value.length * bpb
+  for (const ov of activeOverlays.value) beats = Math.max(beats, Math.ceil(ov.beats / bpb) * bpb)
+  return Math.max(1, Math.ceil(beats / bpb))
+})
+// click a grid bar: live jump while playing, or start playback from that bar
+function seekTo(absBar) {
+  if (player) { player.seekBar(absBar); currentBar.value = absBar; return }
+  play()
+  if (player) { player.seekBar(absBar); currentBar.value = absBar }
+}
 
 // --- transport (play / pause / stop, mirroring the song sheet) ---------------
 const playing = ref(false)
@@ -326,7 +342,7 @@ onUnmounted(() => stop())
         </button>
         <TempoStepper :tempo="cur.bpm" @update:tempo="cur.bpm = $event" />
         <label class="bpb-l">Beats/bar <input class="bpb" type="number" min="1" max="16" v-model.number="cur.beatsPerBar" /></label>
-        <TimeReadout>bar {{ currentBar || 1 }} / {{ bars.length }}</TimeReadout>
+        <TimeReadout>bar {{ currentBar || 1 }} / {{ totalBars }}</TimeReadout>
         <span class="spacer" />
         <IconToggle :on="cfgOpen" title="Drone settings" @click="cfgOpen = !cfgOpen">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -502,7 +518,8 @@ onUnmounted(() => stop())
 
       <!-- grid: same filled degree-coloured tiles as a song sheet -->
       <div class="grid">
-        <div class="bar" v-for="b in bars" :key="b.absBar" :class="{ playing: currentBar === b.absBar }">
+        <div class="bar pick" v-for="b in bars" :key="b.absBar" :class="{ playing: currentBar === b.absBar }"
+          @click="seekTo(b.absBar)" title="Play from this bar">
           <span class="barnum">{{ b.absBar }}</span>
           <span class="bar-screen">
             <span v-if="!b.chords.length" class="chip empty">𝄽</span>
@@ -559,6 +576,7 @@ onUnmounted(() => stop())
   border: 1px solid var(--border); border-radius: 4px; background: var(--card); color: var(--muted); cursor: pointer; }
 .ovrow .ovoct b { min-width: 14px; text-align: center; font-size: 11px; color: var(--fg); }
 .ovfxrow { overflow-x: auto; }
+.bar.pick { cursor: pointer; }
 .ovrow .ovinst { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   background: var(--card); color: var(--fg); text-align: left; cursor: pointer;
   border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; font-size: 12px; }

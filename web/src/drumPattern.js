@@ -88,6 +88,20 @@ function makeChannelsMidi() {
 // AudioWorkletNode rejects); the caller bridges the two clocks with `now()`.
 // Channel 9 = GM percussion; each melodic overlay gets its own channel.
 let patCtx = null
+// The synth is a module-lifetime SINGLETON: building it means fetching the
+// soundfont + booting the worklet (seconds), and tearing it down on every stop
+// meant every play started on the fallback kit ("808") until it came back up.
+// ensurePatternSynth() builds it once and keeps it across plays; only call it
+// from a user gesture (a suspended AudioContext hangs the worklet handshake).
+let patSynthPromise = null
+export function ensurePatternSynth() {
+  if (!patSynthPromise) {
+    patSynthPromise = createPatternSynth()
+    patSynthPromise.catch(() => { patSynthPromise = null }) // allow a retry
+  }
+  return patSynthPromise
+}
+
 export async function createPatternSynth() {
   if (!patCtx) patCtx = new AudioContext()
   const ctx = patCtx
@@ -126,6 +140,8 @@ export async function createPatternSynth() {
       player.setOctave(chan, oct)
       player.setChannelPedal(chan, pedal || {})
     },
+    // stop every sounding note without tearing the synth down (play/stop cycles)
+    allOff() { try { synth.stopAll && synth.stopAll(false) } catch { /* ignore */ } },
     dispose() { try { player.destroy() } catch { /* ignore */ } },
   }
 }
