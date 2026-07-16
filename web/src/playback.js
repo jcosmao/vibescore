@@ -30,7 +30,10 @@ function chordFreqs(chordName, octave) {
 // makeVoice builds the polyphonic drone voice (so the stacked notes ring together).
 function makeVoice() {
   const p = new Tone.PolySynth(Tone.Synth)
-  p.maxPolyphony = 12
+  // Generous pool: a 6-note chord + the previous chord still in its (long)
+  // release is already 12 voices — at the old cap the new attack STOLE the
+  // releasing voices, audibly cutting the drone at every chord change.
+  p.maxPolyphony = 32
   return p
 }
 // applyVoiceParams pushes the live UI params onto the voice + its movement nodes.
@@ -115,7 +118,9 @@ function makeDronePedals() {
     reverb.wet.value = on('reverb') ? k01(c.reverb.mix, 35) : 0
     if (on('reverb')) reverb.decay = 0.4 + k01(c.reverb.size, 50) * 3.6
   }
-  return { input: comp, output: reverb, apply, dispose: () => nodes.forEach((n) => n.dispose()) }
+  return { input: comp, output: reverb, apply,
+    anyOn(cfg) { const c = cfg || {}; return Object.keys(c).some((k) => c[k] && c[k].on) },
+    dispose: () => nodes.forEach((n) => n.dispose()) }
 }
 
 // createPlayer(bars in play order) → { stop }. opts() returns live toggles.
@@ -184,7 +189,18 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
     dronePedals = makeDronePedals()
     dronePedals.output.connect(bassPan)
     dronePedals.apply(a.dronePedal)
-    bassVerb = new Tone.Reverb({ decay: 4, wet: a.wet }).connect(dronePedals.input)
+    bassVerb = new Tone.Reverb({ decay: 4, wet: a.wet })
+    // true bypass: the pedal chain (10 series nodes) only sits in the signal
+    // path while at least one pedal is engaged — fully transparent otherwise.
+    let pedalsInPath = null
+    const routePedals = (cfg) => {
+      const want = dronePedals.anyOn(cfg)
+      if (want === pedalsInPath) return
+      pedalsInPath = want
+      try { bassVerb.disconnect() } catch { /* first call */ }
+      bassVerb.connect(want ? dronePedals.input : bassPan)
+    }
+    routePedals(a.dronePedal)
     bassFilter = new Tone.Filter({ type: 'lowpass', frequency: a.cutoff, rolloff: -24 }).connect(bassVerb)
     bassChorus = new Tone.Chorus({ frequency: 0.6, delayTime: 3.5, depth: 0.6, wet: 0 }).connect(bassFilter).start()
     bassVibrato = new Tone.Vibrato({ frequency: 4.5, depth: 0 }).connect(bassChorus)
@@ -232,7 +248,7 @@ export function createPlayer({ bpm, beatsPerBar, bars, onBar, onStop, opts }) {
       const gridBar = barIdx < bars.length ? bars[barIdx] : null
       const beatInBar = beat % beatsPerBar
       applyParams(o)
-      if (dronePedals) dronePedals.apply(o.dronePedal)
+      if (dronePedals) { dronePedals.apply(o.dronePedal); routePedals(o.dronePedal) }
       // Pattern overlays (drum + bass, several may stack): schedule this beat's
       // slice of each looping pattern. o.overlays = [{ drums, notes, beats, vol }]
       // with beat-relative events, so every pattern rides the live grid tempo and
