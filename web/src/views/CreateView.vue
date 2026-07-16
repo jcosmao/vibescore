@@ -4,7 +4,7 @@
 // and music-theory helpers. Structures are stored client-side in localStorage.
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { createPlayer } from '../playback.js'
-import { fetchPattern, ensurePatternSynth } from '../drumPattern.js'
+import { fetchPattern, ensurePatternSynth, synthState } from '../drumPattern.js'
 import { searchSongs, getSong } from '../api.js'
 import { diatonicChords, chordDegree, MODES } from '../music.js'
 import { useChordTiles } from '../chordTiles.js'
@@ -377,6 +377,9 @@ onUnmounted(() => stop())
             <button class="chbtn" :class="{ on: o.mute }" @click="o.mute = !o.mute; persistOverlays()" title="Mute">M</button>
             <button class="chbtn solo" :class="{ on: o.solo }" @click="o.solo = !o.solo; persistOverlays()" title="Solo">S</button>
             <span class="muted small ovname" :title="o.title">{{ o.title }}</span>
+            <span class="sfbadge" :class="synthState"
+              :title="synthState === 'ready' ? 'Soundfont synth active' : synthState === 'boot' ? 'Soundfont synth booting…' : synthState === 'failed' ? 'Soundfont unavailable — fallback kit' : 'Synth starts with playback'">
+              {{ synthState === 'ready' ? 'SF' : synthState === 'boot' ? '…' : synthState === 'failed' ? '808' : 'SF?' }}</span>
             <template v-if="o.data">
               <button v-if="o.data.notes.length" class="ovinst" @click="instPickOverlay = o"
                 :title="'Instrument: ' + GM_NAMES[o.mix.prog || 0] + ' — click to change (fuzzy search)'">
@@ -595,6 +598,11 @@ onUnmounted(() => stop())
 .ovrow .ovoct button { width: 18px; height: 18px; padding: 0; font-size: 12px; line-height: 1;
   border: 1px solid var(--border); border-radius: 4px; background: var(--card); color: var(--muted); cursor: pointer; }
 .ovrow .ovoct b { min-width: 14px; text-align: center; font-size: 11px; color: var(--fg); }
+.sfbadge { flex: none; font-size: 9px; font-weight: 700; letter-spacing: .3px; padding: 1px 5px;
+  border-radius: 8px; border: 1px solid var(--border); color: var(--muted); }
+.sfbadge.ready { color: #10b981; border-color: #10b981; }
+.sfbadge.boot { color: var(--accent); border-color: var(--accent); }
+.sfbadge.failed { color: #e2555a; border-color: #e2555a; }
 .ovfxrow { overflow-x: auto; }
 .bar.pick { cursor: pointer; }
 .ovrow .ovinst { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

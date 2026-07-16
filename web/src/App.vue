@@ -10,6 +10,8 @@ import PlayerBar from './components/PlayerBar.vue'
 // audio engine (and its keyboard/warm listeners) lives for the whole app session
 // and keeps playing across route changes — instead of dying with the song page.
 initPlayer()
+// build stamp: one look at the console tells which bundle actually runs
+console.info('[vibescore] build', typeof __BUILD__ !== 'undefined' ? __BUILD__ : 'unknown')
 
 // On a public /share page the visitor is anonymous: skip the authed bootstrap
 // (/api/me, /api/soundfont/info) — those sit behind the SSO proxy and would just

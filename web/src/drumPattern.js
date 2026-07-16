@@ -8,6 +8,7 @@
 // The voices are deliberately synthesized (Tone primitives), not soundfont-
 // rendered: the create page has no spessasynth engine, and a practice backing
 // only needs to groove, not to sound like a record.
+import { ref } from 'vue'
 import * as Tone from 'tone'
 import { BasicMIDI } from 'spessasynth_core'
 import { createMidiPlayer } from './midiPlayer.js'
@@ -94,11 +95,17 @@ let patCtx = null
 // ensurePatternSynth() builds it once and keeps it across plays; only call it
 // from a user gesture (a suspended AudioContext hangs the worklet handshake).
 let patSynthPromise = null
+// Live boot state, shown as a badge on the create mixer strips so "no sound" /
+// "wrong sound" is diagnosable at a glance: idle | boot | ready | failed.
+export const synthState = ref('idle')
 export function ensurePatternSynth() {
   if (!patSynthPromise) {
+    synthState.value = 'boot'
     patSynthPromise = createPatternSynth()
+    patSynthPromise.then(() => { synthState.value = 'ready' })
     patSynthPromise.catch((e) => {
       console.warn('[patterns] synth boot failed:', e && e.message)
+      synthState.value = 'failed'
       patSynthPromise = null // allow a retry
     })
   }
