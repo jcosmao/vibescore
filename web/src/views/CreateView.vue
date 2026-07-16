@@ -256,6 +256,13 @@ const totalBars = computed(() => {
   for (const ov of activeOverlays.value) beats = Math.max(beats, Math.ceil(ov.beats / bpb) * bpb)
   return Math.max(1, Math.ceil(beats / bpb))
 })
+// the FULL cycle as tiles: chord bars first, then dark SILENCE tiles for the
+// padding bars a longer pattern adds (song-sheet style, 𝄽 on black)
+const displayBars = computed(() => {
+  const out = [...bars.value]
+  for (let n = bars.value.length + 1; n <= totalBars.value; n++) out.push({ absBar: n, chords: [], silence: true })
+  return out
+})
 // click a grid bar: live jump while playing, or start playback from that bar
 function seekTo(absBar) {
   if (player) { player.seekBar(absBar); currentBar.value = absBar; return }
@@ -541,11 +548,11 @@ onUnmounted(() => stop())
 
       <!-- grid: same filled degree-coloured tiles as a song sheet -->
       <div class="grid">
-        <div class="bar pick" v-for="b in bars" :key="b.absBar" :class="{ playing: currentBar === b.absBar }"
-          @click="seekTo(b.absBar)" title="Play from this bar">
+        <div class="bar pick" v-for="b in displayBars" :key="b.absBar" :class="{ playing: currentBar === b.absBar, silence: b.silence }"
+          @click="seekTo(b.absBar)" :title="b.silence ? 'Silence (pattern padding) — play from this bar' : 'Play from this bar'">
           <span class="barnum">{{ b.absBar }}</span>
           <span class="bar-screen">
-            <span v-if="!b.chords.length" class="chip empty">𝄽</span>
+            <span v-if="!b.chords.length" class="chip empty" :class="{ dark: b.silence }">𝄽</span>
             <span v-for="(c, ci) in b.chords" :key="ci" class="chip" :class="{ multi: b.chords.length > 1 }"
               :style="tileStyle(c)">
               <span class="chip-name">{{ c }}</span>
@@ -697,4 +704,7 @@ onUnmounted(() => stop())
 .chip-deg { font-size: 12px; font-weight: 800; letter-spacing: .04em; line-height: 1; padding: 2px 7px; border-radius: 999px; background: color-mix(in srgb, currentColor 18%, transparent); font-variant-numeric: tabular-nums; }
 .chip.multi .chip-deg { font-size: 9px; padding: 1px 5px; }
 .chip.empty { color: var(--muted); background: transparent; box-shadow: none; font-weight: 400; font-size: 22px; }
+/* silence tiles: the cycle bars beyond the chord grid — black squares, 𝄽 */
+.bar.silence { background: color-mix(in srgb, #000 55%, var(--bg)); border: 1px solid var(--border); }
+.chip.empty.dark { color: color-mix(in srgb, var(--muted) 55%, transparent); }
 </style>
