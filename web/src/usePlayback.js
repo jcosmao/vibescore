@@ -484,5 +484,8 @@ export function usePlayback({ props, view, meta, emit }) {
     togglePlay, restart, onBarClick, navBar, navSection,
     // song swap (global player): point the engine at a new current song
     loadSong,
+    // the engine's AudioContext, for engines that must share it (create's
+    // pattern synth rides the SAME context/worklet as the song player)
+    ensureCtx: pb.ensureCtx, getCtx: () => pb.actx,
   }
 }

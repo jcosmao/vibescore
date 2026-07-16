@@ -13,6 +13,7 @@ import * as Tone from 'tone'
 import { BasicMIDI } from 'spessasynth_core'
 import { createMidiPlayer } from './midiPlayer.js'
 import { songMidiUrl, generateMidi, fetchSoundfont } from './api.js'
+import { usePlayer } from './player.js'
 
 // parsePattern(ArrayBuffer) -> { drums, notes, beats }
 //   drums: [{beat, note, vel}]           — ch10 percussion hits
@@ -88,7 +89,6 @@ function makeChannelsMidi() {
 // native AudioContext (Tone's is a standardized-audio-context wrapper the
 // AudioWorkletNode rejects); the caller bridges the two clocks with `now()`.
 // Channel 9 = GM percussion; each melodic overlay gets its own channel.
-let patCtx = null
 // The synth is a module-lifetime SINGLETON: building it means fetching the
 // soundfont + booting the worklet (seconds), and tearing it down on every stop
 // meant every play started on the fallback kit ("808") until it came back up.
@@ -104,7 +104,7 @@ export function ensurePatternSynth() {
     patSynthPromise = createPatternSynth()
     patSynthPromise.then(() => { synthState.value = 'ready' })
     patSynthPromise.catch((e) => {
-      console.warn('[patterns] synth boot failed:', e && e.message)
+      console.warn('[patterns] synth boot FAILED (promise cleared for retry):', e && (e.stack || e.message || String(e)))
       synthState.value = 'failed'
       patSynthPromise = null // allow a retry
     })
@@ -113,8 +113,10 @@ export function ensurePatternSynth() {
 }
 
 export async function createPatternSynth() {
-  if (!patCtx) patCtx = new AudioContext()
-  const ctx = patCtx
+  // SAME AudioContext as the global song player: that context + worklet path is
+  // the one proven on the song pages (a separate context bootstrapped fine in
+  // the harness but not on every real setup). The engine never closes it.
+  const ctx = usePlayer().ensureCtx()
   // The worklet handshake (synth.isReady) NEVER resolves on a suspended
   // context, and warming from a page load (no user gesture yet) creates
   // exactly that — the singleton promise then hangs forever and the overlays
