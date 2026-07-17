@@ -236,17 +236,6 @@ const droneSolo = ref(localStorage.getItem('createDroneSolo') === '1')
 watch(droneSolo, (v) => localStorage.setItem('createDroneSolo', v ? '1' : '0'))
 const dronePan = ref(parseFloat(localStorage.getItem('createDronePan')) || 0)
 watch(dronePan, (v) => localStorage.setItem('createDronePan', String(v)))
-// the drone's FX pedalboard config (same board as the pattern strips)
-const dronePedal = ref(loadJSON('createDronePedal', null))
-watch(dronePedal, (v) => localStorage.setItem('createDronePedal', JSON.stringify(v)), { deep: true })
-function droneFxActive() {
-  const p = dronePedal.value
-  return !!p && Object.keys(PEDAL_DEF).some((k) => p[k] && p[k].on)
-}
-function patchDronePedal(stage, part) {
-  const cur = dronePedal.value || JSON.parse(JSON.stringify(PEDAL_DEF))
-  dronePedal.value = { ...cur, [stage]: { ...cur[stage], ...part } }
-}
 
 // total bars of the COMMON cycle: the grid extended to the longest overlay
 // (missing chord bars play as silence — spec: track length == drum length)
@@ -288,7 +277,7 @@ function play() {
     bars: bars.value.map((b) => ({ absBar: b.absBar, chord: b.chords[0], chords: b.chords })),
     opts: () => ({
       metronome: metronome.value, bass: droneAudible.value, metroVol: metroVol.value, clicks: clicks.value,
-      loop: true, overlays: activeOverlays.value, dronePan: dronePan.value, dronePedal: dronePedal.value, ...params.value, // create ALWAYS loops
+      loop: true, overlays: activeOverlays.value, dronePan: dronePan.value, ...params.value, // create ALWAYS loops
     }),
     onBar: (ab) => { currentBar.value = ab },
     onStop: () => { playing.value = false; paused.value = false; currentBar.value = 0; player = null },
@@ -398,19 +387,19 @@ onUnmounted(() => stop())
               </span>
               <input type="range" min="0" max="1.5" step="0.05" v-model.number="o.vol" @change="persistOverlays"
                 :title="'Volume ' + Math.round(o.vol * 100) + '%'" />
-              <Knob :model-value="o.mix.pan" @update:model-value="o.mix = { ...o.mix, pan: $event }; persistOverlays()"
+              <Knob class="kpan" :model-value="o.mix.pan" @update:model-value="o.mix = { ...o.mix, pan: $event }; persistOverlays()"
                 :min="-1" :max="1" :default="0" color="var(--deg-5)" title="Pan (L/R)" />
-              <Knob :model-value="o.mix.rev" @update:model-value="o.mix = { ...o.mix, rev: $event }; persistOverlays()"
+              <Knob class="krev" :model-value="o.mix.rev" @update:model-value="o.mix = { ...o.mix, rev: $event }; persistOverlays()"
                 :min="0" :max="1" :default="0.3" color="var(--deg-2)" title="Reverb send" />
-              <Knob :model-value="o.mix.cho" @update:model-value="o.mix = { ...o.mix, cho: $event }; persistOverlays()"
+              <Knob class="kcho" :model-value="o.mix.cho" @update:model-value="o.mix = { ...o.mix, cho: $event }; persistOverlays()"
                 :min="0" :max="1" :default="0" color="var(--deg-1)" title="Chorus send" />
               <button class="chbtn fxbtn" :class="{ on: pedalActive(o), open: pedalOpenId === o.id }"
                 @click="pedalOpenId = pedalOpenId === o.id ? null : o.id"
                 :title="'Pedalboard — comp/drive/tube/mod/eq/vol/delay/reverb insert' + (pedalActive(o) ? ' (on)' : '')">FX</button>
-              <span class="muted small">{{ o.data.beats }} beats ≈ {{ Math.ceil(o.data.beats / (cur.beatsPerBar || 4)) }} bars</span>
+              <span class="muted small ovlen">{{ o.data.beats }} beats ≈ {{ Math.ceil(o.data.beats / (cur.beatsPerBar || 4)) }} bars</span>
             </template>
             <span v-else-if="o.err" class="muted small drumerr">⚠ {{ o.err }}</span>
-            <span v-else class="muted small">loading…</span>
+            <span v-else class="muted small ovload">loading…</span>
             <button v-if="o.data && o.data.notes.length" class="ovgrid" @click="applyPatternGrid(o)"
               title="Load this pattern's chord grid (chords + key + meter) so the drone follows it">grid ⟳</button>
             <button class="ovdel" @click="removeOverlay(i)" title="Remove this pattern">×</button>
@@ -426,17 +415,9 @@ onUnmounted(() => stop())
             <span class="muted small ovname">Drone</span>
             <input type="range" min="-40" max="0" step="1" v-model.number="params.volume"
               :title="'Drone volume ' + params.volume + ' dB'" />
-            <Knob :model-value="dronePan" @update:model-value="dronePan = $event"
+            <Knob class="kpan" :model-value="dronePan" @update:model-value="dronePan = $event"
               :min="-1" :max="1" :default="0" color="var(--deg-5)" title="Pan (L/R)" />
-            <Knob :model-value="params.wet" @update:model-value="params.wet = $event"
-              :min="0" :max="1" :default="0.45" color="var(--deg-2)" title="Reverb" />
-            <button class="chbtn fxbtn" :class="{ on: droneFxActive(), open: pedalOpenId === 'drone' }"
-              @click="pedalOpenId = pedalOpenId === 'drone' ? null : 'drone'"
-              :title="'Pedalboard — comp/drive/tube/mod/eq/vol/delay/reverb' + (droneFxActive() ? ' (on)' : '')">FX</button>
-            <span class="muted small">chords of the grid · full settings in ⚙</span>
-          </div>
-          <div class="secstrip ovfxrow" v-if="pedalOpenId === 'drone'">
-            <PedalBoard :cfg="dronePedal || PEDAL_DEF" @patch="patchDronePedal" />
+            <span class="muted small ovlen">chords of the grid · full settings in ⚙</span>
           </div>
         </template>
 
@@ -590,7 +571,27 @@ onUnmounted(() => stop())
 .drumsel { max-width: 160px; background: var(--card); color: var(--fg);
   border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; font-size: 12px; }
 .secstrip .drumerr { color: #e2a05e; }
-.ovrow .ovname { font-weight: 600; color: var(--fg); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* MIXER strips: a fixed-column grid so every row's controls line up — flex
+   drifted as soon as rows had different sets (drums: no instrument/octave;
+   drone: no sends). Each control claims its column; missing ones leave gaps. */
+.secstrip.ovrow { display: grid; align-items: center; column-gap: 10px; overflow-x: auto;
+  grid-template-columns: 22px 22px minmax(80px, 170px) 34px minmax(90px, 160px) 62px 110px 26px 26px 26px 38px minmax(70px, 1fr) auto 24px; }
+.ovrow > .chbtn:not(.solo):not(.fxbtn) { grid-column: 1; }
+.ovrow > .chbtn.solo { grid-column: 2; }
+.ovrow > .ovname { grid-column: 3; }
+.ovrow > .sfbadge { grid-column: 4; justify-self: center; }
+.ovrow > .ovinst { grid-column: 5; }
+.ovrow > .ovoct { grid-column: 6; }
+.ovrow > input[type=range] { grid-column: 7; }
+.ovrow > .kpan { grid-column: 8; }
+.ovrow > .krev { grid-column: 9; }
+.ovrow > .kcho { grid-column: 10; }
+.ovrow > .fxbtn { grid-column: 11; justify-self: start; }
+.ovrow > .ovlen { grid-column: 12; }
+.ovrow > .drumerr, .ovrow > .ovload { grid-column: 5 / 13; }
+.ovrow > .ovgrid { grid-column: 13; }
+.ovrow > .ovdel { grid-column: 14; }
+.ovrow .ovname { font-weight: 600; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ovrow input[type=range] { width: 110px; }
 .ovrow .ovdel { background: none; border: none; color: var(--muted); font-size: 15px; cursor: pointer; padding: 0 4px; }
 .ovrow .ovdel:hover { color: #e2555a; }
