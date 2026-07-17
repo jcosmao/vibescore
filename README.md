@@ -12,6 +12,15 @@ grid, and chords aligned above the lyrics — all colored by scale degree.
   user-assigned tags (e.g. acoustic, chant — filtered with AND semantics) —
   with facets, sorting, pagination, and a "Starred" (favourites) tab — the
   default tab when the app opens.
+- **Multi-user practice state**: identity comes from the SSO proxy headers.
+  Each user (read-only included) keeps their OWN starred list and per-song
+  practice overlays — MIDI mix + FX, backing-track volumes/mutes/offsets,
+  backing sync, transpose — layered over the song's shared defaults. Admins
+  get a "defaults…" picker on the song page listing every user's saved
+  version per kind, and can promote one as the shared default (what everyone
+  without an override gets). Library content (files, tags, notes, stems,
+  bindings) stays writer-gated. One-shot migration of the legacy global
+  starred flags: `-migrate-starred-to=<user>` (or `MIGRATE_STARRED_TO`).
 - **Key detection** inferred from the chords actually played (diatonic
   coverage: IV–V vamps, minor keys), not the file's notated signature.
 - **Song view**:

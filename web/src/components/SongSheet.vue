@@ -11,6 +11,7 @@ import TransportBar from './transport/TransportBar.vue'
 import QueueButton from './QueueButton.vue'
 import PedalBoard, { PEDAL_DEF } from './PedalBoard.vue'
 import InstrumentPicker from './InstrumentPicker.vue'
+import DefaultsPicker from './DefaultsPicker.vue'
 import PlayButton from './transport/PlayButton.vue'
 import IconToggle from './transport/IconToggle.vue'
 import TempoStepper from './transport/TempoStepper.vue'
@@ -40,8 +41,8 @@ const emit = defineEmits(['changed', 'save-note'])
 
 // In the public share view everything is strictly read-only, regardless of the
 // (possibly fail-open) global auth state.
-const cw = computed(() => !props.publicToken && cw)
-const adm = computed(() => !props.publicToken && adm)
+const cw = computed(() => !props.publicToken && auth.canWrite)
+const adm = computed(() => !props.publicToken && auth.admin)
 // "has a playable song" — true for a normal song id AND for a public share token,
 // so the transport/mixers render in the read-only shared view (where songId null).
 const hasSong = computed(() => props.songId != null || !!props.publicToken)
@@ -656,6 +657,9 @@ function canEditTrack(t) {
   return (t.added_by || '') === auth.user
 }
 
+// admin "song defaults" modal (promote a user's overlays as the default)
+const defaultsOpen = ref(false)
+
 // inline name editing + drag-reorder of stems (local UI state)
 const editingTid = ref(null)
 const dragIdx = ref(null)
@@ -1112,7 +1116,10 @@ function tokenizeRow(row) {
     <template #panel>
   <!-- MIDI panel — config for 'midi' source -->
   <div class="cfgpanel" v-if="hasSong && cfgOpen && source === 'midi'">
-    <div class="col-title">MIDI backing</div>
+    <div class="col-title">MIDI backing
+      <button v-if="adm" class="dp-open" @click="defaultsOpen = true"
+        title="Admin: see every user's saved mix/sync/volumes and promote one as the song default">defaults…</button>
+    </div>
     <p v-if="!hasMidi && !midiLoading" class="muted small">
       No MIDI yet — Regenerate below, or upload one with “Replace .mid”.
     </p>
@@ -1226,7 +1233,10 @@ function tokenizeRow(row) {
 
   <!-- backing tracks panel (multi-stem mixer) — config for 'track' source -->
   <div class="cfgpanel" v-if="hasSong && hasBacking && cfgOpen && source === 'track'">
-    <div class="col-title">Backing tracks</div>
+    <div class="col-title">Backing tracks
+      <button v-if="adm" class="dp-open" @click="defaultsOpen = true"
+        title="Admin: see every user's saved mix/sync/volumes and promote one as the song default">defaults…</button>
+    </div>
     <div class="tpanel-body">
     <div class="tpanel-main">
     <div class="mixer" ref="trackMixerEl">
@@ -1477,6 +1487,9 @@ function tokenizeRow(row) {
   </Teleport>
 
   <!-- instrument picker: the shared fuzzy modal (same as /create) -->
+  <DefaultsPicker v-if="defaultsOpen && songId != null" :song-id="songId"
+    @close="defaultsOpen = false" @changed="emit('changed')" />
+
   <InstrumentPicker v-if="instPickCh != null" :title="'Instrument — ' + instPickCh.trackName"
     :options="instOptions" :current-key="instKey(instPickCh)"
     @pick="pickInst" @close="closeInstPicker" />
@@ -1510,6 +1523,11 @@ function tokenizeRow(row) {
 .masterrow .mrvol { flex: none; width: 96px; }
 .masterrow .mrseek { flex: 1 1 auto; min-width: 120px; accent-color: var(--accent); }
 .masterrow .mrseek-wave { flex: 1 1 auto; min-width: 120px; }
+/* admin "defaults…" opener in the panel titles */
+.dp-open { margin-left: 10px; font-size: 11px; padding: 2px 9px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border); background: none; color: var(--muted); vertical-align: middle; }
+.dp-open:hover { color: var(--accent); border-color: var(--accent); }
+
 /* metronome settings (docked above the bar, .secstrip layout) */
 .metrorow .mrmetvol { display: inline-flex; align-items: center; gap: 6px; }
 .metrorow .mrmetvol input { width: 110px; }

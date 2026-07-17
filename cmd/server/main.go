@@ -43,6 +43,7 @@ func main() {
 	authRWGroup := flag.String("auth-rw-group", os.Getenv("AUTH_RW_GROUP"), "comma-separated read-write groups")
 	authAdminGroup := flag.String("auth-admin-group", os.Getenv("AUTH_ADMIN_GROUP"), "comma-separated admin groups (reindex/clearcache); optional")
 	authLogoutURL := flag.String("auth-logout-url", envOr("AUTH_LOGOUT_URL", "https://auth.cosmao.info/logout"), "SSO logout URL the UI redirects to")
+	migrateStarredTo := flag.String("migrate-starred-to", os.Getenv("MIGRATE_STARRED_TO"), "one-shot: copy the legacy global starred flags into this user's per-user list, then continue")
 	flag.Parse()
 
 	auth := api.AuthConfig{
@@ -69,6 +70,14 @@ func main() {
 		log.Fatalf("open db: %v", err)
 	}
 	defer st.Close()
+
+	if *migrateStarredTo != "" {
+		n, err := st.MigrateStarredTo(*migrateStarredTo)
+		if err != nil {
+			log.Fatalf("migrate starred: %v", err)
+		}
+		log.Printf("migrated %d legacy starred songs to user %q", n, *migrateStarredTo)
+	}
 
 	e := echo.New()
 	e.HideBanner = true

@@ -171,10 +171,20 @@ func (s *Server) Register(e *echo.Echo) {
 		"/api/soundfont/select":     true, // admin: set the global default
 		"/api/soundfont/kind":       true, // admin: classify a font gm/specific
 		"/api/soundfont/file/:name": true, // DELETE is admin (GET is open: handled first)
+		"/api/songs/:id/prefs/:kind/default": true, // admin: promote a user's prefs to song default
 	}, map[string]bool{
 		// read-only callers may trigger MIDI generation so they can play a song
 		// (it only writes the derived .mid, like a cache).
 		"/api/songs/:id/midi/generate": true,
+		// PERSONAL writes: these mutate only the caller's own per-user state
+		// (starred list, practice overlays, their MIDI mix) — never the shared
+		// library — so read-only callers may use them too.
+		"/api/songs/:id/star":              true,
+		"/api/songs/:id/prefs/:kind":       true,
+		"/api/songs/:id/midi/mix":          true,
+		"/api/songs/:id/backing/sync":      true,
+		"/api/songs/:id/transpose":         true,
+		"/api/songs/:id/backing/tracks/:tid": true, // volume/mute/offset are personal; name/binding re-checked in the handler
 	}))
 	g.Use(s.auditMiddleware()) // logs every mutating call (user / ip / path / status)
 	g.GET("/me", s.getMe)
@@ -189,6 +199,14 @@ func (s *Server) Register(e *echo.Echo) {
 	g.DELETE("/songs/:id/share", s.deleteShare) // revoke public share link (writers)
 	g.POST("/songs/:id/recache", s.postRecacheSong)
 	g.POST("/songs/:id/star", s.postStar)
+	// Per-user practice overlays (see user_song_prefs): each caller reads and
+	// writes their OWN state; admins can list everyone's and promote one to
+	// the shared song default.
+	g.GET("/songs/:id/prefs", s.getMyPrefs)
+	g.PUT("/songs/:id/prefs/:kind", s.putMyPref)
+	g.DELETE("/songs/:id/prefs/:kind", s.deleteMyPref)
+	g.GET("/songs/:id/prefs/:kind/all", s.getAllPrefs)          // admin
+	g.POST("/songs/:id/prefs/:kind/default", s.postPrefDefault) // admin
 	g.POST("/songs/:id/transpose", s.postTranspose)
 	g.POST("/songs/:id/note", s.postNote)
 	g.PUT("/songs/:id/tags", s.putSongTags)
@@ -268,6 +286,7 @@ func (s *Server) searchSongs(c echo.Context) error {
 		Sig:         c.QueryParam("sig"),
 		Key:         c.QueryParam("key"),
 		Starred:     c.QueryParam("starred") == "1" || c.QueryParam("starred") == "true",
+		User:        identityFromCtx(c).owner(),
 		Category:    c.QueryParam("category"),
 		PatternType: c.QueryParam("pattern_type"),
 		Sort:        c.QueryParam("sort"),
@@ -284,6 +303,9 @@ func (s *Server) searchSongs(c echo.Context) error {
 	}
 	if songs == nil {
 		songs = []store.Song{}
+	}
+	if err := s.st.AttachStarred(p.User, songs); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	return c.JSON(http.StatusOK, map[string]any{
 		"total":  total,
@@ -354,6 +376,45 @@ type songEnvelope struct {
 	ShareToken     string               `json:"share_token,omitempty"`
 	Public         bool                 `json:"public,omitempty"`
 	Videos         []store.Video        `json:"videos,omitempty"` // private memos; omitted from the public share
+	// Prefs lists the caller's OWN per-user overlays by kind ('sync',
+	// 'transpose', 'backing', plus 'midi_mix' from user_midi_mix). The
+	// top-level fields above already carry the merged values; this map tells
+	// the UI which of them are personal overrides (reset = DELETE the kind).
+	Prefs map[string]json.RawMessage `json:"prefs,omitempty"`
+}
+
+// backingOverlay is the per-user 'backing' pref: per-track playback state.
+type backingOverlay map[string]struct {
+	Volume *float64 `json:"volume,omitempty"`
+	Muted  *bool    `json:"muted,omitempty"`
+	Offset *float64 `json:"offset,omitempty"`
+}
+
+// applyBackingOverlay merges a user's 'backing' pref into the shared track
+// rows (volume / muted / offset are personal; everything else is library).
+func applyBackingOverlay(tracks []store.BackingTrack, raw string) {
+	if raw == "" {
+		return
+	}
+	var ov backingOverlay
+	if json.Unmarshal([]byte(raw), &ov) != nil {
+		return
+	}
+	for i := range tracks {
+		o, ok := ov[strconv.FormatInt(tracks[i].ID, 10)]
+		if !ok {
+			continue
+		}
+		if o.Volume != nil {
+			tracks[i].Volume = *o.Volume
+		}
+		if o.Muted != nil {
+			tracks[i].Muted = *o.Muted
+		}
+		if o.Offset != nil {
+			tracks[i].Offset = *o.Offset
+		}
+	}
 }
 
 func (s *Server) getSong(c echo.Context) error {
@@ -369,25 +430,49 @@ func (s *Server) getSong(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	owner := identityFromCtx(c).owner()
+	// Per-user overlays: each field below is the caller's override when set,
+	// else the shared song default. `prefs` reports which are overrides.
+	userPrefs, _ := s.st.UserPrefs(owner, id)
+	prefs := map[string]json.RawMessage{}
+	for k, v := range userPrefs {
+		prefs[k] = json.RawMessage(v)
+	}
 	var backingSync json.RawMessage
-	if row.BackingSync != "" {
+	if v, ok := userPrefs["sync"]; ok {
+		backingSync = json.RawMessage(v)
+	} else if row.BackingSync != "" {
 		backingSync = json.RawMessage(row.BackingSync)
+	}
+	transpose := row.Transpose
+	if v, ok := userPrefs["transpose"]; ok {
+		var t struct {
+			Transpose int `json:"transpose"`
+		}
+		if json.Unmarshal([]byte(v), &t) == nil {
+			transpose = t.Transpose
+		}
 	}
 	// MIDI mix is per-user: the caller's saved mix wins, else the shared default.
 	var midiMix json.RawMessage
-	if um, ok, _ := s.st.UserMidiMix(identityFromCtx(c).owner(), id); ok {
+	if um, ok, _ := s.st.UserMidiMix(owner, id); ok {
 		midiMix = json.RawMessage(um)
+		prefs["midi_mix"] = midiMix
 	} else if row.MidiMix != "" {
 		midiMix = json.RawMessage(row.MidiMix)
 	}
+	sg := []store.Song{row}
+	_ = s.st.AttachStarred(owner, sg)
 	tracks, _ := s.st.BackingTracks(id)
+	applyBackingOverlay(tracks, userPrefs["backing"])
 	videos, _ := s.st.Videos(id)
 	return c.JSON(http.StatusOK, songEnvelope{
-		Song: song, Starred: row.Starred, Transpose: row.Transpose, Note: row.Note,
+		Song: song, Starred: sg[0].Starred, Transpose: transpose, Note: row.Note,
 		Backing: row.Backing, BackingTracks: tracks, BackingSync: backingSync,
 		ChordOverrides: overridden, Format: row.Format, Filename: row.Filename,
 		Category: row.Category, PatternType: row.PatternType, MidiMix: midiMix,
 		HasMidi: fileExists(s.midiPath(id)), ShareToken: row.ShareToken, Videos: videos,
+		Prefs: prefs,
 	})
 }
 
@@ -511,7 +596,11 @@ func (s *Server) ownsTrack(c echo.Context, t store.BackingTrack) bool {
 	return t.AddedBy == id.owner()
 }
 
-// updateBackingTrack updates a track's name, volume and mute state.
+// updateBackingTrack updates a track. Split personality: volume / muted /
+// offset are PERSONAL playback state and land in the caller's 'backing'
+// overlay (any authenticated reader); name and the MIDI-channel binding are
+// library structure and stay writer-gated (the route sits in roPaths, so the
+// role must be re-checked here).
 func (s *Server) updateBackingTrack(c echo.Context) error {
 	tid, err := tidParam(c)
 	if err != nil {
@@ -520,9 +609,6 @@ func (s *Server) updateBackingTrack(c echo.Context) error {
 	cur, err := s.st.GetBackingTrack(tid)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "track not found")
-	}
-	if !s.ownsTrack(c, cur) {
-		return echo.NewHTTPError(http.StatusForbidden, "not your track")
 	}
 	var body struct {
 		Name   *string  `json:"name"`
@@ -536,18 +622,19 @@ func (s *Server) updateBackingTrack(c echo.Context) error {
 	if err := c.Bind(&body); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
 	}
-	name, vol, muted := cur.Name, cur.Volume, cur.Muted
+	ident := identityFromCtx(c)
+	if body.Name != nil || len(body.MidiChannel) > 0 {
+		if s.auth.Enabled() && !ident.Role.canWrite() {
+			return echo.NewHTTPError(http.StatusForbidden, "read-only access")
+		}
+		if !s.ownsTrack(c, cur) {
+			return echo.NewHTTPError(http.StatusForbidden, "not your track")
+		}
+	}
 	if body.Name != nil {
-		name = *body.Name
-	}
-	if body.Volume != nil {
-		vol = *body.Volume
-	}
-	if body.Muted != nil {
-		muted = *body.Muted
-	}
-	if err := s.st.UpdateBackingTrack(tid, name, vol, muted); err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+		if err := s.st.UpdateBackingTrack(tid, *body.Name, cur.Volume, cur.Muted); err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+		}
 	}
 	if len(body.MidiChannel) > 0 {
 		var ch *int
@@ -562,12 +649,43 @@ func (s *Server) updateBackingTrack(c echo.Context) error {
 			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 		}
 	}
-	if body.Offset != nil {
-		if err := s.st.SetBackingTrackOffset(tid, *body.Offset); err != nil {
+	if body.Volume != nil || body.Muted != nil || body.Offset != nil {
+		if err := s.mergeBackingPref(ident.owner(), cur.SongID, tid, body.Volume, body.Muted, body.Offset); err != nil {
 			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 		}
 	}
 	return c.NoContent(http.StatusNoContent)
+}
+
+// mergeBackingPref read-modify-writes one track's entry inside the user's
+// 'backing' overlay blob.
+func (s *Server) mergeBackingPref(user string, songID, tid int64, vol *float64, muted *bool, offset *float64) error {
+	raw, _, err := s.st.UserPref(user, songID, "backing")
+	if err != nil {
+		return err
+	}
+	ov := map[string]map[string]any{}
+	if raw != "" {
+		_ = json.Unmarshal([]byte(raw), &ov)
+	}
+	key := strconv.FormatInt(tid, 10)
+	if ov[key] == nil {
+		ov[key] = map[string]any{}
+	}
+	if vol != nil {
+		ov[key]["volume"] = *vol
+	}
+	if muted != nil {
+		ov[key]["muted"] = *muted
+	}
+	if offset != nil {
+		ov[key]["offset"] = *offset
+	}
+	b, err := json.Marshal(ov)
+	if err != nil {
+		return err
+	}
+	return s.st.SetUserPref(user, songID, "backing", string(b))
 }
 
 // reorderBackingTracks persists a new stem order (body: {"order": [tid, ...]}).
@@ -1229,7 +1347,9 @@ func saveUpload(c echo.Context, path string) error {
 	return nil
 }
 
-// postBackingSync stores the sync data (offset, bpm, section markers) as JSON.
+// postBackingSync stores the caller's sync data (offset, bpm, section markers)
+// as their personal 'sync' overlay. The shared song default only changes when
+// an admin promotes a user's version (postPrefDefault).
 func (s *Server) postBackingSync(c echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
@@ -1242,10 +1362,202 @@ func (s *Server) postBackingSync(c echo.Context) error {
 	if !json.Valid(body) {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid json")
 	}
-	if err := s.st.SetBackingSync(id, string(body)); err != nil {
+	if err := s.st.SetUserPref(identityFromCtx(c).owner(), id, "sync", string(body)); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	return c.NoContent(http.StatusNoContent)
+}
+
+// prefKinds are the practice-state blobs a user may write via PUT /prefs.
+// 'midi_mix' is deliberately absent: the mixer overlay has its own endpoint
+// (POST /midi/mix -> user_midi_mix) but is still listable/promotable below.
+var prefKinds = map[string]bool{"sync": true, "transpose": true, "backing": true}
+
+// getMyPrefs returns the caller's per-user overlays for a song, keyed by kind.
+func (s *Server) getMyPrefs(c echo.Context) error {
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	prefs, err := s.st.UserPrefs(identityFromCtx(c).owner(), id)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	out := map[string]json.RawMessage{}
+	for k, v := range prefs {
+		out[k] = json.RawMessage(v)
+	}
+	if um, ok, _ := s.st.UserMidiMix(identityFromCtx(c).owner(), id); ok {
+		out["midi_mix"] = json.RawMessage(um)
+	}
+	return c.JSON(http.StatusOK, out)
+}
+
+// putMyPref stores one of the caller's overlays. Body: the kind's JSON blob.
+func (s *Server) putMyPref(c echo.Context) error {
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	kind := c.Param("kind")
+	if !prefKinds[kind] {
+		return echo.NewHTTPError(http.StatusBadRequest, "unknown pref kind")
+	}
+	body, err := io.ReadAll(c.Request().Body)
+	if err != nil || !json.Valid(body) {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid json")
+	}
+	if err := s.st.SetUserPref(identityFromCtx(c).owner(), id, kind, string(body)); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.NoContent(http.StatusNoContent)
+}
+
+// deleteMyPref drops one of the caller's overlays (back to the song default).
+func (s *Server) deleteMyPref(c echo.Context) error {
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	kind := c.Param("kind")
+	if kind == "midi_mix" {
+		if err := s.st.SetUserMidiMix(identityFromCtx(c).owner(), id, ""); err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+		}
+		return c.NoContent(http.StatusNoContent)
+	}
+	if !prefKinds[kind] {
+		return echo.NewHTTPError(http.StatusBadRequest, "unknown pref kind")
+	}
+	if err := s.st.SetUserPref(identityFromCtx(c).owner(), id, kind, ""); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.NoContent(http.StatusNoContent)
+}
+
+// getAllPrefs (admin) lists every user's version of one kind for a song, so
+// the admin can compare and promote one as the shared default.
+func (s *Server) getAllPrefs(c echo.Context) error {
+	if !s.auth.canAdmin(identityFromCtx(c).Role) {
+		return echo.NewHTTPError(http.StatusForbidden, "admin access required")
+	}
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	kind := c.Param("kind")
+	if !prefKinds[kind] && kind != "midi_mix" {
+		return echo.NewHTTPError(http.StatusBadRequest, "unknown pref kind")
+	}
+	vs, err := s.st.AllUserPrefs(id, kind)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	if vs == nil {
+		vs = []store.UserPrefVersion{}
+	}
+	// also expose the current shared default for comparison
+	row, err := s.st.Get(id)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusNotFound, "song not found")
+	}
+	var def any
+	switch kind {
+	case "sync":
+		if row.BackingSync != "" {
+			def = json.RawMessage(row.BackingSync)
+		}
+	case "transpose":
+		def = map[string]int{"transpose": row.Transpose}
+	case "midi_mix":
+		if row.MidiMix != "" {
+			def = json.RawMessage(row.MidiMix)
+		}
+	case "backing":
+		tracks, _ := s.st.BackingTracks(id)
+		def = tracks
+	}
+	return c.JSON(http.StatusOK, map[string]any{"kind": kind, "default": def, "versions": vs})
+}
+
+// postPrefDefault (admin, enforced by the route table) promotes one user's
+// overlay to the shared song default. Body: {"user": "name"}.
+func (s *Server) postPrefDefault(c echo.Context) error {
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	kind := c.Param("kind")
+	var body struct {
+		User string `json:"user"`
+	}
+	if err := c.Bind(&body); err != nil || body.User == "" {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid body (need user)")
+	}
+	var raw string
+	var ok bool
+	if kind == "midi_mix" {
+		raw, ok, err = s.st.UserMidiMix(body.User, id)
+	} else if prefKinds[kind] {
+		raw, ok, err = s.st.UserPref(body.User, id, kind)
+	} else {
+		return echo.NewHTTPError(http.StatusBadRequest, "unknown pref kind")
+	}
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	if !ok {
+		return echo.NewHTTPError(http.StatusNotFound, "that user has no saved version of this kind")
+	}
+	switch kind {
+	case "midi_mix":
+		err = s.st.SetMidiMix(id, raw)
+	case "sync":
+		err = s.st.SetBackingSync(id, raw)
+	case "transpose":
+		var t struct {
+			Transpose int `json:"transpose"`
+		}
+		if json.Unmarshal([]byte(raw), &t) != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, "corrupt transpose pref")
+		}
+		err = s.st.SetTranspose(id, t.Transpose)
+	case "backing":
+		var ov backingOverlay
+		if json.Unmarshal([]byte(raw), &ov) != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, "corrupt backing pref")
+		}
+		for key, o := range ov {
+			tid, perr := strconv.ParseInt(key, 10, 64)
+			if perr != nil {
+				continue
+			}
+			cur, gerr := s.st.GetBackingTrack(tid)
+			if gerr != nil || cur.SongID != id {
+				continue // track gone or foreign — skip, don't fail the promote
+			}
+			vol, muted, off := cur.Volume, cur.Muted, cur.Offset
+			if o.Volume != nil {
+				vol = *o.Volume
+			}
+			if o.Muted != nil {
+				muted = *o.Muted
+			}
+			if o.Offset != nil {
+				off = *o.Offset
+			}
+			if uerr := s.st.UpdateBackingTrack(tid, cur.Name, vol, muted); uerr != nil {
+				return echo.NewHTTPError(http.StatusInternalServerError, uerr.Error())
+			}
+			if uerr := s.st.SetBackingTrackOffset(tid, off); uerr != nil {
+				return echo.NewHTTPError(http.StatusInternalServerError, uerr.Error())
+			}
+		}
+	}
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]any{"id": id, "kind": kind, "from_user": body.User})
 }
 
 // postMidiMix stores the per-song MIDI mixer state (master + per-channel) as JSON.
@@ -1326,7 +1638,10 @@ func (s *Server) postTranspose(c echo.Context) error {
 	if body.Semitones > 11 {
 		body.Semitones = 11
 	}
-	if err := s.st.SetTranspose(id, body.Semitones); err != nil {
+	// Personal overlay: transpose is how YOU practice the song; the shared
+	// default only changes when an admin promotes someone's version.
+	j := fmt.Sprintf(`{"transpose":%d}`, body.Semitones)
+	if err := s.st.SetUserPref(identityFromCtx(c).owner(), id, "transpose", j); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	return c.JSON(http.StatusOK, map[string]any{"id": id, "transpose": body.Semitones})
@@ -1436,7 +1751,7 @@ func (s *Server) postStar(c echo.Context) error {
 	if err := c.Bind(&body); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
 	}
-	if err := s.st.SetStar(id, body.Starred); err != nil {
+	if err := s.st.SetStar(identityFromCtx(c).owner(), id, body.Starred); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	return c.JSON(http.StatusOK, map[string]any{"id": id, "starred": body.Starred})

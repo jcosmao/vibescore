@@ -101,6 +101,20 @@ export function setStar(id, starred) {
   return getJSON(songUrl(id) + '/star', 'star failed', jsonOpts({ starred }))
 }
 
+// --- per-user practice overlays ('sync' | 'transpose' | 'backing'; 'midi_mix'
+// has its own endpoint but shows up in listings) ---------------------------- //
+export function deleteMyPref(id, kind) {
+  return call(songUrl(id) + '/prefs/' + kind, 'pref reset failed', { method: 'DELETE' })
+}
+// admin: every user's saved version of one kind + the current shared default
+export function allUserPrefs(id, kind) {
+  return getJSON(songUrl(id) + '/prefs/' + kind + '/all', 'prefs list failed')
+}
+// admin: promote one user's version to the shared song default
+export function setPrefDefault(id, kind, user) {
+  return getJSON(songUrl(id) + '/prefs/' + kind + '/default', 'set default failed', jsonOpts({ user }))
+}
+
 // Replace a song's tag set (writers only). Returns the normalised tags.
 export function setSongTags(id, tags) {
   return getJSON(songUrl(id) + '/tags', 'tags failed', jsonOpts({ tags }, 'PUT'))

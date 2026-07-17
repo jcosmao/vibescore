@@ -149,6 +149,27 @@ CREATE TABLE IF NOT EXISTS user_midi_mix (
   PRIMARY KEY (user, song_id)
 );
 
+-- Per-user starred list ("worked-on" songs). Replaces the legacy global
+-- songs.starred column, which is kept only as a migration source.
+CREATE TABLE IF NOT EXISTS user_starred (
+  user    TEXT NOT NULL,
+  song_id INTEGER NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
+  PRIMARY KEY (user, song_id)
+);
+
+-- Per-user practice state for a song, one JSON blob per kind ('backing' =
+-- {trackId:{volume,muted}}, 'sync' = the backing sync JSON, 'transpose' =
+-- {"transpose":n}, ...). Overlays the shared per-song defaults; deleting a
+-- row returns the user to the default. (The MIDI mixer overlay predates this
+-- table and lives in user_midi_mix.)
+CREATE TABLE IF NOT EXISTS user_song_prefs (
+  user    TEXT NOT NULL,
+  song_id INTEGER NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
+  kind    TEXT NOT NULL,
+  json    TEXT NOT NULL,
+  PRIMARY KEY (user, song_id, kind)
+);
+
 -- Audit trail of mutating API actions (admin-only view).
 CREATE TABLE IF NOT EXISTS audit_log (
   id     INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -488,6 +509,7 @@ type SearchParams struct {
 	Sig         string
 	Key         string
 	Starred     bool
+	User        string // identity for the Starred filter (per-user starred list)
 	Category    string // "pattern" = only patterns; anything else = exclude patterns
 	PatternType string // when listing patterns: filter by "bass" | "drum"
 	Tags        []string // AND filter: song must carry every listed tag
@@ -497,7 +519,7 @@ type SearchParams struct {
 }
 
 const selectCols = `id, rel_path, filename, title, artist, album, tempo_bpm,
-                    time_signatures, "key", bars, starred, transpose, note, backing, backing_sync, format, category, pattern_type, midi_mix, COALESCE(share_token, ''), mtime, size,
+                    time_signatures, "key", bars, 0 AS starred, transpose, note, backing, backing_sync, format, category, pattern_type, midi_mix, COALESCE(share_token, ''), mtime, size,
                     (SELECT COUNT(*) FROM backing_tracks bt WHERE bt.song_id = songs.id) AS backing_count`
 
 func scanSong(rows *sql.Rows) (Song, error) {
@@ -547,7 +569,9 @@ func (p SearchParams) where() (string, []any) {
 		args = append(args, p.Key)
 	}
 	if p.Starred {
-		conds = append(conds, "starred = 1")
+		// per-user starred list; p.User "" matches nothing (never all songs)
+		conds = append(conds, "id IN (SELECT song_id FROM user_starred WHERE user = ?)")
+		args = append(args, p.User)
 	}
 	// Tags: AND semantics — the song must carry every requested tag. One grouped
 	// subquery counts the distinct matching tags and compares to the request size.
@@ -905,17 +929,139 @@ func (s *Store) SetCache(id int64, json string, mtime int64) error {
 	return s.exec(`UPDATE songs SET json_cache = ?, json_cache_mtime = ? WHERE id = ?`, json, mtime, id)
 }
 
-// SetStar marks (or unmarks) a song as worked-on. Survives reindex (the column
-// is never touched by Upsert).
-func (s *Store) SetStar(id int64, starred bool) error {
+// SetStar marks (or unmarks) a song as worked-on for one user. Survives
+// reindex (user_starred is never touched by Upsert).
+func (s *Store) SetStar(user string, id int64, starred bool) error {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	v := 0
 	if starred {
-		v = 1
+		_, err := s.db.Exec(`INSERT OR IGNORE INTO user_starred (user, song_id) VALUES (?, ?)`, user, id)
+		return err
 	}
-	_, err := s.db.Exec(`UPDATE songs SET starred = ? WHERE id = ?`, v, id)
+	_, err := s.db.Exec(`DELETE FROM user_starred WHERE user = ? AND song_id = ?`, user, id)
 	return err
+}
+
+// AttachStarred overwrites each song's Starred flag with the given user's
+// per-user value (the row select carries a constant 0).
+func (s *Store) AttachStarred(user string, songs []Song) error {
+	if user == "" || len(songs) == 0 {
+		return nil
+	}
+	idx := make(map[int64][]int, len(songs))
+	ph := make([]byte, 0, len(songs)*2)
+	args := []any{user}
+	for i := range songs {
+		songs[i].Starred = false
+		idx[songs[i].ID] = append(idx[songs[i].ID], i)
+		ph = append(ph, '?', ',')
+		args = append(args, songs[i].ID)
+	}
+	// #nosec G202 -- the interpolated part is only a run of "?" placeholders; every id goes through args.
+	q := `SELECT song_id FROM user_starred WHERE user = ? AND song_id IN (` + string(ph[:len(ph)-1]) + `)`
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		for _, i := range idx[id] {
+			songs[i].Starred = true
+		}
+	}
+	return rows.Err()
+}
+
+// MigrateStarredTo copies the legacy global songs.starred flags into one
+// user's per-user starred list (one-shot, idempotent).
+func (s *Store) MigrateStarredTo(user string) (int64, error) {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	res, err := s.db.Exec(`INSERT OR IGNORE INTO user_starred (user, song_id)
+	                       SELECT ?, id FROM songs WHERE starred = 1`, user)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// UserPref returns one per-user practice-state blob for a song, if set.
+func (s *Store) UserPref(user string, songID int64, kind string) (string, bool, error) {
+	var j string
+	err := s.db.QueryRow(`SELECT json FROM user_song_prefs WHERE user = ? AND song_id = ? AND kind = ?`,
+		user, songID, kind).Scan(&j)
+	if err == sql.ErrNoRows {
+		return "", false, nil
+	}
+	return j, err == nil, err
+}
+
+// UserPrefs returns every kind the user has overridden for a song.
+func (s *Store) UserPrefs(user string, songID int64) (map[string]string, error) {
+	rows, err := s.db.Query(`SELECT kind, json FROM user_song_prefs WHERE user = ? AND song_id = ?`, user, songID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var k, j string
+		if err := rows.Scan(&k, &j); err != nil {
+			return nil, err
+		}
+		out[k] = j
+	}
+	return out, rows.Err()
+}
+
+// SetUserPref upserts one per-user blob; empty json deletes the override
+// (back to the shared default).
+func (s *Store) SetUserPref(user string, songID int64, kind, json string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	if json == "" {
+		_, err := s.db.Exec(`DELETE FROM user_song_prefs WHERE user = ? AND song_id = ? AND kind = ?`, user, songID, kind)
+		return err
+	}
+	_, err := s.db.Exec(`
+INSERT INTO user_song_prefs (user, song_id, kind, json) VALUES (?,?,?,?)
+ON CONFLICT(user, song_id, kind) DO UPDATE SET json = excluded.json`, user, songID, kind, json)
+	return err
+}
+
+// UserPrefVersion is one user's saved state for a song+kind (admin picker).
+type UserPrefVersion struct {
+	User string `json:"user"`
+	JSON string `json:"json"`
+}
+
+// AllUserPrefs lists every user's override for a song+kind, ordered by user.
+// kind "midi_mix" reads the (older) user_midi_mix table.
+func (s *Store) AllUserPrefs(songID int64, kind string) ([]UserPrefVersion, error) {
+	q := `SELECT user, json FROM user_song_prefs WHERE song_id = ? AND kind = ? ORDER BY user`
+	args := []any{songID, kind}
+	if kind == "midi_mix" {
+		q = `SELECT user, mix FROM user_midi_mix WHERE song_id = ? ORDER BY user`
+		args = []any{songID}
+	}
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []UserPrefVersion
+	for rows.Next() {
+		var v UserPrefVersion
+		if err := rows.Scan(&v.User, &v.JSON); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
 }
 
 // SetBacking stores (or clears) the backing-track filename for a song.
