@@ -9,7 +9,8 @@ const router = useRouter()
 const route = useRoute()
 const vFocus = { mounted: (el) => el.focus() }
 
-const starredOnly = computed(() => route.query.starred === '1')
+// Starred is the default tab: only an explicit ?starred=0 shows the full search
+const starredOnly = computed(() => route.query.starred !== '0')
 
 const filters = reactive({
   q: '',

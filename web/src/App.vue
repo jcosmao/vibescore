@@ -52,8 +52,10 @@ const onCurrentSongPage = computed(() =>
 // and the two bars stacked on top of each other made create's play unreachable.
 const showPlayerBar = computed(() =>
   (player.hasSong || queue.length > 0) && !onCurrentSongPage.value && route.path !== '/create')
-const starredTab = computed(() => route.path === '/' && route.query.starred === '1')
-const allTab = computed(() => route.path === '/' && route.query.starred !== '1')
+// Starred is the DEFAULT tab: bare `/` (and `?starred=1`) show the starred
+// list; the full search sits behind `?starred=0`.
+const starredTab = computed(() => route.path === '/' && route.query.starred !== '0')
+const allTab = computed(() => route.path === '/' && route.query.starred === '0')
 </script>
 
 <template>
@@ -61,8 +63,8 @@ const allTab = computed(() => route.path === '/' && route.query.starred !== '1')
     <h1><RouterLink to="/">
       <img class="brand" :src="logoSrc" alt="VibeScore" /></RouterLink></h1>
     <nav class="nav">
-      <RouterLink to="/" :class="{ active: allTab }">Search</RouterLink>
-      <RouterLink :to="{ path: '/', query: { starred: 1 } }" :class="{ active: starredTab }">★ My songs</RouterLink>
+      <RouterLink to="/" :class="{ active: starredTab }">★ Starred</RouterLink>
+      <RouterLink :to="{ path: '/', query: { starred: 0 } }" :class="{ active: allTab }">Search</RouterLink>
       <RouterLink to="/create" :class="{ active: createTab }">✎ Create</RouterLink>
       <RouterLink to="/midi" :class="{ active: midiTab }">
         <svg class="navico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">

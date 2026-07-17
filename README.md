@@ -10,7 +10,8 @@ grid, and chords aligned above the lyrics — all colored by scale degree.
 
 - **Search** by title, artist, album, tempo, time signature, key, and
   user-assigned tags (e.g. acoustic, chant — filtered with AND semantics) —
-  with facets, sorting, pagination, and a "My songs" (favourites) tab.
+  with facets, sorting, pagination, and a "Starred" (favourites) tab — the
+  default tab when the app opens.
 - **Key detection** inferred from the chords actually played (diatonic
   coverage: IV–V vamps, minor keys), not the file's notated signature.
 - **Song view**:
