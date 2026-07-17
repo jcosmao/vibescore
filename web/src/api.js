@@ -103,6 +103,9 @@ export function setStar(id, starred) {
 
 // --- per-user practice overlays ('sync' | 'transpose' | 'backing'; 'midi_mix'
 // has its own endpoint but shows up in listings) ---------------------------- //
+export function putMyPref(id, kind, blob) {
+  return call(songUrl(id) + '/prefs/' + kind, 'pref save failed', jsonOpts(blob, 'PUT'))
+}
 export function deleteMyPref(id, kind) {
   return call(songUrl(id) + '/prefs/' + kind, 'pref reset failed', { method: 'DELETE' })
 }

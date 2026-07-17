@@ -185,6 +185,10 @@ func (s *Server) Register(e *echo.Echo) {
 		"/api/songs/:id/backing/sync":      true,
 		"/api/songs/:id/transpose":         true,
 		"/api/songs/:id/backing/tracks/:tid": true, // volume/mute/offset are personal; name/binding re-checked in the handler
+		// video memos: any user records their own; rename/delete guarded by
+		// ownsVideo in the handlers (uploader or admin only)
+		"/api/songs/:id/videos":      true,
+		"/api/songs/:id/videos/:vid": true,
 	}))
 	g.Use(s.auditMiddleware()) // logs every mutating call (user / ip / path / status)
 	g.GET("/me", s.getMe)
@@ -1371,7 +1375,7 @@ func (s *Server) postBackingSync(c echo.Context) error {
 // prefKinds are the practice-state blobs a user may write via PUT /prefs.
 // 'midi_mix' is deliberately absent: the mixer overlay has its own endpoint
 // (POST /midi/mix -> user_midi_mix) but is still listable/promotable below.
-var prefKinds = map[string]bool{"sync": true, "transpose": true, "backing": true}
+var prefKinds = map[string]bool{"sync": true, "transpose": true, "backing": true, "note": true}
 
 // getMyPrefs returns the caller's per-user overlays for a song, keyed by kind.
 func (s *Server) getMyPrefs(c echo.Context) error {
@@ -1469,6 +1473,8 @@ func (s *Server) getAllPrefs(c echo.Context) error {
 		}
 	case "transpose":
 		def = map[string]int{"transpose": row.Transpose}
+	case "note":
+		def = map[string]string{"note": row.Note}
 	case "midi_mix":
 		if row.MidiMix != "" {
 			def = json.RawMessage(row.MidiMix)
@@ -1522,6 +1528,14 @@ func (s *Server) postPrefDefault(c echo.Context) error {
 			return echo.NewHTTPError(http.StatusInternalServerError, "corrupt transpose pref")
 		}
 		err = s.st.SetTranspose(id, t.Transpose)
+	case "note":
+		var n struct {
+			Note string `json:"note"`
+		}
+		if json.Unmarshal([]byte(raw), &n) != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, "corrupt note pref")
+		}
+		err = s.st.SetSongNote(id, n.Note)
 	case "backing":
 		var ov backingOverlay
 		if json.Unmarshal([]byte(raw), &ov) != nil {

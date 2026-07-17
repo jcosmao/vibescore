@@ -21,6 +21,10 @@ grid, and chords aligned above the lyrics — all colored by scale degree.
   without an override gets). Library content (files, tags, notes, stems,
   bindings) stays writer-gated. One-shot migration of the legacy global
   starred flags: `-migrate-starred-to=<user>` (or `MIGRATE_STARRED_TO`).
+  Each user also keeps a **private markdown note** per song next to the shared
+  one, and **video memos** are per-user property: anyone (read-only included)
+  uploads their own clips — visible to all, labelled with the uploader — but
+  only the uploader or an admin can rename/delete them.
 - **Key detection** inferred from the chords actually played (diatonic
   coverage: IV–V vamps, minor keys), not the file's notated signature.
 - **Song view**:

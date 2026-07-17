@@ -289,11 +289,12 @@ const pageInfo = () => {
       {{ starredOnly ? 'No starred songs yet.' : 'No results.' }}
     </div>
     <div v-for="song in result.songs" :key="song.id" class="row" @click="open(song)">
+      <!-- starred is PERSONAL: every authenticated user (read-only too) keeps their own list -->
       <span
         class="star-col star"
-        :class="{ on: song.starred, disabled: !auth.canWrite }"
-        @click.stop="auth.canWrite && toggleStar(song)"
-        :title="!auth.canWrite ? 'Read-only access' : song.starred ? 'Remove from worked-on songs' : 'Mark as worked on'"
+        :class="{ on: song.starred }"
+        @click.stop="toggleStar(song)"
+        :title="song.starred ? 'Remove from your starred songs' : 'Add to your starred songs'"
       >{{ song.starred ? '★' : '☆' }}</span>
       <span class="title ellipsis col-title">{{ song.title }}</span>
       <span class="ellipsis muted col-artist">{{ song.artist || '—' }}</span>

@@ -6,13 +6,21 @@
 // control (0.25×–2×, pitch preserved) for practising a passage slowed down.
 import { ref, computed, watch } from 'vue'
 import { uploadVideo, renameVideo, deleteVideo, videoFileUrl, publicVideoFileUrl } from '../api.js'
+import { auth } from '../auth.js'
 
 const props = defineProps({
   songId: { type: [String, Number], default: null },
   videos: { type: Array, default: () => [] },
-  canWrite: { type: Boolean, default: false },
   publicToken: { type: String, default: '' }, // shared read-only view: play-only via /api/public
 })
+// ANY authenticated user (read-only included) may add their own memo; only the
+// uploader — or an admin — may rename/delete it (mirrors the backend ownsVideo).
+const canUpload = computed(() => !props.publicToken)
+function canEdit(v) {
+  if (props.publicToken) return false
+  if (!auth.enabled || auth.admin) return true
+  return (v.added_by || '') === auth.user
+}
 // File URL: public token route in the shared view, authed route otherwise.
 function fileUrl(v) {
   return props.publicToken ? publicVideoFileUrl(props.publicToken, v.id) : videoFileUrl(props.songId, v.id)
@@ -39,7 +47,7 @@ function setRate(r) { rate.value = Math.min(2, Math.max(0.25, Math.round(r * 100
 function applyRate() { const el = videoEl.value; if (el) { el.preservesPitch = true; el.playbackRate = rate.value } }
 watch(rate, applyRate)
 
-const visible = computed(() => list.value.length > 0 || props.canWrite)
+const visible = computed(() => list.value.length > 0 || canUpload.value)
 
 async function onUpload(e) {
   const f = e.target.files && e.target.files[0]
@@ -89,12 +97,13 @@ function onKey(e) { if (e.key === 'Escape') closeCinema() }
             v-focus @keydown.enter="onRename(v, $event.target.value)" @blur="onRename(v, $event.target.value)" />
           <span v-else class="vname" @click="play(v)">{{ v.name || 'clip' }}</span>
           <span class="spacer" />
-          <button v-if="canWrite" class="vbtn" @click="editingId = v.id" title="Rename">✎</button>
-          <button v-if="canWrite" class="vbtn del" @click="onDelete(v)" title="Delete">×</button>
+          <span v-if="v.added_by" class="vby muted small" :title="'Uploaded by ' + v.added_by">{{ v.added_by }}</span>
+          <button v-if="canEdit(v)" class="vbtn" @click="editingId = v.id" title="Rename">✎</button>
+          <button v-if="canEdit(v)" class="vbtn del" @click="onDelete(v)" title="Delete">×</button>
         </li>
       </ul>
       <p v-else class="muted small">No videos yet.</p>
-      <label v-if="canWrite" class="vupload" :class="{ busy }">
+      <label v-if="canUpload" class="vupload" :class="{ busy }">
         {{ busy ? 'Uploading…' : '+ Add video' }}
         <input type="file" accept="video/*" @change="onUpload" :disabled="busy" hidden />
       </label>
@@ -141,6 +150,7 @@ function onKey(e) { if (e.key === 'Escape') closeCinema() }
 .vname { cursor: pointer; }
 .vname:hover { color: var(--accent); }
 .vname-edit { font-size: 13px; padding: 2px 5px; }
+.vby { flex: none; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vbtn { background: none; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); cursor: pointer; padding: 1px 7px; }
 .vbtn.del:hover { color: #e2555a; border-color: #e2555a; }
 .vupload { display: inline-block; padding: 5px 12px; border: 1px dashed var(--border); border-radius: 6px;

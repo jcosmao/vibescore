@@ -35,9 +35,10 @@ const props = defineProps({
   songId: { type: [String, Number], default: null },
   annotations: { type: Array, default: () => [] },
   note: { type: String, default: '' },
+  myNote: { type: String, default: '' }, // the caller's private note (per-user pref)
   publicToken: { type: String, default: '' }, // set in the public read-only share view
 })
-const emit = defineEmits(['changed', 'save-note'])
+const emit = defineEmits(['changed', 'save-note', 'save-my-note'])
 
 // In the public share view everything is strictly read-only, regardless of the
 // (possibly fail-open) global auth state.
@@ -72,7 +73,7 @@ const meta = computed(() => view.value.metadata || {})
 
 // startNote() is exposed for the parent toolbar; delegate to the note panel.
 const songNote = ref(null)
-defineExpose({ startNote: () => songNote.value?.startNote() })
+defineExpose({ startNote: () => songNote.value?.startNote(), startMyNote: () => songNote.value?.startMyNote() })
 
 // Source file format tag (from the indexed file on disk).
 const fileFormat = computed(() => {
@@ -888,12 +889,14 @@ function tokenizeRow(row) {
     v-if="songId != null"
     ref="songNote"
     :note="note"
+    :my-note="myNote"
     @save-note="(t) => emit('save-note', t)"
+    @save-my-note="(t) => emit('save-my-note', t)"
   />
   <!-- recorded video memos (below the notes); folded, hidden when none + read-only.
        Visible (play-only) in the shared view too. -->
   <VideoPanel v-if="songId != null || publicToken" :song-id="songId" :public-token="publicToken"
-    :videos="song.videos || []" :can-write="cw" />
+    :videos="song.videos || []" />
 
   <div class="scale" v-if="scaleChords.length">
     <h3 class="fold" :class="{ open: !scaleFolded }" @click="scaleFolded = !scaleFolded">

@@ -15,6 +15,7 @@ const KINDS = [
   { key: 'sync', label: 'Backing sync' },
   { key: 'backing', label: 'Stem volumes' },
   { key: 'transpose', label: 'Transpose' },
+  { key: 'note', label: 'Note' },
 ]
 const kind = ref('midi_mix')
 const loading = ref(false)

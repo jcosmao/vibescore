@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { getSong, getAnnotations, setStar, setTranspose, setNote, recacheSong, createShare, revokeShare } from '../api.js'
+import { getSong, getAnnotations, setStar, setTranspose, setNote, putMyPref, deleteMyPref, recacheSong, createShare, revokeShare } from '../api.js'
 import { auth } from '../auth.js'
 import SongSheet from '../components/SongSheet.vue'
 
@@ -18,11 +18,30 @@ const sheet = ref(null)
 const transpose = computed(() => (song.value && song.value.transpose) || 0)
 
 function addNote() { sheet.value?.startNote() }
+function addMyNote() { sheet.value?.startMyNote() }
 
 async function saveNote(text) {
   try {
     await setNote(props.id, text)
     song.value = { ...song.value, note: text }
+  } catch (e) {
+    error.value = String(e)
+  }
+}
+
+// The caller's PRIVATE note (per-user pref kind 'note'); empty text deletes it.
+const myNote = computed(() => song.value?.prefs?.note?.note || '')
+async function saveMyNote(text) {
+  try {
+    const prefs = { ...(song.value.prefs || {}) }
+    if (text.trim() === '') {
+      await deleteMyPref(props.id, 'note')
+      delete prefs.note
+    } else {
+      await putMyPref(props.id, 'note', { note: text })
+      prefs.note = { note: text }
+    }
+    song.value = { ...song.value, prefs }
   } catch (e) {
     error.value = String(e)
   }
@@ -54,14 +73,13 @@ async function toggleStar() {
   }
 }
 
-// Transpose applies locally right away (so read-only users can transpose too);
-// it's only persisted server-side for writers.
+// Transpose applies locally right away and persists as the caller's personal
+// overlay — read-only users included (the shared default is admin-promoted).
 async function setTransposeLocal(n) {
   if (!song.value) return
   // Mutate in place: SongSheet (prop) and the global player (which holds this same
   // reactive object as its current song) both follow the transpose live.
   song.value.transpose = n
-  if (!auth.canWrite) return
   try {
     await setTranspose(props.id, n)
   } catch (e) {
@@ -117,11 +135,12 @@ watch(() => props.id, (id) => load(id), { immediate: true })
   <template v-else-if="song">
     <div class="song-title">
       <h1>{{ song.metadata.title }}</h1>
+      <!-- starred is PERSONAL state: every authenticated user keeps their own list -->
       <span
         class="star"
-        :class="{ on: starred, disabled: !auth.canWrite }"
-        @click="auth.canWrite && toggleStar()"
-        :title="!auth.canWrite ? 'Read-only access' : starred ? 'Remove from worked-on songs' : 'Mark as worked on'"
+        :class="{ on: starred }"
+        @click="toggleStar()"
+        :title="starred ? 'Remove from your starred songs' : 'Add to your starred songs'"
       >{{ starred ? '★' : '☆' }}</span>
       <span class="transpose">
         <button @click="shift(-1)" title="Transpose down">−</button>
@@ -131,9 +150,16 @@ watch(() => props.id, (id) => load(id), { immediate: true })
         <button @click="shift(1)" title="Transpose up">+</button>
       </span>
       <span class="top-actions">
-        <button v-if="!song.note" class="ico" @click="addNote" :disabled="!auth.canWrite" :title="auth.canWrite ? 'Add a note' : 'Read-only access'">
+        <button v-if="!song.note" class="ico" @click="addNote" :disabled="!auth.canWrite" :title="auth.canWrite ? 'Add a shared note' : 'Read-only access'">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+          </svg>
+        </button>
+        <button v-if="!myNote" class="ico mynote" @click="addMyNote" title="Ajouter ma note privée (visible par toi seul)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+            <circle cx="19" cy="19" r="4" fill="currentColor" stroke="none" />
+            <path d="M17.3 19h3.4M19 17.3v3.4" stroke="var(--card)" stroke-width="1.4" />
           </svg>
         </button>
         <button v-if="auth.canWrite" class="ico" :class="{ spin: recaching }" @click="refreshCache" :disabled="recaching" title="Re-parse this song (clear its cache)">
@@ -173,8 +199,10 @@ watch(() => props.id, (id) => load(id), { immediate: true })
       :song-id="id"
       :annotations="annotations"
       :note="song.note || ''"
+      :my-note="myNote"
       @changed="load(id)"
       @save-note="saveNote"
+      @save-my-note="saveMyNote"
     />
   </template>
 </template>
