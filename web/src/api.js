@@ -1,4 +1,32 @@
 // Thin wrappers over the Go API.
+import { reactive } from 'vue'
+
+// Live download progress of the big soundfont fetches. On a phone the 50MB+
+// file takes long enough that Play looked dead — the transport shows this.
+export const sfProgress = reactive({ loaded: 0, total: 0, active: false })
+async function readWithProgress(r) {
+  const total = Number(r.headers.get('Content-Length')) || 0
+  if (!r.body || !r.body.getReader) return r.arrayBuffer()
+  sfProgress.active = true
+  sfProgress.loaded = 0
+  sfProgress.total = total
+  try {
+    const reader = r.body.getReader()
+    const chunks = []
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      chunks.push(value)
+      sfProgress.loaded += value.byteLength
+    }
+    const out = new Uint8Array(sfProgress.loaded)
+    let off = 0
+    for (const c of chunks) { out.set(c, off); off += c.byteLength }
+    return out.buffer
+  } finally {
+    sfProgress.active = false
+  }
+}
 
 function qs(params) {
   const q = new URLSearchParams()
@@ -80,7 +108,7 @@ export function publicSoundfontInfo() {
 // reloads). A failed fetch clears its slot so it can be retried.
 function cachedBuffer(cache, name, url) {
   if (!cache.has(name)) {
-    cache.set(name, call(url, 'soundfont fetch failed').then((r) => r.arrayBuffer(), (e) => {
+    cache.set(name, call(url, 'soundfont fetch failed').then((r) => readWithProgress(r), (e) => {
       cache.delete(name)
       throw e
     }))

@@ -24,7 +24,7 @@ import { usePlayer, player, keyOf, playSong } from '../player.js'
 import { auth } from '../auth.js'
 import {
   putAnnotation, deleteAnnotation, putChordOverride, deleteChordOverride, fetchTab, getPublicTab,
-  requestPromote, cancelPromote,
+  requestPromote, cancelPromote, sfProgress,
 } from '../api.js'
 
 // Renders the converted song JSON like reference/viewer.html: a chord-diagram
@@ -972,6 +972,13 @@ function tokenizeRow(row) {
        config panels. The playbar contents are the default slot; the tab/metronome
        strips and the mixer panels go in the #strips / #panel slots. -->
   <TransportBar v-if="hasSong && isCurrent" :bar-class="['mode-' + source, tabMode ? 'view-tab' : 'view-chords', mobExtra ? 'more-open' : ''].join(' ')">
+    <!-- loading/error feedback that works on EVERY viewport (the config panels
+         carrying midiErr are desktop-only): soundfont download progress on the
+         first MIDI play (50MB+ takes a while on a phone) + engine errors -->
+    <div class="sfnote" v-if="midiErr || (sfProgress.active && source === 'midi')">
+      <span v-if="midiErr" class="sferr">⚠ {{ midiErr }}</span>
+      <span v-else>Chargement du soundfont… {{ (sfProgress.loaded / 1048576).toFixed(1) }}<template v-if="sfProgress.total"> / {{ (sfProgress.total / 1048576).toFixed(0) }}</template> MB</span>
+    </div>
     <!-- top row, section 1: source + view selectors -->
     <span class="segtoggle seg-src" title="Playback source">
       <button :class="{ on: source === 'midi' }" @click="source = 'midi'">MIDI</button>
@@ -1557,6 +1564,10 @@ function tokenizeRow(row) {
 .masterrow .mrvol { flex: none; width: 96px; }
 .masterrow .mrseek { flex: 1 1 auto; min-width: 120px; accent-color: var(--accent); }
 .masterrow .mrseek-wave { flex: 1 1 auto; min-width: 120px; }
+/* transport loading/error note — full-width line, every viewport */
+.sfnote { flex-basis: 100%; font-size: 12px; color: var(--muted); padding-bottom: 2px; }
+.sfnote .sferr { color: #e2555a; }
+
 /* admin "defaults…" opener in the panel titles */
 .dp-open { margin-left: 10px; font-size: 11px; padding: 2px 9px; border-radius: 999px; cursor: pointer;
   border: 1px solid var(--border); background: none; color: var(--muted); vertical-align: middle; }
