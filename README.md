@@ -24,7 +24,13 @@ grid, and chords aligned above the lyrics — all colored by scale degree.
   Each user also keeps a **private markdown note** per song next to the shared
   one, and **video memos** are per-user property: anyone (read-only included)
   uploads their own clips — visible to all, labelled with the uploader — but
-  only the uploader or an admin can rename/delete them.
+  only the uploader or an admin can rename/delete them. Non-admins can
+  **request their setup as the song default** ("→ proposer comme défaut" in
+  the song mixer panel); an admin sees pending requests (Config page and 🎧
+  chips on the song panels), **listens to the song with the requester's
+  settings** (`/song/:id?as=<user>`, admin-only preview with an
+  accept/reject banner) and one-click promotes mix/FX, sync, stem volumes
+  and transpose as the shared default.
 - **Key detection** inferred from the chords actually played (diatonic
   coverage: IV–V vamps, minor keys), not the file's notated signature.
 - **Song view**:

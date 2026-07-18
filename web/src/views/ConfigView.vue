@@ -2,7 +2,7 @@
 // Global configuration (admin): the default MIDI soundfont and reindexing.
 // More settings will land here later.
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { reindex, reindexStatus, clearCache, prefetchSoundfont, soundfontInfo, selectSoundfont, setSoundfontKind, uploadSoundfont, deleteSoundfont, soundfontJobs, getMidiConfig, setMidiConfig, fetchAuditLog, auditDownloadUrl } from '../api.js'
+import { reindex, reindexStatus, clearCache, prefetchSoundfont, soundfontInfo, selectSoundfont, setSoundfontKind, uploadSoundfont, deleteSoundfont, soundfontJobs, getMidiConfig, setMidiConfig, fetchAuditLog, auditDownloadUrl, listPrefRequests, rejectPrefRequest } from '../api.js'
 import { auth } from '../auth.js'
 
 // --- MIDI generation defaults ----------------------------------------------
@@ -13,6 +13,19 @@ async function saveMidiCfg() {
   try { await setMidiConfig({ engine: midiCfg.value.engine, humanizer: midiCfg.value.humanizer }) }
   catch (e) { alert(String(e)) }
 }
+
+// --- "promote my setup" requests (accept happens on the song page, after
+// LISTENING to the requester's setup via its 🎧 preview link) ----------------
+const prefReqs = ref([])
+async function loadPrefReqs() { try { prefReqs.value = (await listPrefRequests()).requests || [] } catch { /* not admin */ } }
+onMounted(loadPrefReqs)
+async function rejectReq(r) {
+  try {
+    await rejectPrefRequest(r.song_id, r.user)
+    prefReqs.value = prefReqs.value.filter((x) => !(x.song_id === r.song_id && x.user === r.user))
+  } catch (e) { alert(String(e)) }
+}
+const reqDate = (ts) => new Date(ts * 1000).toLocaleString()
 
 // --- activity log (admin audit trail) ---------------------------------------
 const audit = ref([])
@@ -181,6 +194,24 @@ onUnmounted(() => poll && clearInterval(poll))
       </section>
 
       <section>
+        <h3>Setup requests</h3>
+        <p class="muted small">Users asking their personal setup (mix/FX, sync, volumes, transpose) to become a song's
+          default. Listen first — 🎧 opens the song WITH the requester's settings and an accept/reject banner.</p>
+        <p v-if="!prefReqs.length" class="muted small">No pending request.</p>
+        <table v-else class="reqtable">
+          <tbody>
+            <tr v-for="r in prefReqs" :key="r.song_id + '-' + r.user">
+              <td class="rq-user">{{ r.user }}</td>
+              <td class="rq-song">{{ r.title || ('#' + r.song_id) }}<span class="muted" v-if="r.artist"> — {{ r.artist }}</span></td>
+              <td class="muted small">{{ reqDate(r.ts) }}</td>
+              <td><RouterLink class="btn rq-listen" :to="{ path: '/song/' + r.song_id, query: { as: r.user } }">🎧 écouter</RouterLink></td>
+              <td><button class="btn rq-reject" @click="rejectReq(r)">✕ refuser</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section>
         <h3>Activity log</h3>
         <p class="muted small">Mutating API actions, newest first (user · IP · action · result). Kept to the last 20 000 entries.</p>
         <div class="row">
@@ -255,4 +286,9 @@ onUnmounted(() => poll && clearInterval(poll))
 .config .jobs li { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .config .jobs li.error { color: #e2555a; }
 .config .jobs .st { color: var(--muted); }
+.reqtable { border-collapse: collapse; font-size: 13px; }
+.reqtable td { padding: 5px 14px 5px 0; border-bottom: 1px solid var(--border); }
+.rq-user { font-weight: 600; color: var(--accent); }
+.rq-listen { text-decoration: none; display: inline-block; }
+.rq-reject { color: #e2555a; }
 </style>

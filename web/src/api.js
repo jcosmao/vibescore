@@ -43,8 +43,9 @@ export function getMe() {
   return getJSON('/api/me', 'me failed')
 }
 
-export function getSong(id) {
-  return getJSON(songUrl(id), 'song not found')
+export function getSong(id, asUser = '') {
+  // asUser (admin only): preview the song with another user's saved overlays
+  return getJSON(songUrl(id) + (asUser ? '?as=' + encodeURIComponent(asUser) : ''), 'song not found')
 }
 
 // --- public read-only sharing ------------------------------------------------
@@ -116,6 +117,22 @@ export function allUserPrefs(id, kind) {
 // admin: promote one user's version to the shared song default
 export function setPrefDefault(id, kind, user) {
   return getJSON(songUrl(id) + '/prefs/' + kind + '/default', 'set default failed', jsonOpts({ user }))
+}
+// "promote my setup as default" request workflow
+export function requestPromote(id) {
+  return call(songUrl(id) + '/prefs/request', 'request failed', { method: 'POST' })
+}
+export function cancelPromote(id) {
+  return call(songUrl(id) + '/prefs/request', 'cancel failed', { method: 'DELETE' })
+}
+export function listPrefRequests() {
+  return getJSON('/api/admin/pref-requests', 'requests list failed') // { requests: [...] }
+}
+export function acceptPrefRequest(songId, user) {
+  return getJSON('/api/admin/pref-requests/accept', 'accept failed', jsonOpts({ song_id: Number(songId), user }))
+}
+export function rejectPrefRequest(songId, user) {
+  return call('/api/admin/pref-requests/reject', 'reject failed', jsonOpts({ song_id: Number(songId), user }))
 }
 
 // Replace a song's tag set (writers only). Returns the normalised tags.

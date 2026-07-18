@@ -170,6 +170,15 @@ CREATE TABLE IF NOT EXISTS user_song_prefs (
   PRIMARY KEY (user, song_id, kind)
 );
 
+-- Pending "promote my setup as the song default" requests: a non-admin asks,
+-- an admin previews the song with that user's overlays and accepts/rejects.
+CREATE TABLE IF NOT EXISTS pref_requests (
+  song_id INTEGER NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
+  user    TEXT NOT NULL,
+  ts      INTEGER NOT NULL,
+  PRIMARY KEY (song_id, user)
+);
+
 -- Audit trail of mutating API actions (admin-only view).
 CREATE TABLE IF NOT EXISTS audit_log (
   id     INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1031,6 +1040,73 @@ func (s *Store) SetUserPref(user string, songID int64, kind, json string) error 
 INSERT INTO user_song_prefs (user, song_id, kind, json) VALUES (?,?,?,?)
 ON CONFLICT(user, song_id, kind) DO UPDATE SET json = excluded.json`, user, songID, kind, json)
 	return err
+}
+
+// UpsertPrefRequest records (or refreshes) a user's "promote my setup"
+// request for a song.
+func (s *Store) UpsertPrefRequest(songID int64, user string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`
+INSERT INTO pref_requests (song_id, user, ts) VALUES (?,?,?)
+ON CONFLICT(song_id, user) DO UPDATE SET ts = excluded.ts`, songID, user, time.Now().Unix())
+	return err
+}
+
+// DeletePrefRequest drops one request (cancel / reject / after accept).
+func (s *Store) DeletePrefRequest(songID int64, user string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`DELETE FROM pref_requests WHERE song_id = ? AND user = ?`, songID, user)
+	return err
+}
+
+// PrefRequest is one pending promotion request (admin listing).
+type PrefRequest struct {
+	SongID int64  `json:"song_id"`
+	Title  string `json:"title"`
+	Artist string `json:"artist"`
+	User   string `json:"user"`
+	TS     int64  `json:"ts"`
+}
+
+// ListPrefRequests returns every pending request, newest first.
+func (s *Store) ListPrefRequests() ([]PrefRequest, error) {
+	rows, err := s.db.Query(`
+SELECT r.song_id, COALESCE(sg.title, ''), COALESCE(sg.artist, ''), r.user, r.ts
+FROM pref_requests r LEFT JOIN songs sg ON sg.id = r.song_id
+ORDER BY r.ts DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PrefRequest
+	for rows.Next() {
+		var r PrefRequest
+		if err := rows.Scan(&r.SongID, &r.Title, &r.Artist, &r.User, &r.TS); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// PrefRequestUsers lists the users with a pending request on one song.
+func (s *Store) PrefRequestUsers(songID int64) ([]string, error) {
+	rows, err := s.db.Query(`SELECT user FROM pref_requests WHERE song_id = ? ORDER BY ts`, songID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var u string
+		if err := rows.Scan(&u); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
 }
 
 // UserPrefVersion is one user's saved state for a song+kind (admin picker).

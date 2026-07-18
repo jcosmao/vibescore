@@ -24,6 +24,7 @@ import { usePlayer, player, keyOf, playSong } from '../player.js'
 import { auth } from '../auth.js'
 import {
   putAnnotation, deleteAnnotation, putChordOverride, deleteChordOverride, fetchTab, getPublicTab,
+  requestPromote, cancelPromote,
 } from '../api.js'
 
 // Renders the converted song JSON like reference/viewer.html: a chord-diagram
@@ -661,6 +662,22 @@ function canEditTrack(t) {
 // admin "song defaults" modal (promote a user's overlays as the default)
 const defaultsOpen = ref(false)
 
+// non-admin "promote my setup as default" request: seeded from the envelope,
+// toggled optimistically (POST files it, DELETE cancels it)
+const reqPending = ref(false)
+watch(() => props.song, (s) => { reqPending.value = !!(s && s.my_pref_request) }, { immediate: true })
+async function togglePromoteRequest() {
+  try {
+    if (reqPending.value) await cancelPromote(props.songId)
+    else await requestPromote(props.songId)
+    reqPending.value = !reqPending.value
+  } catch (e) {
+    alert(String(e?.message || e)) // e.g. "you have no saved setup on this song yet"
+  }
+}
+// admin: users with a pending request on this song (chips linking to the preview)
+const pendingReqs = computed(() => (props.song && props.song.pref_requests) || [])
+
 // inline name editing + drag-reorder of stems (local UI state)
 const editingTid = ref(null)
 const dragIdx = ref(null)
@@ -1122,6 +1139,13 @@ function tokenizeRow(row) {
     <div class="col-title">MIDI backing
       <button v-if="adm" class="dp-open" @click="defaultsOpen = true"
         title="Admin: see every user's saved mix/sync/volumes and promote one as the song default">defaults…</button>
+      <template v-if="adm">
+        <RouterLink v-for="u in pendingReqs" :key="u" class="dp-req" :to="{ path: '/song/' + songId, query: { as: u } }"
+          :title="u + ' propose son setup comme défaut — clique pour l\'écouter'">🎧 {{ u }}</RouterLink>
+      </template>
+      <button v-else-if="!publicToken" class="dp-open" :class="{ on: reqPending }" @click="togglePromoteRequest"
+        :title="reqPending ? 'Demande envoyée — clique pour l\'annuler' : 'Demander qu\'un admin adopte TON setup (mix/FX/sync/volumes/transpose) comme défaut du morceau'">
+        {{ reqPending ? '✓ défaut demandé' : '→ proposer comme défaut' }}</button>
     </div>
     <p v-if="!hasMidi && !midiLoading" class="muted small">
       No MIDI yet — Regenerate below, or upload one with “Replace .mid”.
@@ -1239,6 +1263,13 @@ function tokenizeRow(row) {
     <div class="col-title">Backing tracks
       <button v-if="adm" class="dp-open" @click="defaultsOpen = true"
         title="Admin: see every user's saved mix/sync/volumes and promote one as the song default">defaults…</button>
+      <template v-if="adm">
+        <RouterLink v-for="u in pendingReqs" :key="u" class="dp-req" :to="{ path: '/song/' + songId, query: { as: u } }"
+          :title="u + ' propose son setup comme défaut — clique pour l\'écouter'">🎧 {{ u }}</RouterLink>
+      </template>
+      <button v-else-if="!publicToken" class="dp-open" :class="{ on: reqPending }" @click="togglePromoteRequest"
+        :title="reqPending ? 'Demande envoyée — clique pour l\'annuler' : 'Demander qu\'un admin adopte TON setup (mix/FX/sync/volumes/transpose) comme défaut du morceau'">
+        {{ reqPending ? '✓ défaut demandé' : '→ proposer comme défaut' }}</button>
     </div>
     <div class="tpanel-body">
     <div class="tpanel-main">
@@ -1530,6 +1561,10 @@ function tokenizeRow(row) {
 .dp-open { margin-left: 10px; font-size: 11px; padding: 2px 9px; border-radius: 999px; cursor: pointer;
   border: 1px solid var(--border); background: none; color: var(--muted); vertical-align: middle; }
 .dp-open:hover { color: var(--accent); border-color: var(--accent); }
+.dp-open.on { color: var(--accent); border-color: var(--accent); }
+.dp-req { margin-left: 8px; font-size: 11px; padding: 2px 9px; border-radius: 999px;
+  border: 1px solid var(--accent); color: var(--accent); text-decoration: none; vertical-align: middle; }
+.dp-req:hover { background: var(--accent); color: #1a1a1a; }
 
 /* metronome settings (docked above the bar, .secstrip layout) */
 .metrorow .mrmetvol { display: inline-flex; align-items: center; gap: 6px; }

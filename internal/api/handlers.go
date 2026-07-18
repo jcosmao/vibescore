@@ -172,6 +172,8 @@ func (s *Server) Register(e *echo.Echo) {
 		"/api/soundfont/kind":       true, // admin: classify a font gm/specific
 		"/api/soundfont/file/:name": true, // DELETE is admin (GET is open: handled first)
 		"/api/songs/:id/prefs/:kind/default": true, // admin: promote a user's prefs to song default
+		"/api/admin/pref-requests/accept":    true,
+		"/api/admin/pref-requests/reject":    true,
 	}, map[string]bool{
 		// read-only callers may trigger MIDI generation so they can play a song
 		// (it only writes the derived .mid, like a cache).
@@ -187,8 +189,9 @@ func (s *Server) Register(e *echo.Echo) {
 		"/api/songs/:id/backing/tracks/:tid": true, // volume/mute/offset are personal; name/binding re-checked in the handler
 		// video memos: any user records their own; rename/delete guarded by
 		// ownsVideo in the handlers (uploader or admin only)
-		"/api/songs/:id/videos":      true,
-		"/api/songs/:id/videos/:vid": true,
+		"/api/songs/:id/videos":       true,
+		"/api/songs/:id/videos/:vid":  true,
+		"/api/songs/:id/prefs/request": true, // file/cancel your own promotion request
 	}))
 	g.Use(s.auditMiddleware()) // logs every mutating call (user / ip / path / status)
 	g.GET("/me", s.getMe)
@@ -211,6 +214,12 @@ func (s *Server) Register(e *echo.Echo) {
 	g.DELETE("/songs/:id/prefs/:kind", s.deleteMyPref)
 	g.GET("/songs/:id/prefs/:kind/all", s.getAllPrefs)          // admin
 	g.POST("/songs/:id/prefs/:kind/default", s.postPrefDefault) // admin
+	// "promote my setup" requests: any user files one; admin lists/accepts/rejects
+	g.POST("/songs/:id/prefs/request", s.postPrefRequest)
+	g.DELETE("/songs/:id/prefs/request", s.deletePrefRequest)
+	g.GET("/admin/pref-requests", s.getPrefRequests)
+	g.POST("/admin/pref-requests/accept", s.postAcceptPrefRequest)
+	g.POST("/admin/pref-requests/reject", s.postRejectPrefRequest)
 	g.POST("/songs/:id/transpose", s.postTranspose)
 	g.POST("/songs/:id/note", s.postNote)
 	g.PUT("/songs/:id/tags", s.putSongTags)
@@ -385,6 +394,13 @@ type songEnvelope struct {
 	// top-level fields above already carry the merged values; this map tells
 	// the UI which of them are personal overrides (reset = DELETE the kind).
 	Prefs map[string]json.RawMessage `json:"prefs,omitempty"`
+	// Promotion-request workflow: MyPrefRequest = the caller has a pending
+	// "promote my setup" request; PrefRequests (admins only) = users with one
+	// on this song; PreviewUser echoes ?as=<user> when an admin is listening
+	// to somebody else's setup.
+	MyPrefRequest bool     `json:"my_pref_request,omitempty"`
+	PrefRequests  []string `json:"pref_requests,omitempty"`
+	PreviewUser   string   `json:"preview_user,omitempty"`
 }
 
 // backingOverlay is the per-user 'backing' pref: per-track playback state.
@@ -434,7 +450,16 @@ func (s *Server) getSong(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	owner := identityFromCtx(c).owner()
+	ident := identityFromCtx(c)
+	owner := ident.owner()
+	isAdmin := s.auth.canAdmin(ident.Role)
+	// Admin preview: ?as=<user> swaps in THAT user's overlays so an admin can
+	// hear a requested setup before promoting it. Admin-only by design.
+	previewUser := ""
+	if as := c.QueryParam("as"); as != "" && isAdmin {
+		previewUser = as
+		owner = as
+	}
 	// Per-user overlays: each field below is the caller's override when set,
 	// else the shared song default. `prefs` reports which are overrides.
 	userPrefs, _ := s.st.UserPrefs(owner, id)
@@ -466,17 +491,27 @@ func (s *Server) getSong(c echo.Context) error {
 		midiMix = json.RawMessage(row.MidiMix)
 	}
 	sg := []store.Song{row}
-	_ = s.st.AttachStarred(owner, sg)
+	_ = s.st.AttachStarred(ident.owner(), sg) // starred stays the CALLER's even in preview
 	tracks, _ := s.st.BackingTracks(id)
 	applyBackingOverlay(tracks, userPrefs["backing"])
 	videos, _ := s.st.Videos(id)
+	reqUsers, _ := s.st.PrefRequestUsers(id)
+	myReq := false
+	for _, u := range reqUsers {
+		if u == ident.owner() {
+			myReq = true
+		}
+	}
+	if !isAdmin {
+		reqUsers = nil // the pending list is admin information
+	}
 	return c.JSON(http.StatusOK, songEnvelope{
 		Song: song, Starred: sg[0].Starred, Transpose: transpose, Note: row.Note,
 		Backing: row.Backing, BackingTracks: tracks, BackingSync: backingSync,
 		ChordOverrides: overridden, Format: row.Format, Filename: row.Filename,
 		Category: row.Category, PatternType: row.PatternType, MidiMix: midiMix,
 		HasMidi: fileExists(s.midiPath(id)), ShareToken: row.ShareToken, Videos: videos,
-		Prefs: prefs,
+		Prefs: prefs, MyPrefRequest: myReq, PrefRequests: reqUsers, PreviewUser: previewUser,
 	})
 }
 
@@ -1500,12 +1535,25 @@ func (s *Server) postPrefDefault(c echo.Context) error {
 	if err := c.Bind(&body); err != nil || body.User == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid body (need user)")
 	}
+	if err := s.promoteKind(id, body.User, kind); err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, map[string]any{"id": id, "kind": kind, "from_user": body.User})
+}
+
+// errNoPrefVersion marks "that user saved nothing for this kind".
+var errNoPrefVersion = echo.NewHTTPError(http.StatusNotFound, "that user has no saved version of this kind")
+
+// promoteKind copies one user's overlay of `kind` into the shared song
+// default. Returns an *echo.HTTPError on failure.
+func (s *Server) promoteKind(id int64, user, kind string) error {
 	var raw string
 	var ok bool
+	var err error
 	if kind == "midi_mix" {
-		raw, ok, err = s.st.UserMidiMix(body.User, id)
+		raw, ok, err = s.st.UserMidiMix(user, id)
 	} else if prefKinds[kind] {
-		raw, ok, err = s.st.UserPref(body.User, id, kind)
+		raw, ok, err = s.st.UserPref(user, id, kind)
 	} else {
 		return echo.NewHTTPError(http.StatusBadRequest, "unknown pref kind")
 	}
@@ -1513,7 +1561,7 @@ func (s *Server) postPrefDefault(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	if !ok {
-		return echo.NewHTTPError(http.StatusNotFound, "that user has no saved version of this kind")
+		return errNoPrefVersion
 	}
 	switch kind {
 	case "midi_mix":
@@ -1571,7 +1619,110 @@ func (s *Server) postPrefDefault(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
-	return c.JSON(http.StatusOK, map[string]any{"id": id, "kind": kind, "from_user": body.User})
+	return nil
+}
+
+// --- "promote my setup as default" request workflow ------------------------ //
+// A non-admin saves their overlays, then requests promotion. An admin previews
+// the song WITH the requester's setup (GET /songs/:id?as=<user>, admin-only)
+// and accepts (promotes every playback kind the user saved) or rejects.
+
+// postPrefRequest (any authenticated user) files/refreshes the caller's request.
+func (s *Server) postPrefRequest(c echo.Context) error {
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	owner := identityFromCtx(c).owner()
+	// only meaningful when the caller actually saved something
+	prefs, err := s.st.UserPrefs(owner, id)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	_, hasMix, _ := s.st.UserMidiMix(owner, id)
+	if len(prefs) == 0 && !hasMix {
+		return echo.NewHTTPError(http.StatusBadRequest, "you have no saved setup on this song yet")
+	}
+	if err := s.st.UpsertPrefRequest(id, owner); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.NoContent(http.StatusNoContent)
+}
+
+// deletePrefRequest cancels the caller's own pending request.
+func (s *Server) deletePrefRequest(c echo.Context) error {
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	if err := s.st.DeletePrefRequest(id, identityFromCtx(c).owner()); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.NoContent(http.StatusNoContent)
+}
+
+// getPrefRequests (admin) lists every pending promotion request.
+func (s *Server) getPrefRequests(c echo.Context) error {
+	if !s.auth.canAdmin(identityFromCtx(c).Role) {
+		return echo.NewHTTPError(http.StatusForbidden, "admin access required")
+	}
+	rs, err := s.st.ListPrefRequests()
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	if rs == nil {
+		rs = []store.PrefRequest{}
+	}
+	return c.JSON(http.StatusOK, map[string]any{"requests": rs})
+}
+
+// promoteSetupKinds are the playback kinds an accepted request promotes.
+// The private note is deliberately excluded — it stays personal.
+var promoteSetupKinds = []string{"midi_mix", "sync", "backing", "transpose"}
+
+// postAcceptPrefRequest (admin, route table) promotes every playback overlay
+// the requester saved, then clears the request. Body: {"song_id": n, "user": s}.
+func (s *Server) postAcceptPrefRequest(c echo.Context) error {
+	var body struct {
+		SongID int64  `json:"song_id"`
+		User   string `json:"user"`
+	}
+	if err := c.Bind(&body); err != nil || body.User == "" || body.SongID == 0 {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid body (need song_id + user)")
+	}
+	promoted := []string{}
+	for _, kind := range promoteSetupKinds {
+		err := s.promoteKind(body.SongID, body.User, kind)
+		if err == errNoPrefVersion {
+			continue // the user never overrode this kind — nothing to promote
+		}
+		if err != nil {
+			return err
+		}
+		promoted = append(promoted, kind)
+	}
+	if len(promoted) == 0 {
+		return echo.NewHTTPError(http.StatusNotFound, "that user has no saved setup on this song")
+	}
+	if err := s.st.DeletePrefRequest(body.SongID, body.User); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]any{"song_id": body.SongID, "from_user": body.User, "promoted": promoted})
+}
+
+// postRejectPrefRequest (admin, route table) drops a request without promoting.
+func (s *Server) postRejectPrefRequest(c echo.Context) error {
+	var body struct {
+		SongID int64  `json:"song_id"`
+		User   string `json:"user"`
+	}
+	if err := c.Bind(&body); err != nil || body.User == "" || body.SongID == 0 {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid body (need song_id + user)")
+	}
+	if err := s.st.DeletePrefRequest(body.SongID, body.User); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.NoContent(http.StatusNoContent)
 }
 
 // postMidiMix stores the per-song MIDI mixer state (master + per-channel) as JSON.
