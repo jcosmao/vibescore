@@ -260,6 +260,12 @@ async function rejectPreview() {
 .pb-reject { border-color: #e2555a !important; color: #e2555a !important; }
 .pb-reject:hover:not(:disabled) { background: #e2555a !important; color: #fff !important; }
 .song-title { display: flex; align-items: center; gap: 12px; margin: 8px 0 0; }
+/* phone: let the title row wrap — overflowing past the viewport would widen
+   the page layout and zoom the whole app out */
+@media (max-width: 640px) {
+  .song-title { flex-wrap: wrap; gap: 8px; }
+  .transpose { margin-left: 0; }
+}
 .song-title h1 { margin: 0; }
 .star { cursor: pointer; color: var(--muted); font-size: 24px; line-height: 1; }
 .star:hover, .star.on { color: var(--accent); }

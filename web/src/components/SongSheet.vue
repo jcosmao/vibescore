@@ -2161,40 +2161,32 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .cfgpanel .mtime-edit:focus { outline: none; border-color: var(--accent); }
 .cfgpanel .mtime-edit:disabled { opacity: .5; cursor: not-allowed; }
 
-/* phone: same bottom-pinned transport, simplified so everything fits.
-   Row 1: selectors + tempo (snapshots hidden). Row 2: transport + follow +
-   mute + timecode. Row 3: the seek waveform, full width. */
-/* mobile: the .playbar shell compaction lives in TransportBar now; these rules
-   target the SONG-only slotted controls (which keep this component's scope). */
+/* phone: the transport keeps ONLY the essentials (user's spec): the MIDI/Track
+   switch, the tempo stepper, back-to-start / play / stop, and the full-width
+   seek bar + timecode. Every other switch (chords/tab view, GP/auto, metronome,
+   count-in, autoscroll, loop, mute/volume, speed snapshots, queue, gear, ⋯) is
+   desktop-only — no hidden drawer, they're simply gone on a phone. */
 @media (max-width: 640px) {
   .playbar .muted { display: none; }   /* loop info text */
   .playbar .spacer { display: none; }
   .playbar .vsep { display: none; }
-  .playbar .help { display: none; }    /* keyboard shortcuts are desktop-only */
+  .playbar .help { display: none; }
   .playbar .temposec { gap: 5px; }
-  .playbar .temposec .tempotabs { display: none; } /* speed snapshots: desktop */
   .playbar .segtoggle button { padding: 4px 8px; }
+  .playbar .segtoggle:not(.seg-src),   /* chords/tab + GP/auto views */
+  .playbar .loadtrack.ico,
+  .playbar .temposec .ico,             /* metronome toggle */
+  .playbar .temposec .tempotabs,       /* speed snapshots */
+  .playbar .morebtn,
+  .playbar .queue-wrap,
+  .playbar .cfg-gear,
+  .masterrow .mrgroup:not(.transportg),/* count-in · autoscroll · loop */
+  .masterrow .mrbtn,                   /* mute */
+  .masterrow .mrvol { display: none; }
   .masterrow { gap: 6px 8px; padding-top: 4px; flex-wrap: wrap; }
   .masterrow .mrgroup { gap: 4px; }
-  .masterrow .mrvol { display: none; } /* master volume: use the device keys */
   /* the seek bar drops to its own full-width line */
   .masterrow .mr-play { flex: 1 1 100%; order: 5; }
   .masterrow .ptime.big { font-size: 13px; padding: 3px 8px; margin-left: auto; }
-
-  /* essentials only: source · view · tempo · play · seek + time. Everything else
-     collapses behind the ⋯ button (.morebtn → .more-open). */
-  .playbar .morebtn { display: inline-flex; }
-  .playbar .loadtrack.ico,
-  .playbar .temposec .ico,
-  .playbar .cfg-gear,
-  .masterrow .transportg .ico,
-  .masterrow .mrgroup:not(.transportg),
-  .masterrow .mrbtn { display: none; }
-  .playbar.more-open .loadtrack.ico,
-  .playbar.more-open .temposec .ico,
-  .playbar.more-open .cfg-gear,
-  .playbar.more-open .transportg .ico,
-  .playbar.more-open .mrgroup:not(.transportg),
-  .playbar.more-open .mrbtn { display: inline-flex; }
 }
 </style>

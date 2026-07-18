@@ -231,8 +231,10 @@ input[type='range']:disabled { opacity: 0.45; cursor: default; }
     grid-template-columns: 28px 1fr 1fr 70px 44px;
   }
   .col-type, .col-key, .col-tempo, .col-time, .col-tags { display: none; }
-  /* tighter header so it doesn't wrap into a tall block */
-  .app-header { gap: 12px; padding: 10px 14px; }
+  /* tighter header so it doesn't wrap into a tall block (and never wider than
+     the viewport — overflow would zoom the whole page out on phones) */
+  .app-header { gap: 10px; padding: 8px 10px; }
+  .app-header .brand { height: 26px; }
   /* leave room for the fixed transport bar pinned to the bottom */
   main { padding-bottom: 96px; }
 }
