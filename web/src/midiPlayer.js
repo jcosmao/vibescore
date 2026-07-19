@@ -3,9 +3,16 @@
 // parses the .sf2 + the whole MIDI itself (all tracks, drums on ch10, tempo,
 // envelopes), so playback quality is close to FluidSynth/MuseScore. This
 // replaces the earlier hand-rolled smplr scheduler (which sounded broken).
+import { reactive } from 'vue'
 import { WorkletSynthesizer, Sequencer } from 'spessasynth_lib'
 import { BasicMIDI } from 'spessasynth_core'
 import workletURL from 'spessasynth_lib/dist/spessasynth_processor.min.js?url'
+
+// Live synth-boot stage, shown in the transport while the MIDI player builds.
+// Any of these steps can hang SILENTLY (a dead worklet, an out-of-memory
+// soundbank parse on a phone) — surfacing the stage tells a stuck user (and
+// us) exactly where it died; usePlayback pairs it with a watchdog timeout.
+export const midiBoot = reactive({ stage: '' })
 
 // General MIDI program names (index = program number 0..127), for showing
 // instrument names immediately without waiting for the synth to process the file.
@@ -126,12 +133,16 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
   // stays intact for loadNewSongList (which may transfer/detach it).
   const mid = BasicMIDI.fromArrayBuffer(midiBuf.slice(0))
 
+  midiBoot.stage = 'module worklet'
   await ensureWorklet(ctx)
+  midiBoot.stage = 'init synthé'
   const synth = new WorkletSynthesizer(ctx)
   await synth.isReady
   // addSoundBank transfers the buffer to the worklet (detaching it). Pass a COPY
   // so the cached soundfont ArrayBuffer stays usable for the next song/player.
+  midiBoot.stage = 'banque de sons'
   await synth.soundBankManager.addSoundBank(sf2Buf.slice(0), 'main')
+  midiBoot.stage = 'chaîne audio'
 
   // Master mastering bus: synth -> busGain -> limiter -> destination. A band MIDI
   // (guitar+bass+drums+keys, all at high velocity) sums past 1.0 and HARD-CLIPS at
@@ -393,9 +404,11 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     if (cfg.reverb && cfg.reverb.on) { cur.connect(p.rev); p.revWet.connect(p.out) }
   }
 
+  midiBoot.stage = 'séquenceur'
   const seq = new Sequencer(synth, { skipToFirstNoteOn: false })
   seq.loadNewSongList([{ binary: midiBuf }])
   seq.pause() // don't auto-start; wait for an explicit play()
+  midiBoot.stage = ''
 
   // Channels actually used by the file (across all ports), for the mixer. GP
   // helper tracks (named "@$Chords$@", "@$Strumming$@") are comping/strum guides,

@@ -5,7 +5,7 @@ import {
 } from '../api.js'
 import { listChannelPresets, saveChannelPreset, deleteChannelPreset } from '../api.js'
 import { fetchPublicSoundfont, publicMidiUrl } from '../api.js'
-import { createMidiPlayer } from '../midiPlayer.js'
+import { createMidiPlayer, midiBoot } from '../midiPlayer.js'
 import { parseSig, normPedal, shortFont, autoPan } from './utils.js'
 
 // The MIDI engine: the spessasynth player (build/teardown/clock/warp), its
@@ -697,7 +697,20 @@ export function createMidi(pb) {
       ])
       // Feed the shared final limiter (not actx.destination) so the MIDI mix sums
       // with the metronome through one brickwall instead of clipping the hardware.
-      pb.midiPlayer = await createMidiPlayer(midiBuf, sf2Buf, pb.actx, pb.masterLimiter)
+      // Watchdog: any synth-boot step can hang forever with NO error (dead
+      // worklet, out-of-memory soundbank parse on a phone) — fail loudly with
+      // the stage it died at instead of leaving a silent spinner.
+      let watchdog
+      const stuck = new Promise((_, reject) => {
+        watchdog = setTimeout(() => reject(new Error(
+          'synthé bloqué à l\'étape "' + (midiBoot.stage || 'boot') + '" (45s) — recharge la page, ou essaie un soundfont plus léger')), 45000)
+      })
+      try {
+        pb.midiPlayer = await Promise.race([createMidiPlayer(midiBuf, sf2Buf, pb.actx, pb.masterLimiter), stuck])
+      } finally {
+        clearTimeout(watchdog)
+        midiBoot.stage = ''
+      }
       // restore the per-song saved mixer (master + per-channel), then push master
       // settings to the fresh player.
       applyMidiMixData(pb.props.song && pb.props.song.midi_mix)

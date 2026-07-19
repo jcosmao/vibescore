@@ -17,6 +17,7 @@ import IconToggle from './transport/IconToggle.vue'
 import TempoStepper from './transport/TempoStepper.vue'
 import MetronomeSettings from './transport/MetronomeSettings.vue'
 import TimeReadout from './transport/TimeReadout.vue'
+import { midiBoot } from '../midiPlayer.js'
 import { chordDegree, degreeRank, diatonicChords } from '../music.js'
 import { useChordTiles } from '../chordTiles.js'
 import { chordShape, transposeSong } from '../chordlib.js'
@@ -975,9 +976,10 @@ function tokenizeRow(row) {
     <!-- loading/error feedback that works on EVERY viewport (the config panels
          carrying midiErr are desktop-only): soundfont download progress on the
          first MIDI play (50MB+ takes a while on a phone) + engine errors -->
-    <div class="sfnote" v-if="midiErr || (sfProgress.active && source === 'midi')">
+    <div class="sfnote" v-if="midiErr || (source === 'midi' && (sfProgress.active || midiBoot.stage))">
       <span v-if="midiErr" class="sferr">⚠ {{ midiErr }}</span>
-      <span v-else>Chargement du soundfont… {{ (sfProgress.loaded / 1048576).toFixed(1) }}<template v-if="sfProgress.total"> / {{ (sfProgress.total / 1048576).toFixed(0) }}</template> MB</span>
+      <span v-else-if="sfProgress.active">Chargement du soundfont… {{ (sfProgress.loaded / 1048576).toFixed(1) }}<template v-if="sfProgress.total"> / {{ (sfProgress.total / 1048576).toFixed(0) }}</template> MB</span>
+      <span v-else>Démarrage du synthé… ({{ midiBoot.stage }})</span>
     </div>
     <!-- top row, section 1: source + view selectors -->
     <span class="segtoggle seg-src" title="Playback source">
