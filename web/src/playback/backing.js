@@ -427,6 +427,7 @@ export function createBacking(pb) {
     loopBacking()
   }
   async function startBacking() {
+    const epoch = ++pb.playEpoch // invalidate any other in-flight start
     const bar = pb.hasLoop.value ? pb.loopStart.value : pb.startBar.value
     let t0 = bar ? Math.max(0, pb.indexToTime(Math.max(0, pb.idxOfBar(bar)))) : 0
     // an explicit seek while stopped (ruler / transport click) wins over the
@@ -440,9 +441,11 @@ export function createBacking(pb) {
     try { await pb.actx.resume() } catch (e) { /* ignore */ }
     if (!buffersReady.value) await loadBuffers()
     if (!pb.playing.value) return // user hit stop while loading
+    // abandoned while decoding (stop / source switch / another start)
+    if (epoch !== pb.playEpoch || pb.source.value !== 'track') return
     // count-in only from the very top — a mid-song start (or paused resume) has
     // t0 > 0 and begins straight away.
-    pb.runCountIn((downbeat) => { if (pb.playing.value) playFrom(t0, downbeat) }, t0 <= 0.05)
+    pb.runCountIn((downbeat) => { if (epoch === pb.playEpoch && pb.playing.value) playFrom(t0, downbeat) }, t0 <= 0.05)
   }
   function loopBacking() {
     if (!pb.playing.value) return

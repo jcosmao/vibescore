@@ -767,6 +767,7 @@ export function createMidi(pb) {
   }
 
   async function startMidi() {
+    const epoch = ++pb.playEpoch // invalidate any other in-flight start
     if (pb.usingBacking) pb.stopBacking()
     // MIDI is the default playback for a song; generate it on first play if the
     // .mid doesn't exist yet (needs a configured MuseScore). In the public share
@@ -784,12 +785,15 @@ export function createMidi(pb) {
       midiErr.value = String(e?.message || e)
       return
     }
+    // the world may have moved on during the (long) synth boot: the user
+    // stopped, switched source, or started something else — abandon silently
+    if (epoch !== pb.playEpoch || pb.source.value !== 'midi') return
     pb.playing.value = true // show "playing" during the count-in
     // count-in only from the top of the piece — starting mid-song (or from a
     // loop region) plays straight away.
     const firstBar = pb.flatBars.value[0] ? pb.flatBars.value[0].absBar : 0
     const beginBar = pb.hasLoop.value ? pb.loopStart.value : pb.startBar.value
-    pb.runCountIn(() => { if (pb.playing.value) beginMidiPlayback() }, beginBar === firstBar)
+    pb.runCountIn(() => { if (epoch === pb.playEpoch && pb.playing.value) beginMidiPlayback() }, beginBar === firstBar)
   }
   function beginMidiPlayback() {
     // patterns loop forever, handled explicitly in midiClock (native loop proved
@@ -826,6 +830,7 @@ export function createMidi(pb) {
   }
   function startOrResumeMidi() {
     if (pb.midiPlayer && pb.usingMidi && !pb.playing.value) {
+      pb.playEpoch++ // a resume also invalidates any start still in flight
       pb.midiPlayer.play(); pb.playing.value = true; startMidiClock(); pb.resyncClicks(); pb.startClicks(); pb.startOverrides(); return
     }
     startMidi()
