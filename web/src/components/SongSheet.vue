@@ -1566,8 +1566,10 @@ function tokenizeRow(row) {
 .masterrow .mrvol { flex: none; width: 96px; }
 .masterrow .mrseek { flex: 1 1 auto; min-width: 120px; accent-color: var(--accent); }
 .masterrow .mrseek-wave { flex: 1 1 auto; min-width: 120px; }
-/* transport loading/error note — full-width line, every viewport */
-.sfnote { flex-basis: 100%; font-size: 12px; color: var(--muted); padding-bottom: 2px; }
+/* transport loading/error note — FIRST line of the bar. The bar is anchored to
+   the viewport bottom, so a top line appearing/disappearing never moves the
+   play row (which sits at the bottom) under a finger. */
+.sfnote { flex-basis: 100%; order: -1; font-size: 12px; color: var(--muted); padding-bottom: 2px; }
 .sfnote .sferr { color: #e2555a; }
 
 /* admin "defaults…" opener in the panel titles */

@@ -32,6 +32,10 @@ defineProps({ barClass: { type: String, default: '' } })
   max-height: 82vh; overflow-y: auto;
   display: flex; flex-direction: column-reverse;
   box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.45);
+  /* kill the mobile double-tap-zoom gesture on the whole bar: Firefox Android
+     still applies the ~300ms tap delay (and can swallow quick taps as a zoom
+     gesture) when the page is zoomable — Play looked "not clickable" */
+  touch-action: manipulation;
 }
 .playbar {
   display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
