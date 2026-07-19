@@ -813,6 +813,16 @@ export function createMidi(pb) {
     // instrument names resolve once the synth has processed the file's program
     // changes — refresh the mixer rows shortly after playback starts.
     setTimeout(refreshMidiChannels, 300)
+    // Post-play watchdog: the synth can boot fine yet render NOTHING (a worklet
+    // that loads but never processes audio — seen on mobile browsers). If the
+    // sequencer clock hasn't moved a few seconds after play(), say so loudly
+    // instead of a silent, frozen cursor.
+    const t0 = midiCur.value
+    setTimeout(() => {
+      if (pb.playing.value && pb.usingMidi && Math.abs(midiCur.value - t0) < 0.05) {
+        midiErr.value = 'le synthé tourne mais ne produit rien (worklet audio muet ?) — essaie de recharger, ou reste en source Track'
+      }
+    }, 5000)
   }
   function startOrResumeMidi() {
     if (pb.midiPlayer && pb.usingMidi && !pb.playing.value) {
