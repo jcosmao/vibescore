@@ -185,6 +185,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
   tone.connect(glue)
   glue.connect(limiter)
   tone.connect(reverb)
+  let reverbPatched = true // tone->reverb is live; setMasterReverb unpatches at 0
   reverb.connect(reverbReturn)
   reverbReturn.connect(limiter)
   limiter.connect(out)
@@ -362,6 +363,33 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     }
     return p
   }
+  // Tear a board down: put the channel back on the dry route, then drop every
+  // node so the graph stops processing it. The LFO is stopped (an
+  // OscillatorNode is single-use), which is why the bag is deleted rather than
+  // parked — pedalFor rebuilds from scratch if the pedal comes back on.
+  function destroyPedal(idx) {
+    const p = pedals.get(idx)
+    if (!p) return
+    if (p.routed) {
+      // dry route first: never leave the channel with no path to the bus
+      try { synth.worklet.connect(busGain, idx) } catch { /* already dry */ }
+      try { synth.worklet.disconnect(p.input, idx) } catch { /* already gone */ }
+      p.routed = false
+    }
+    try { p.lfo.stop() } catch { /* never started */ }
+    for (const n of [
+      p.input, p.comp, p.compMakeup, p.pre, p.shaper, p.tone, p.level,
+      p.tpre, p.tshaper, p.ttone, p.tlevel, p.vol, p.dry,
+      p.modIn, p.modOut, p.modDry, p.modWet, p.lfo, p.chorusDelay, p.chorusLfoGain,
+      p.tremGain, p.tremLfoGain, p.phaserLfoGain, p.eqIn, p.eqMid, p.eqOut,
+      p.delay, p.fb, p.wet, p.rev, p.revWet, p.out, ...p.phaserAp,
+    ]) {
+      try { n.disconnect() } catch { /* already disconnected */ }
+    }
+    p.rev.buffer = null // release the impulse response
+    pedals.delete(idx)
+  }
+
   // Route the active modulation effect between modIn and modWet. Only the
   // effect's audio in/out is swapped; modIn->modDry (the clean blend) and the
   // static LFO->param links survive. Targeted disconnects keep modDry intact.
@@ -519,7 +547,22 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     setMasterGain(v) { busGain.gain.value = Math.max(0, v == null ? 0.8 : v) },
     // Master reverb knob drives the convolution reverb wet (the synth's own per-
     // channel reverb sends still feed its internal reverb separately).
-    setMasterReverb(v) { reverbReturn.gain.value = Math.max(0, (v || 0) * 0.35) },
+    // Master reverb send. At zero the convolver is unpatched from the bus, not
+    // just muted: a ConvolverNode keeps convolving its 2.4 s impulse every
+    // quantum whatever its return gain is, and that is the single most
+    // expensive node in the master chain. Reconnecting on the way back up loses
+    // the tail, which is inaudible from a send that was at zero.
+    setMasterReverb(v) {
+      const gain = Math.max(0, (v || 0) * 0.35)
+      reverbReturn.gain.value = gain
+      const want = gain > 0
+      if (want === reverbPatched) return
+      try {
+        if (want) tone.connect(reverb)
+        else tone.disconnect(reverb)
+        reverbPatched = want
+      } catch { /* leave the patch as-is if the graph rejects it */ }
+    },
     setMasterChorus(v) { synth.setSystemParameter('chorusGain', Math.max(0, v || 0)) },
     // Master tone / bass: knob 0..127 (64 = neutral) -> shelf gain ±18 dB.
     setMasterTone(v) { tone.gain.value = ((Math.max(0, Math.min(127, v)) - 64) / 64) * 18 },
@@ -543,8 +586,23 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     // null / all-off restores the dry routing.
     setChannelPedal(g, cfg) {
       const idx = (g % 16) + 1
-      const p = pedalFor(idx)
       const c = cfg || {}
+      // Is ANY stage engaged? Decided up front so an unengaged channel never
+      // builds a board at all. applyMidiMix calls this for EVERY mixer row on
+      // every song load, and the board is ~35 nodes including a started LFO.
+      // Those idle boards were not burning per-quantum DSP (with no wireBoard
+      // call nothing was reachable from the destination), but they did allocate
+      // a full band's worth of nodes and leave one running OscillatorNode per
+      // channel alive for the life of the engine.
+      const on = !!((c.drive && c.drive.on) || (c.comp && c.comp.on) ||
+        (c.tube && c.tube.on) || (c.mod && c.mod.on) || (c.eq && c.eq.on) ||
+        (c.vol && c.vol.on) || (c.delay && c.delay.on) || (c.reverb && c.reverb.on))
+      // Off and never built: the channel is already dry-routed, nothing to do.
+      if (!on && !pedals.has(idx)) return
+      // Off with a board standing: restore the dry route and tear it down, so an
+      // unengaged channel costs exactly nothing again.
+      if (!on) { destroyPedal(idx); return }
+      const p = pedalFor(idx)
       const k01 = (v, d) => Math.max(0, Math.min(1, (v == null ? d : v) / 100))
       if (c.drive && c.drive.on) {
         const drive = k01(c.drive.drive, 50)
@@ -618,20 +676,12 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       // dry level backs off as wets stack — engaging more pedals must not read
       // as simply louder.
       p.dry.gain.value = 1 / (1 + 0.6 * wetSum)
-      const on = !!((c.drive && c.drive.on) || (c.comp && c.comp.on) ||
-        (c.tube && c.tube.on) || (c.mod && c.mod.on) || (c.eq && c.eq.on) ||
-        (c.vol && c.vol.on) || (c.delay && c.delay.on) || (c.reverb && c.reverb.on))
       try {
-        if (on) wireBoard(p, c)
-        if (on !== p.routed) {
-          if (on) {
-            synth.worklet.disconnect(busGain, idx)
-            synth.worklet.connect(p.input, idx)
-          } else {
-            synth.worklet.disconnect(p.input, idx)
-            synth.worklet.connect(busGain, idx)
-          }
-          p.routed = on
+        wireBoard(p, c)
+        if (!p.routed) {
+          synth.worklet.disconnect(busGain, idx)
+          synth.worklet.connect(p.input, idx)
+          p.routed = true
         }
       } catch { /* routing left as-is if the graph rejects it */ }
     },
@@ -723,16 +773,17 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       try { seq.pause() } catch { /* ignore */ }
       try { synth.eventHandler.removeEvent('noteOn', 'vibescore-vu') } catch { /* ignore */ }
       try { synth.disconnectIndividualOutputs(analysers) } catch { /* ignore */ }
+      // Boards go first, while the synth still exists: destroyPedal stops each
+      // LFO and drops every stage. The old inline loop missed the modulation and
+      // EQ nodes and never stopped the oscillators, so each song swap left a
+      // running LFO behind.
+      for (const idx of [...pedals.keys()]) destroyPedal(idx)
       try { synth.destroy() } catch { /* ignore */ }
       for (const n of [busGain, bass, tone, glue, reverb, reverbReturn, limiter]) {
         try { n.disconnect() } catch { /* ignore */ }
       }
-      for (const p of pedals.values()) {
-        for (const n of [p.input, p.comp, p.compMakeup, p.pre, p.shaper, p.tone, p.level,
-          p.tpre, p.tshaper, p.ttone, p.tlevel, p.vol, p.dry,
-          p.delay, p.fb, p.wet, p.rev, p.revWet, p.out]) {
-          try { n.disconnect() } catch { /* ignore */ }
-        }
+      for (const a of analysers) {
+        try { a.disconnect() } catch { /* ignore */ }
       }
     },
   }
