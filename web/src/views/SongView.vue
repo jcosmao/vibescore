@@ -21,6 +21,21 @@ const error = ref('')
 const sheet = ref(null)
 
 const transpose = computed(() => (song.value && song.value.transpose) || 0)
+// How to play a transposed chart on a real guitar. A capo only ever raises
+// pitch, so it covers the upward case; going down has to come from the tuning
+// pegs. The chart and the playback are already shifted — this just says what to
+// do with the instrument to match them.
+const transposeHint = computed(() => {
+  const n = transpose.value
+  if (!n) return ''
+  if (n > 0) return `capo case ${n}`
+  return `accorder ${-n} demi-ton${-n > 1 ? 's' : ''} plus bas`
+})
+const transposeHintTitle = computed(() => {
+  const n = transpose.value
+  if (n > 0) return `Grille montée de ${n} demi-ton${n > 1 ? 's' : ''} : pose un capo case ${n} et joue les accords affichés.`
+  return `Grille descendue de ${-n} demi-ton${-n > 1 ? 's' : ''} : un capo ne descend pas, il faut désaccorder la guitare d'autant.`
+})
 
 function addNote() { sheet.value?.startNote() }
 function addMyNote() { sheet.value?.startMyNote() }
@@ -188,6 +203,7 @@ async function rejectPreview() {
           {{ transpose > 0 ? '+' + transpose : transpose }}
         </span>
         <button @click="shift(1)" title="Transpose up">+</button>
+        <span v-if="transposeHint" class="tphint" :title="transposeHintTitle">{{ transposeHint }}</span>
       </span>
       <span class="top-actions">
         <button v-if="!song.note" class="ico" @click="addNote" :disabled="!auth.canWrite" :title="auth.canWrite ? 'Add a shared note' : 'Read-only access'">
@@ -272,6 +288,13 @@ async function rejectPreview() {
 .star.disabled, .transpose .amt.disabled { opacity: .4; cursor: not-allowed; }
 .transpose button:disabled, .top-actions .ico:disabled { opacity: .4; cursor: not-allowed; }
 .transpose { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+/* what to do on the instrument for the current transposition */
+.tphint {
+  font-size: 11px; font-weight: 600; white-space: nowrap;
+  padding: 2px 8px; border-radius: 999px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
 .transpose button {
   width: 28px; height: 28px; padding: 0; font-size: 16px; line-height: 1;
 }

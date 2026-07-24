@@ -21,6 +21,7 @@ import { midiBoot } from '../midiPlayer.js'
 import { chordDegree, degreeRank, diatonicChords } from '../music.js'
 import { useChordTiles } from '../chordTiles.js'
 import { chordShape, transposeSong } from '../chordlib.js'
+import { tuningLabel } from '../tuning.js'
 import { usePlayer, player, keyOf, playSong } from '../player.js'
 import { auth } from '../auth.js'
 import {
@@ -444,6 +445,15 @@ const tabTracks = computed(() => {
   return tabData.value.tracks
     .map((t, i) => ({ ...t, color: tabColor(i) }))
     .filter((_, i) => tabSelected.value.includes(i))
+})
+// Tuning notice for the tab strip: "" when the shown tracks are in standard
+// tuning, otherwise its name. Uses the widest-tuning selected track, the same
+// one whose strings label the staff, so the badge always describes what is
+// actually drawn.
+const tuningNotice = computed(() => {
+  const t = tabTracks.value.reduce(
+    (a, b) => ((b.tuning || []).length > ((a && a.tuning) || []).length ? b : a), null)
+  return t ? tuningLabel(t.tuning || []) : ''
 })
 // Chord name(s) per play-order bar (index matches the tab's bar.idx), each with
 // its onset fraction within the bar so TabView places it above the right beat.
@@ -1149,6 +1159,9 @@ function tokenizeRow(row) {
       :style="{ '--c': tabColor(i) }"
       @click="toggleTabTrack(i)" :title="t.isBass ? 'Bass' : 'Guitar'"
     ><i class="dot" /> {{ t.name }}</button>
+    <span v-if="tuningNotice" class="tuningbadge" :title="'Ce morceau n\'est pas en accordage standard — accorde en ' + tuningNotice + ' avant de jouer la tablature.'">
+      ⚙ {{ tuningNotice }}
+    </span>
     <span v-if="transposed" class="muted small">original key</span>
     <span v-if="tabLoading" class="muted small">loading…</span>
     <span v-if="tabErr" class="muted small taberr">{{ tabErr }}</span>
@@ -1828,6 +1841,24 @@ h3.fold.open .caret { transform: rotate(90deg); }
   opacity: 1;
   color: var(--accent);
   border-color: var(--accent);
+}
+
+/* non-standard tuning warning in the tab strip: has to catch the eye before the
+   player starts, so it is tinted rather than muted like its neighbours */
+.tuningbadge {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  color: #b45309;
+  background: color-mix(in srgb, #f59e0b 22%, transparent);
+  border: 1px solid color-mix(in srgb, #f59e0b 55%, transparent);
+}
+:root[data-theme="dark"] .tuningbadge { color: #fcd34d; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .tuningbadge { color: #fcd34d; }
 }
 
 /* annotations */
