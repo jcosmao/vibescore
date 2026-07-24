@@ -30,7 +30,7 @@ func main() {
 	backing := flag.String("backing", "", "directory for uploaded backing tracks (default: <db dir>/backing)")
 	uploadsDir := flag.String("uploads-dir", envOr("UPLOADS_DIR", ""), "writable dir for UI-uploaded scores when the root is read-only (default: <root>/_uploads)")
 	soundfontDir := flag.String("soundfont-dir", envOr("SOUNDFONT_DIR", ""), "directory of uploadable .sf2/.sf3 soundfonts (default: <db dir>/soundfonts)")
-	mscore := flag.String("mscore", envOr("MSCORE", ""), "MuseScore binary for .gp/.mscz -> .mid generation (empty disables it)")
+	mscore := flag.String("mscore", envOr("MSCORE", ""), "MuseScore binary for .gp/.gpx -> .mid generation (empty disables it)")
 	dev := flag.Bool("dev", false, "enable permissive CORS for the Vite dev server")
 	maxUpload := flag.String("max-upload", envOr("MAX_UPLOAD", "2G"), "max request body size (caps uploads; raise for large soundfonts)")
 

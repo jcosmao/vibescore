@@ -225,7 +225,7 @@ const pageInfo = () => {
     <span class="pill" v-if="facets.count">{{ facets.count.toLocaleString() }} songs indexed</span>
     <label v-if="auth.canWrite" class="upload-btn" :class="{ busy: uploading }">
       {{ uploading ? 'Uploading…' : '+ Upload' }}
-      <input type="file" accept=".gp,.gpx,.gp5,.mscz,.mscx" @change="onUpload" :disabled="uploading" hidden />
+      <input type="file" accept=".gp,.gpx,.gp5" @change="onUpload" :disabled="uploading" hidden />
     </label>
   </div>
 

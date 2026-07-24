@@ -1,8 +1,8 @@
 # VibeScore
 
-Indexes a collection of Guitar Pro (`.gpx` / `.gp`) and MuseScore (`.mscz`)
-files and renders each one as a simplified lead sheet: chord diagrams, a bar
-grid, and chords aligned above the lyrics — all colored by scale degree.
+Indexes a collection of Guitar Pro (`.gpx` / `.gp` / `.gp5`) files and renders
+each one as a simplified lead sheet: chord diagrams, a bar grid, and chords
+aligned above the lyrics — all colored by scale degree.
 
 ![VibeScore screenshot](assets/screenshot.png)
 

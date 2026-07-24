@@ -35,7 +35,7 @@ type Server struct {
 	uploadsDir   string // writable dir of UI-uploaded scores ("" = <root>/_uploads)
 	backingDir   string // where uploaded backing tracks are stored
 	soundfontDir string // dir of uploadable .sf2/.sf3 soundfonts (on the data PVC)
-	mscore       string // MuseScore binary for .gp/.mscz -> .mid generation ("" = off)
+	mscore       string // MuseScore binary for .gp/.gpx -> .mid generation ("" = off)
 	sf3convert   string // sf3convert binary for .sf2 -> .sf3 compression ("" = off)
 	auth         AuthConfig
 
@@ -428,7 +428,7 @@ func (s *Server) serveTab(c echo.Context, row store.Song) error {
 	return c.JSONBlob(http.StatusOK, blob)
 }
 
-// downloadSong serves the original source file (the .gpx/.mscz/... on disk) as a
+// downloadSong serves the original source file (the .gpx/.gp/... on disk) as a
 // download, named after the indexed filename.
 func (s *Server) downloadSong(c echo.Context) error {
 	id, err := idParam(c)
@@ -447,6 +447,16 @@ func (s *Server) downloadSong(c echo.Context) error {
 		name = filepath.Base(row.RelPath)
 	}
 	return c.Attachment(s.songPath(row.RelPath), name)
+}
+
+// audioExts are the accepted backing-track extensions. This is a security
+// boundary, not just input validation: the stored file keeps the uploaded
+// extension and is later served by c.File, which derives Content-Type from it.
+// Without the whitelist an upload named ".html"/".js" would be served as such
+// from the app's own origin — same-origin script the CSP happily allows.
+var audioExts = map[string]bool{
+	".mp3": true, ".ogg": true, ".oga": true, ".wav": true, ".flac": true,
+	".m4a": true, ".aac": true, ".opus": true, ".weba": true, ".webm": true,
 }
 
 // addBackingTrack stores an uploaded audio file as a new backing track (stem)
@@ -470,6 +480,9 @@ func (s *Server) addBackingTrack(c echo.Context) error {
 	ext := strings.ToLower(filepath.Ext(fh.Filename))
 	if ext == "" {
 		ext = ".mp3"
+	}
+	if !audioExts[ext] {
+		return echo.NewHTTPError(http.StatusBadRequest, "unsupported audio format")
 	}
 	src, err := fh.Open()
 	if err != nil {
@@ -1229,18 +1242,37 @@ func saveUpload(c echo.Context, path string) error {
 	return nil
 }
 
+// maxJSONBody caps the opaque JSON documents the client stores verbatim (sync
+// grid, mixer state, chord diagrams). The global BodyLimit is sized for
+// soundfont uploads (gigabytes), which would otherwise let any writer push an
+// arbitrarily large blob straight into a SQLite row.
+const maxJSONBody = 1 << 20
+
+// readJSONBody reads at most maxJSONBody bytes of request body and verifies it
+// parses as JSON, returning the raw bytes for verbatim storage.
+func readJSONBody(c echo.Context) ([]byte, error) {
+	body, err := io.ReadAll(io.LimitReader(c.Request().Body, maxJSONBody+1))
+	if err != nil {
+		return nil, echo.NewHTTPError(http.StatusBadRequest, "invalid body")
+	}
+	if len(body) > maxJSONBody {
+		return nil, echo.NewHTTPError(http.StatusRequestEntityTooLarge, "body too large")
+	}
+	if !json.Valid(body) {
+		return nil, echo.NewHTTPError(http.StatusBadRequest, "invalid json")
+	}
+	return body, nil
+}
+
 // postBackingSync stores the sync data (offset, bpm, section markers) as JSON.
 func (s *Server) postBackingSync(c echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
 	}
-	body, err := io.ReadAll(c.Request().Body)
+	body, err := readJSONBody(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
-	}
-	if !json.Valid(body) {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid json")
+		return err
 	}
 	if err := s.st.SetBackingSync(id, string(body)); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
@@ -1254,12 +1286,9 @@ func (s *Server) postMidiMix(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	body, err := io.ReadAll(c.Request().Body)
+	body, err := readJSONBody(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
-	}
-	if !json.Valid(body) {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid json")
+		return err
 	}
 	// Per-user mix: each caller persists their own override (admins included);
 	// the shared song.midi_mix stays as the fallback default.
@@ -1340,9 +1369,9 @@ func (s *Server) putChordOverride(c echo.Context) error {
 		return err
 	}
 	name := c.Param("name")
-	body, err := io.ReadAll(c.Request().Body)
+	body, err := readJSONBody(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
+		return err
 	}
 	// Validate it parses as a chord diagram before storing.
 	var ch gpx.Chord
@@ -1376,7 +1405,7 @@ func (s *Server) postClearCache(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"status": "cleared"})
 }
 
-// uploadSong stores an uploaded score (.gp/.gpx/.mscz…) under <root>/_uploads,
+// uploadSong stores an uploaded score (.gp/.gpx/.gp5) under <root>/_uploads,
 // indexes it, and returns the new song id so the SPA can open it.
 func (s *Server) uploadSong(c echo.Context) error {
 	if s.root == "" {

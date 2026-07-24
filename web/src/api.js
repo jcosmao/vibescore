@@ -172,7 +172,7 @@ export async function setBackingSync(id, data) {
   await call(songUrl(id) + '/backing/sync', 'sync save failed', jsonOpts(data))
 }
 
-// Upload a score file (.gp/.gpx/.mscz…); returns { id } of the indexed song.
+// Upload a score file (.gp/.gpx/.gp5); returns { id } of the indexed song.
 export function uploadSong(file) {
   return postForm('/api/songs/upload', 'upload failed', { file })
 }

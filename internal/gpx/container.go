@@ -12,14 +12,12 @@ import (
 
 const sector = 0x1000
 
-// Format labels for the physical Guitar Pro / MuseScore container.
+// Format labels for the physical Guitar Pro container.
 const (
-	FormatGP6BCFZ       = "gp6-bcfz"
-	FormatGP6BCFS       = "gp6-bcfs"
-	FormatGP7Zip        = "gp7-zip"
-	FormatRaw           = "raw-gpif"
-	FormatMuseScoreMSCZ = "musescore-mscz"
-	FormatMuseScoreMSCX = "musescore-mscx"
+	FormatGP6BCFZ = "gp6-bcfz"
+	FormatGP6BCFS = "gp6-bcfs"
+	FormatGP7Zip  = "gp7-zip"
+	FormatRaw     = "raw-gpif"
 )
 
 func rint(data []byte, o int) int {
@@ -29,15 +27,16 @@ func rint(data []byte, o int) int {
 	return int(int32(binary.LittleEndian.Uint32(data[o : o+4])))
 }
 
-// bcfzDecompress inflates a BCFZ (compressed GP6) container.
-// maxBCFZ caps the decompressed size to bound memory against a crafted header
-// (the declared length is attacker-controlled). 256 MiB dwarfs any real score.
-const maxBCFZ = 256 << 20
+// maxUncompressed caps how much any container may inflate to, bounding memory
+// against a crafted file (a BCFZ declared length or a zip deflate ratio are both
+// attacker-controlled). 256 MiB dwarfs any real score.
+const maxUncompressed = 256 << 20
 
+// bcfzDecompress inflates a BCFZ (compressed GP6) container.
 func bcfzDecompress(data []byte) []byte {
 	expected := rint(data, 4)
-	if expected < 0 || expected > maxBCFZ {
-		expected = maxBCFZ
+	if expected < 0 || expected > maxUncompressed {
+		expected = maxUncompressed
 	}
 	padded := append(append([]byte{}, data...), make([]byte, 8)...)
 	br := newBitReader(padded, 8*8)
@@ -150,13 +149,11 @@ func ReadGPIF(path string) ([]byte, string, error) {
 		}
 		return best, format, nil
 	}
-	if bytes.HasPrefix(raw, []byte("PK")) { // GP7/GP8 zip or MuseScore .mscz
+	if bytes.HasPrefix(raw, []byte("PK")) { // GP7/GP8 zip
 		zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 		if err != nil {
 			return nil, "", err
 		}
-		// Prefer a Guitar Pro score.gpif; fall back to a MuseScore .mscx member.
-		var mscx *zip.File
 		for _, f := range zr.File {
 			if strings.HasSuffix(f.Name, "score.gpif") {
 				b, err := readZipFile(f)
@@ -165,32 +162,27 @@ func ReadGPIF(path string) ([]byte, string, error) {
 				}
 				return b, FormatGP7Zip, nil
 			}
-			if mscx == nil && strings.HasSuffix(strings.ToLower(f.Name), ".mscx") {
-				mscx = f
-			}
 		}
-		if mscx != nil {
-			b, err := readZipFile(mscx)
-			if err != nil {
-				return nil, "", err
-			}
-			return b, FormatMuseScoreMSCZ, nil
-		}
-		return nil, FormatGP7Zip, fmt.Errorf("no score.gpif or .mscx inside zip: %s", path)
-	}
-	// Raw XML: MuseScore .mscx has a <museScore> root; everything else is gpif.
-	head := bytes.TrimLeft(raw, "\x00 \t\r\n")
-	if bytes.Contains(head[:min(512, len(head))], []byte("<museScore")) {
-		return raw, FormatMuseScoreMSCX, nil
+		return nil, FormatGP7Zip, fmt.Errorf("no score.gpif inside zip: %s", path)
 	}
 	return raw, format, nil // assume raw gpif xml
 }
 
+// readZipFile inflates one zip member, capped at maxUncompressed so a crafted
+// container (a few KB deflating to gigabytes) can't exhaust memory — the same
+// bound bcfzDecompress applies to its own declared length.
 func readZipFile(f *zip.File) ([]byte, error) {
 	rc, err := f.Open()
 	if err != nil {
 		return nil, err
 	}
 	defer rc.Close()
-	return io.ReadAll(rc)
+	b, err := io.ReadAll(io.LimitReader(rc, maxUncompressed+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxUncompressed {
+		return nil, fmt.Errorf("zip member %q exceeds %d bytes uncompressed", f.Name, maxUncompressed)
+	}
+	return b, nil
 }

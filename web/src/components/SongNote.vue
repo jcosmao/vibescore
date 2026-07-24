@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { marked } from 'marked'
+import DOMPurify from 'dompurify'
 import { auth } from '../auth.js'
 
 // Song-level markdown note. Editing is opened either by the inline "Edit"
@@ -12,7 +13,12 @@ const emit = defineEmits(['save-note'])
 
 const editing = ref(false)
 const draft = ref('')
-const noteHtml = computed(() => (props.note ? marked.parse(props.note, { breaks: true }) : ''))
+// The note is writer-authored but rendered for every reader, so the markdown
+// output MUST be sanitized before it reaches v-html: marked passes raw HTML
+// through untouched, which would otherwise be stored XSS on the app's origin.
+const noteHtml = computed(() =>
+  props.note ? DOMPurify.sanitize(marked.parse(props.note, { breaks: true })) : '',
+)
 
 function startNote() {
   draft.value = props.note || ''
