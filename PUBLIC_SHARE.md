@@ -14,7 +14,11 @@ tab, and play it back; nobody can edit anything or reach any other song.
   - `GET /api/public/song/:token` — the song document (shared MIDI mix; private
     fields like the owner note and the token itself are stripped).
   - `GET /api/public/song/:token/tab` — tablature.
-  - `GET /api/public/song/:token/midi` — the generated `.mid` (never generates).
+  - `GET /api/public/song/:token/midi` — the generated `.mid`. Generates it on
+    demand (server default engine/humanizer) when it isn't on disk yet, then
+    caches it — the `.mid` is a derived artifact, like the JSON cache, so this
+    stays read-only with respect to the song. Creating the share pre-generates
+    it in the background, so a visitor normally hits the cached file.
   - `GET /api/public/song/:token/backing/:tid/audio` — a backing stem, only if
     it belongs to that song.
   - `GET /api/public/soundfont` and `GET /api/public/soundfont/file/:name` — the
@@ -30,6 +34,14 @@ access to that one song. There is no per-visitor identity. Revoke (rotate or
 delete) the token to invalidate every link that was handed out. Tokens are not
 listed in any search/listing response, only returned to the writer who creates
 them.
+
+One caveat worth knowing: the MIDI endpoint above is the only public path that
+can do real work — an uncached `.mid` spawns MuseScore (up to 90 s, CPU-heavy)
+for an *unauthenticated* caller, and nothing here is rate-limited. The share
+pre-generates on creation so this is normally a cold-start-only cost, but a
+leaked link to a song whose `.mid` keeps getting evicted is a compute
+amplifier. If that ever matters, rate-limit `/api/public` at the proxy or drop
+the on-demand generation and serve 404 until a writer has generated the file.
 
 ## Infrastructure: allow the public paths through authelia
 
