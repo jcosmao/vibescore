@@ -1159,10 +1159,18 @@ function tokenizeRow(row) {
       :style="{ '--c': tabColor(i) }"
       @click="toggleTabTrack(i)" :title="t.isBass ? 'Bass' : 'Guitar'"
     ><i class="dot" /> {{ t.name }}</button>
-    <span v-if="tuningNotice" class="tuningbadge" :title="'Ce morceau n\'est pas en accordage standard — accorde en ' + tuningNotice + ' avant de jouer la tablature.'">
-      ⚙ {{ tuningNotice }}
+    <span v-if="tuningNotice" class="tabwarn" :title="'Les cases de cette tablature supposent un accordage ' + tuningNotice + ', pas le standard.'">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+        <line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
+      </svg>accordage {{ tuningNotice }}
     </span>
-    <span v-if="transposed" class="muted small">original key</span>
+    <span v-if="transposed" class="tabwarn" title="La transposition ne déplace pas les cases : sous transposition, la tablature reste dans la tonalité du fichier et seule la grille d'accords est juste.">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+        <line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
+      </svg>tablature non transposée
+    </span>
     <span v-if="tabLoading" class="muted small">loading…</span>
     <span v-if="tabErr" class="muted small taberr">{{ tabErr }}</span>
     <!-- how to read the tab: symbol key, pushed to the right of the track tags -->
@@ -1843,22 +1851,23 @@ h3.fold.open .caret { transform: rotate(90deg); }
   border-color: var(--accent);
 }
 
-/* non-standard tuning warning in the tab strip: has to catch the eye before the
-   player starts, so it is tinted rather than muted like its neighbours */
-.tuningbadge {
+/* Caveats about what the tab does NOT tell you (non-standard tuning, frets not
+   following a transposition). Deliberately NOT a pill: the track toggles right
+   next to these are pills, and a bordered chip there reads as one more track to
+   click. Icon + tinted text instead, which reads as a warning and nothing else. */
+.secstrip .tabwarn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: .02em;
-  padding: 2px 8px;
-  border-radius: 999px;
+  font-weight: 600;
   white-space: nowrap;
   color: #b45309;
-  background: color-mix(in srgb, #f59e0b 22%, transparent);
-  border: 1px solid color-mix(in srgb, #f59e0b 55%, transparent);
 }
-:root[data-theme="dark"] .tuningbadge { color: #fcd34d; }
+.secstrip .tabwarn svg { width: 13px; height: 13px; flex: none; }
+:root[data-theme="dark"] .secstrip .tabwarn { color: #fbbf24; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .tuningbadge { color: #fcd34d; }
+  :root:not([data-theme="light"]) .secstrip .tabwarn { color: #fbbf24; }
 }
 
 /* annotations */

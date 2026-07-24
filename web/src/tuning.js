@@ -59,13 +59,14 @@ export function describeTuning(tuning) {
   return { standard: false, drop: false, offset: null, name: '' }
 }
 
-// One-line label for a non-standard tuning, e.g. "Drop C (−2)" or "C# standard".
-// "" when the tuning IS standard (nothing worth saying).
+// Name of a non-standard tuning, e.g. "C# standard", "Drop C (−2)", or
+// "inhabituel (D A D F# A D)" when it matches no known pattern. "" when the
+// tuning IS standard — there is nothing worth saying then. Callers prefix this
+// ("accordage <label>"), so the string never carries that word itself.
 export function tuningLabel(tuning) {
   const d = describeTuning(tuning)
   if (!d || d.standard) return ''
-  const notes = tuning.map(noteName).join(' ')
-  if (!d.name) return 'accordage inhabituel : ' + notes
+  if (!d.name) return 'inhabituel (' + tuning.map(noteName).join(' ') + ')'
   const off = d.offset && d.drop ? ` (${d.offset > 0 ? '+' : '−'}${Math.abs(d.offset)})` : ''
   return d.name + off
 }
