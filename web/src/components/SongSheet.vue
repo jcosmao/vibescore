@@ -1356,7 +1356,6 @@ function tokenizeRow(row) {
       <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="6 4 20 12 6 20 6 4" /></svg>
       Play this song
     </button>
-    <span class="muted small">{{ player.hasSong ? 'The player is on another song — press play to switch to this one.' : 'Load this song into the background player.' }}</span>
   </div>
 
   <TabView v-if="tabMode && tabTracks.length"

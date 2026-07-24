@@ -189,7 +189,6 @@ onUnmounted(() => { if (jobPoll) clearInterval(jobPoll); if (aud) aud.destroy();
 
     <section class="card">
       <h3>Instrument tester</h3>
-      <p class="muted small">Pick a font and an instrument, then play to hear it.</p>
       <div class="row">
         <label>Font
           <select v-model="testFont" @change="onPickFont">
