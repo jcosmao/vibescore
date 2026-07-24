@@ -120,12 +120,32 @@ export function useChordTiles(getKey) {
     const i = degreeColorIndex(getKey(), name)
     return i >= 0 ? `var(--deg-${i})` : 'var(--muted)'
   }
+  // Memo for tileStyle. A grid can hold hundreds of chips, and the sheet
+  // re-renders on every frame of playback (the transport readout reads the
+  // clock), so recomputing the hex -> HSL -> contrast chain per chip per frame
+  // was pure waste: only a handful of distinct (chord, lit) pairs exist. The
+  // cache is a computed, so it is thrown away whenever the theme palette or the
+  // song key changes — the two things the colours depend on.
+  const tileCache = computed(() => {
+    degHex.value; isDarkTheme.value; getKey() // deps: rebuild the memo on change
+    return new Map()
+  })
+
   // Inline style for one chord tile: solid background + auto-contrast text.
   // `lit` marks the chord currently sounding — the tile shifts on top of the red
   // frame the grid already draws, so the eye lands on it without having to read
   // the outline. The contrast pass below runs on the shifted colour too, so a
   // lit tile can still flip its text to stay legible.
   function tileStyle(name, lit = false) {
+    const cache = tileCache.value
+    const memoKey = (lit ? 'L' : 'N') + name
+    const hit = cache.get(memoKey)
+    if (hit) return hit
+    const style = computeTileStyle(name, lit)
+    cache.set(memoKey, style)
+    return style
+  }
+  function computeTileStyle(name, lit) {
     const i = degreeColorIndex(getKey(), name)
     if (i < 0) {
       // non-diatonic: a quiet neutral tile, not a colour

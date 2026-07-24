@@ -345,14 +345,30 @@ function activeChipIdx(cell) {
   for (let i = 0; i < w.length; i++) { acc += w[i]; if (f < acc) return i }
   return w.length - 1
 }
-// Is this chip the chord actually sounding? True for the lone chip of the
-// current bar, and for the chip the playhead sits on when the bar splits. Drives
-// the lit tile — unlike the .now red ring, which only makes sense once there is
-// more than one chord to disambiguate inside the bar.
-function chipLit(bar, cell, ci) {
-  if (barHere.value !== bar) return false
-  return cell.chords.length === 1 || ci === activeChipIdx(cell)
-}
+// The chip the playhead sits on, as a "<bar>:<index>" string. This exists to be
+// COARSE: activeChipIdx reads playheadFrac, which ticks every animation frame,
+// and calling it straight from the template made playheadFrac a render
+// dependency of this (very large) component — the whole sheet re-rendered 60
+// times a second during playback. As a computed returning a primitive, the
+// render only re-runs when the sounding chip actually changes, a few times per
+// bar. Cells are looked up by bar number rather than section/index so the
+// computed does not depend on the loop position.
+const cellByBar = computed(() => {
+  const m = new Map()
+  const secs = view.value.sections || []
+  secs.forEach((s, si) => (s.bars || []).forEach((_b, bi) => {
+    const cells = sectionCells.value[si]
+    if (cells && cells[bi]) m.set(s.start_bar + bi, cells[bi])
+  }))
+  return m
+})
+const litChip = computed(() => {
+  const bar = barHere.value
+  if (!bar) return ''
+  const cell = cellByBar.value.get(bar)
+  if (!cell || !cell.chords || !cell.chords.length) return ''
+  return bar + ':' + (cell.chords.length === 1 ? 0 : activeChipIdx(cell))
+})
 
 // --- playback (synth / backing track / metronome / transport) ------------- //
 const {
@@ -1443,9 +1459,9 @@ function tokenizeRow(row) {
                 class="chip"
                 :class="{
                   multi: sectionCells[si][bi].chords.length > 1,
-                  now: barHere === sec.start_bar + bi && sectionCells[si][bi].chords.length > 1 && ci === activeChipIdx(sectionCells[si][bi]),
+                  now: litChip === (sec.start_bar + bi) + ':' + ci && sectionCells[si][bi].chords.length > 1,
                 }"
-                :style="{ ...tileStyle(c, chipLit(sec.start_bar + bi, sectionCells[si][bi], ci)), flexGrow: sectionCells[si][bi].weights[ci] }"
+                :style="{ ...tileStyle(c, litChip === (sec.start_bar + bi) + ':' + ci), flexGrow: sectionCells[si][bi].weights[ci] }"
                 @mouseenter="showChordPop($event, sec.start_bar + bi, c, sectionCells[si][bi].voicings[ci])"
                 @mouseleave="hideChordPop"
               >
