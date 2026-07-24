@@ -139,4 +139,15 @@ main.has-playerbar { padding-bottom: calc(var(--playerbar-h, 110px) + 16px); }
 }
 .sfcfg label.ico { cursor: pointer; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* phone: the header must NEVER exceed the viewport width — any overflow makes
+   mobile Chrome lay the whole page out wider and zoom it out (tiny UI, taps
+   land off-target). The nav scrolls horizontally instead; identity is dropped
+   (the SSO proxy owns it anyway). */
+@media (max-width: 640px) {
+  .nav { flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .nav::-webkit-scrollbar { display: none; }
+  .nav a { white-space: nowrap; }
+  .ident { display: none; }
+}
 </style>

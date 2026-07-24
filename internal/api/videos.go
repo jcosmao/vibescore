@@ -9,12 +9,26 @@ import (
 	"strings"
 
 	"github.com/labstack/echo/v4"
+
+	"vibescore/internal/store"
 )
 
 // Per-song video memos: short clips of the player playing the song. Stored like
-// backing tracks (file on the media dir, metadata in the store). Writer-only to
-// add/rename/delete; the file GET is open (same as backing audio). Not part of
-// the public share payload — these are private memos.
+// backing tracks (file on the media dir, metadata in the store). Visible to
+// everyone; ANY authenticated user (read-only included) may upload their own
+// memo, but only the uploader — or an admin — may rename/delete it (the routes
+// sit in roPaths, so ownsVideo carries the whole check). The file GET is open
+// (same as backing audio). Not part of the public share payload.
+
+// ownsVideo mirrors ownsTrack: admins (and the disabled-auth single user) may
+// touch any clip; everyone else only their own uploads.
+func (s *Server) ownsVideo(c echo.Context, v store.Video) bool {
+	id := identityFromCtx(c)
+	if !s.auth.Enabled() || s.auth.canAdmin(id.Role) {
+		return true
+	}
+	return v.AddedBy == id.owner()
+}
 
 func vidParam(c echo.Context) (int64, error) {
 	v, err := strconv.ParseInt(c.Param("vid"), 10, 64)
@@ -29,7 +43,8 @@ var videoExts = map[string]bool{
 	".mp4": true, ".webm": true, ".mov": true, ".m4v": true, ".ogv": true, ".mkv": true,
 }
 
-// uploadVideo stores an uploaded clip for a song (writer-only).
+// uploadVideo stores an uploaded clip for a song (any authenticated user —
+// it's their own memo; added_by records the owner).
 func (s *Server) uploadVideo(c echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
@@ -101,8 +116,12 @@ func (s *Server) renameVideo(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.st.GetVideo(vid); err != nil {
+	v, err := s.st.GetVideo(vid)
+	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "video not found")
+	}
+	if !s.ownsVideo(c, v) {
+		return echo.NewHTTPError(http.StatusForbidden, "not your video")
 	}
 	var body struct {
 		Name string `json:"name"`
@@ -125,6 +144,9 @@ func (s *Server) deleteVideo(c echo.Context) error {
 	v, err := s.st.GetVideo(vid)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "video not found")
+	}
+	if !s.ownsVideo(c, v) {
+		return echo.NewHTTPError(http.StatusForbidden, "not your video")
 	}
 	if v.Filename != "" {
 		_ = os.Remove(filepath.Join(s.backingDir, v.Filename))

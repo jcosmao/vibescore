@@ -11,11 +11,13 @@ import TransportBar from './transport/TransportBar.vue'
 import QueueButton from './QueueButton.vue'
 import PedalBoard, { PEDAL_DEF } from './PedalBoard.vue'
 import InstrumentPicker from './InstrumentPicker.vue'
+import DefaultsPicker from './DefaultsPicker.vue'
 import PlayButton from './transport/PlayButton.vue'
 import IconToggle from './transport/IconToggle.vue'
 import TempoStepper from './transport/TempoStepper.vue'
 import MetronomeSettings from './transport/MetronomeSettings.vue'
 import TimeReadout from './transport/TimeReadout.vue'
+import { midiBoot } from '../midiPlayer.js'
 import { chordDegree, degreeRank, diatonicChords } from '../music.js'
 import { useChordTiles } from '../chordTiles.js'
 import { chordShape, transposeSong } from '../chordlib.js'
@@ -23,6 +25,7 @@ import { usePlayer, player, keyOf, playSong } from '../player.js'
 import { auth } from '../auth.js'
 import {
   putAnnotation, deleteAnnotation, putChordOverride, deleteChordOverride, fetchTab, getPublicTab,
+  requestPromote, cancelPromote, sfProgress,
 } from '../api.js'
 
 // Renders the converted song JSON like reference/viewer.html: a chord-diagram
@@ -34,14 +37,15 @@ const props = defineProps({
   songId: { type: [String, Number], default: null },
   annotations: { type: Array, default: () => [] },
   note: { type: String, default: '' },
+  myNote: { type: String, default: '' }, // the caller's private note (per-user pref)
   publicToken: { type: String, default: '' }, // set in the public read-only share view
 })
-const emit = defineEmits(['changed', 'save-note'])
+const emit = defineEmits(['changed', 'save-note', 'save-my-note'])
 
 // In the public share view everything is strictly read-only, regardless of the
 // (possibly fail-open) global auth state.
-const cw = computed(() => !props.publicToken && cw)
-const adm = computed(() => !props.publicToken && adm)
+const cw = computed(() => !props.publicToken && auth.canWrite)
+const adm = computed(() => !props.publicToken && auth.admin)
 // "has a playable song" — true for a normal song id AND for a public share token,
 // so the transport/mixers render in the read-only shared view (where songId null).
 const hasSong = computed(() => props.songId != null || !!props.publicToken)
@@ -71,7 +75,7 @@ const meta = computed(() => view.value.metadata || {})
 
 // startNote() is exposed for the parent toolbar; delegate to the note panel.
 const songNote = ref(null)
-defineExpose({ startNote: () => songNote.value?.startNote() })
+defineExpose({ startNote: () => songNote.value?.startNote(), startMyNote: () => songNote.value?.startMyNote() })
 
 // Source file format tag (from the indexed file on disk).
 const fileFormat = computed(() => {
@@ -656,6 +660,25 @@ function canEditTrack(t) {
   return (t.added_by || '') === auth.user
 }
 
+// admin "song defaults" modal (promote a user's overlays as the default)
+const defaultsOpen = ref(false)
+
+// non-admin "promote my setup as default" request: seeded from the envelope,
+// toggled optimistically (POST files it, DELETE cancels it)
+const reqPending = ref(false)
+watch(() => props.song, (s) => { reqPending.value = !!(s && s.my_pref_request) }, { immediate: true })
+async function togglePromoteRequest() {
+  try {
+    if (reqPending.value) await cancelPromote(props.songId)
+    else await requestPromote(props.songId)
+    reqPending.value = !reqPending.value
+  } catch (e) {
+    alert(String(e?.message || e)) // e.g. "you have no saved setup on this song yet"
+  }
+}
+// admin: users with a pending request on this song (chips linking to the preview)
+const pendingReqs = computed(() => (props.song && props.song.pref_requests) || [])
+
 // inline name editing + drag-reorder of stems (local UI state)
 const editingTid = ref(null)
 const dragIdx = ref(null)
@@ -884,12 +907,14 @@ function tokenizeRow(row) {
     v-if="songId != null"
     ref="songNote"
     :note="note"
+    :my-note="myNote"
     @save-note="(t) => emit('save-note', t)"
+    @save-my-note="(t) => emit('save-my-note', t)"
   />
   <!-- recorded video memos (below the notes); folded, hidden when none + read-only.
        Visible (play-only) in the shared view too. -->
   <VideoPanel v-if="songId != null || publicToken" :song-id="songId" :public-token="publicToken"
-    :videos="song.videos || []" :can-write="cw" />
+    :videos="song.videos || []" />
 
   <div class="scale" v-if="scaleChords.length">
     <h3 class="fold" :class="{ open: !scaleFolded }" @click="scaleFolded = !scaleFolded">
@@ -948,6 +973,14 @@ function tokenizeRow(row) {
        config panels. The playbar contents are the default slot; the tab/metronome
        strips and the mixer panels go in the #strips / #panel slots. -->
   <TransportBar v-if="hasSong && isCurrent" :bar-class="['mode-' + source, tabMode ? 'view-tab' : 'view-chords', mobExtra ? 'more-open' : ''].join(' ')">
+    <!-- loading/error feedback that works on EVERY viewport (the config panels
+         carrying midiErr are desktop-only): soundfont download progress on the
+         first MIDI play (50MB+ takes a while on a phone) + engine errors -->
+    <div class="sfnote" v-if="midiErr || (source === 'midi' && (sfProgress.active || midiBoot.stage))">
+      <span v-if="midiErr" class="sferr">⚠ {{ midiErr }}</span>
+      <span v-else-if="sfProgress.active">Chargement du soundfont… {{ (sfProgress.loaded / 1048576).toFixed(1) }}<template v-if="sfProgress.total"> / {{ (sfProgress.total / 1048576).toFixed(0) }}</template> MB</span>
+      <span v-else>Démarrage du synthé… ({{ midiBoot.stage }})</span>
+    </div>
     <!-- top row, section 1: source + view selectors -->
     <span class="segtoggle seg-src" title="Playback source">
       <button :class="{ on: source === 'midi' }" @click="source = 'midi'">MIDI</button>
@@ -1112,7 +1145,17 @@ function tokenizeRow(row) {
     <template #panel>
   <!-- MIDI panel — config for 'midi' source -->
   <div class="cfgpanel" v-if="hasSong && cfgOpen && source === 'midi'">
-    <div class="col-title">MIDI backing</div>
+    <div class="col-title">MIDI backing
+      <button v-if="adm" class="dp-open" @click="defaultsOpen = true"
+        title="Admin: see every user's saved mix/sync/volumes and promote one as the song default">defaults…</button>
+      <template v-if="adm">
+        <RouterLink v-for="u in pendingReqs" :key="u" class="dp-req" :to="{ path: '/song/' + songId, query: { as: u } }"
+          :title="u + ' propose son setup comme défaut — clique pour l\'écouter'">🎧 {{ u }}</RouterLink>
+      </template>
+      <button v-else-if="!publicToken" class="dp-open" :class="{ on: reqPending }" @click="togglePromoteRequest"
+        :title="reqPending ? 'Demande envoyée — clique pour l\'annuler' : 'Demander qu\'un admin adopte TON setup (mix/FX/sync/volumes/transpose) comme défaut du morceau'">
+        {{ reqPending ? '✓ défaut demandé' : '→ proposer comme défaut' }}</button>
+    </div>
     <p v-if="!hasMidi && !midiLoading" class="muted small">
       No MIDI yet — Regenerate below, or upload one with “Replace .mid”.
     </p>
@@ -1226,7 +1269,17 @@ function tokenizeRow(row) {
 
   <!-- backing tracks panel (multi-stem mixer) — config for 'track' source -->
   <div class="cfgpanel" v-if="hasSong && hasBacking && cfgOpen && source === 'track'">
-    <div class="col-title">Backing tracks</div>
+    <div class="col-title">Backing tracks
+      <button v-if="adm" class="dp-open" @click="defaultsOpen = true"
+        title="Admin: see every user's saved mix/sync/volumes and promote one as the song default">defaults…</button>
+      <template v-if="adm">
+        <RouterLink v-for="u in pendingReqs" :key="u" class="dp-req" :to="{ path: '/song/' + songId, query: { as: u } }"
+          :title="u + ' propose son setup comme défaut — clique pour l\'écouter'">🎧 {{ u }}</RouterLink>
+      </template>
+      <button v-else-if="!publicToken" class="dp-open" :class="{ on: reqPending }" @click="togglePromoteRequest"
+        :title="reqPending ? 'Demande envoyée — clique pour l\'annuler' : 'Demander qu\'un admin adopte TON setup (mix/FX/sync/volumes/transpose) comme défaut du morceau'">
+        {{ reqPending ? '✓ défaut demandé' : '→ proposer comme défaut' }}</button>
+    </div>
     <div class="tpanel-body">
     <div class="tpanel-main">
     <div class="mixer" ref="trackMixerEl">
@@ -1477,6 +1530,9 @@ function tokenizeRow(row) {
   </Teleport>
 
   <!-- instrument picker: the shared fuzzy modal (same as /create) -->
+  <DefaultsPicker v-if="defaultsOpen && songId != null" :song-id="songId"
+    @close="defaultsOpen = false" @changed="emit('changed')" />
+
   <InstrumentPicker v-if="instPickCh != null" :title="'Instrument — ' + instPickCh.trackName"
     :options="instOptions" :current-key="instKey(instPickCh)"
     @pick="pickInst" @close="closeInstPicker" />
@@ -1510,6 +1566,21 @@ function tokenizeRow(row) {
 .masterrow .mrvol { flex: none; width: 96px; }
 .masterrow .mrseek { flex: 1 1 auto; min-width: 120px; accent-color: var(--accent); }
 .masterrow .mrseek-wave { flex: 1 1 auto; min-width: 120px; }
+/* transport loading/error note — FIRST line of the bar. The bar is anchored to
+   the viewport bottom, so a top line appearing/disappearing never moves the
+   play row (which sits at the bottom) under a finger. */
+.sfnote { flex-basis: 100%; order: -1; font-size: 12px; color: var(--muted); padding-bottom: 2px; }
+.sfnote .sferr { color: #e2555a; }
+
+/* admin "defaults…" opener in the panel titles */
+.dp-open { margin-left: 10px; font-size: 11px; padding: 2px 9px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border); background: none; color: var(--muted); vertical-align: middle; }
+.dp-open:hover { color: var(--accent); border-color: var(--accent); }
+.dp-open.on { color: var(--accent); border-color: var(--accent); }
+.dp-req { margin-left: 8px; font-size: 11px; padding: 2px 9px; border-radius: 999px;
+  border: 1px solid var(--accent); color: var(--accent); text-decoration: none; vertical-align: middle; }
+.dp-req:hover { background: var(--accent); color: #1a1a1a; }
+
 /* metronome settings (docked above the bar, .secstrip layout) */
 .metrorow .mrmetvol { display: inline-flex; align-items: center; gap: 6px; }
 .metrorow .mrmetvol input { width: 110px; }
@@ -2105,40 +2176,32 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .cfgpanel .mtime-edit:focus { outline: none; border-color: var(--accent); }
 .cfgpanel .mtime-edit:disabled { opacity: .5; cursor: not-allowed; }
 
-/* phone: same bottom-pinned transport, simplified so everything fits.
-   Row 1: selectors + tempo (snapshots hidden). Row 2: transport + follow +
-   mute + timecode. Row 3: the seek waveform, full width. */
-/* mobile: the .playbar shell compaction lives in TransportBar now; these rules
-   target the SONG-only slotted controls (which keep this component's scope). */
+/* phone: the transport keeps ONLY the essentials (user's spec): the MIDI/Track
+   switch, the tempo stepper, back-to-start / play / stop, and the full-width
+   seek bar + timecode. Every other switch (chords/tab view, GP/auto, metronome,
+   count-in, autoscroll, loop, mute/volume, speed snapshots, queue, gear, ⋯) is
+   desktop-only — no hidden drawer, they're simply gone on a phone. */
 @media (max-width: 640px) {
   .playbar .muted { display: none; }   /* loop info text */
   .playbar .spacer { display: none; }
   .playbar .vsep { display: none; }
-  .playbar .help { display: none; }    /* keyboard shortcuts are desktop-only */
+  .playbar .help { display: none; }
   .playbar .temposec { gap: 5px; }
-  .playbar .temposec .tempotabs { display: none; } /* speed snapshots: desktop */
   .playbar .segtoggle button { padding: 4px 8px; }
+  .playbar .segtoggle:not(.seg-src),   /* chords/tab + GP/auto views */
+  .playbar .loadtrack.ico,
+  .playbar .temposec .ico,             /* metronome toggle */
+  .playbar .temposec .tempotabs,       /* speed snapshots */
+  .playbar .morebtn,
+  .playbar .queue-wrap,
+  .playbar .cfg-gear,
+  .masterrow .mrgroup:not(.transportg),/* count-in · autoscroll · loop */
+  .masterrow .mrbtn,                   /* mute */
+  .masterrow .mrvol { display: none; }
   .masterrow { gap: 6px 8px; padding-top: 4px; flex-wrap: wrap; }
   .masterrow .mrgroup { gap: 4px; }
-  .masterrow .mrvol { display: none; } /* master volume: use the device keys */
   /* the seek bar drops to its own full-width line */
   .masterrow .mr-play { flex: 1 1 100%; order: 5; }
   .masterrow .ptime.big { font-size: 13px; padding: 3px 8px; margin-left: auto; }
-
-  /* essentials only: source · view · tempo · play · seek + time. Everything else
-     collapses behind the ⋯ button (.morebtn → .more-open). */
-  .playbar .morebtn { display: inline-flex; }
-  .playbar .loadtrack.ico,
-  .playbar .temposec .ico,
-  .playbar .cfg-gear,
-  .masterrow .transportg .ico,
-  .masterrow .mrgroup:not(.transportg),
-  .masterrow .mrbtn { display: none; }
-  .playbar.more-open .loadtrack.ico,
-  .playbar.more-open .temposec .ico,
-  .playbar.more-open .cfg-gear,
-  .playbar.more-open .transportg .ico,
-  .playbar.more-open .mrgroup:not(.transportg),
-  .playbar.more-open .mrbtn { display: inline-flex; }
 }
 </style>

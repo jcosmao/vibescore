@@ -60,6 +60,13 @@ export function usePlayback({ props, view, meta, emit }) {
     // cross-module playback state
     usingBacking: false,   // backing stems engaged (playing or paused mid-song)
     usingMidi: false,      // MIDI sequencer engaged
+    // Play generation. startMidi/startBacking have LONG awaits (synth boot can
+    // take 10-30s on a phone); every stop/pause/source-switch/new start bumps
+    // this, and an in-flight start that sees a different epoch after an await
+    // ABANDONS instead of firing playback over whatever the user started since
+    // (the bug: MIDI booting in the background began playing while the bar
+    // showed Track — and Stop, routed by the visible source, couldn't kill it).
+    playEpoch: 0,
     pausedAt: 0,           // backing position (s) while paused / before first play
     curSpeed: 1,           // speed captured when the running stems were started
     midiPlayer: null,      // the spessasynth player (built lazily)
@@ -199,6 +206,7 @@ export function usePlayback({ props, view, meta, emit }) {
   // resume on the wrong source). Metronome is a global setting now — not forced
   // per source.
   function fullStop() {
+    pb.playEpoch++ // abandon any start still awaiting its engine boot
     pb.cancelCountIn()
     if (pb.usingBacking) pb.stopBacking()
     if (pb.usingMidi) pb.stopMidi()
@@ -268,18 +276,24 @@ export function usePlayback({ props, view, meta, emit }) {
   }
   // Rewind to the very start of the song WITHOUT auto-starting: stop playback and
   // point the start at bar 1, so the next Play begins from the top (with count-in).
+  // Stop/pause act on the engines that are ACTUALLY engaged, not on the visible
+  // source: a start still booting in the background could otherwise leave an
+  // orphan engine playing that the routed stop can never reach.
   function restart() {
+    pb.playEpoch++
     const first = pb.flatBars.value[0] ? pb.flatBars.value[0].absBar : 0
-    if (pb.source.value === 'midi') pb.stopMidi()
-    else if (pb.usingBacking) pb.stopBacking()
+    if (pb.usingMidi || pb.source.value === 'midi') pb.stopMidi()
+    if (pb.usingBacking) pb.stopBacking()
+    pb.playing.value = false
     pb.startBar.value = first
     pb.currentBar.value = first
   }
   function pausePlayback() {
+    pb.playEpoch++
     pb.cancelCountIn()
-    if (pb.source.value === 'midi') { pb.pauseMidi(); return }
+    if (pb.usingMidi) pb.pauseMidi()
     if (pb.usingBacking) pb.pauseBacking()
-    else pb.playing.value = false
+    if (!pb.usingMidi && !pb.usingBacking) pb.playing.value = false
   }
 
   function onBarClick(absBar) {

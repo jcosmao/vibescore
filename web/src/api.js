@@ -1,4 +1,32 @@
 // Thin wrappers over the Go API.
+import { reactive } from 'vue'
+
+// Live download progress of the big soundfont fetches. On a phone the 50MB+
+// file takes long enough that Play looked dead — the transport shows this.
+export const sfProgress = reactive({ loaded: 0, total: 0, active: false })
+async function readWithProgress(r) {
+  const total = Number(r.headers.get('Content-Length')) || 0
+  if (!r.body || !r.body.getReader) return r.arrayBuffer()
+  sfProgress.active = true
+  sfProgress.loaded = 0
+  sfProgress.total = total
+  try {
+    const reader = r.body.getReader()
+    const chunks = []
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      chunks.push(value)
+      sfProgress.loaded += value.byteLength
+    }
+    const out = new Uint8Array(sfProgress.loaded)
+    let off = 0
+    for (const c of chunks) { out.set(c, off); off += c.byteLength }
+    return out.buffer
+  } finally {
+    sfProgress.active = false
+  }
+}
 
 function qs(params) {
   const q = new URLSearchParams()
@@ -43,8 +71,9 @@ export function getMe() {
   return getJSON('/api/me', 'me failed')
 }
 
-export function getSong(id) {
-  return getJSON(songUrl(id), 'song not found')
+export function getSong(id, asUser = '') {
+  // asUser (admin only): preview the song with another user's saved overlays
+  return getJSON(songUrl(id) + (asUser ? '?as=' + encodeURIComponent(asUser) : ''), 'song not found')
 }
 
 // --- public read-only sharing ------------------------------------------------
@@ -79,7 +108,7 @@ export function publicSoundfontInfo() {
 // reloads). A failed fetch clears its slot so it can be retried.
 function cachedBuffer(cache, name, url) {
   if (!cache.has(name)) {
-    cache.set(name, call(url, 'soundfont fetch failed').then((r) => r.arrayBuffer(), (e) => {
+    cache.set(name, call(url, 'soundfont fetch failed').then((r) => readWithProgress(r), (e) => {
       cache.delete(name)
       throw e
     }))
@@ -99,6 +128,39 @@ export function getFacets() {
 
 export function setStar(id, starred) {
   return getJSON(songUrl(id) + '/star', 'star failed', jsonOpts({ starred }))
+}
+
+// --- per-user practice overlays ('sync' | 'transpose' | 'backing'; 'midi_mix'
+// has its own endpoint but shows up in listings) ---------------------------- //
+export function putMyPref(id, kind, blob) {
+  return call(songUrl(id) + '/prefs/' + kind, 'pref save failed', jsonOpts(blob, 'PUT'))
+}
+export function deleteMyPref(id, kind) {
+  return call(songUrl(id) + '/prefs/' + kind, 'pref reset failed', { method: 'DELETE' })
+}
+// admin: every user's saved version of one kind + the current shared default
+export function allUserPrefs(id, kind) {
+  return getJSON(songUrl(id) + '/prefs/' + kind + '/all', 'prefs list failed')
+}
+// admin: promote one user's version to the shared song default
+export function setPrefDefault(id, kind, user) {
+  return getJSON(songUrl(id) + '/prefs/' + kind + '/default', 'set default failed', jsonOpts({ user }))
+}
+// "promote my setup as default" request workflow
+export function requestPromote(id) {
+  return call(songUrl(id) + '/prefs/request', 'request failed', { method: 'POST' })
+}
+export function cancelPromote(id) {
+  return call(songUrl(id) + '/prefs/request', 'cancel failed', { method: 'DELETE' })
+}
+export function listPrefRequests() {
+  return getJSON('/api/admin/pref-requests', 'requests list failed') // { requests: [...] }
+}
+export function acceptPrefRequest(songId, user) {
+  return getJSON('/api/admin/pref-requests/accept', 'accept failed', jsonOpts({ song_id: Number(songId), user }))
+}
+export function rejectPrefRequest(songId, user) {
+  return call('/api/admin/pref-requests/reject', 'reject failed', jsonOpts({ song_id: Number(songId), user }))
 }
 
 // Replace a song's tag set (writers only). Returns the normalised tags.

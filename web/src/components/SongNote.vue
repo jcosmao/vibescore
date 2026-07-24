@@ -4,21 +4,29 @@ import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { auth } from '../auth.js'
 
-// Song-level markdown note. Editing is opened either by the inline "Edit"
-// button or via startNote() (exposed for the parent's toolbar action).
+// Song-level markdown notes, two layers:
+// - the SHARED note (library annotation, writer-gated),
+// - the caller's PRIVATE note ("Ma note", any authenticated user — it lives in
+//   their per-user prefs and nobody else sees it).
+// Editing is opened by the inline buttons or via startNote() (parent toolbar).
 const props = defineProps({
   note: { type: String, default: '' },
+  myNote: { type: String, default: '' },
 })
-const emit = defineEmits(['save-note'])
+const emit = defineEmits(['save-note', 'save-my-note'])
 
 const editing = ref(false)
 const draft = ref('')
-// The note is writer-authored but rendered for every reader, so the markdown
-// output MUST be sanitized before it reaches v-html: marked passes raw HTML
-// through untouched, which would otherwise be stored XSS on the app's origin.
-const noteHtml = computed(() =>
-  props.note ? DOMPurify.sanitize(marked.parse(props.note, { breaks: true })) : '',
-)
+const editingMine = ref(false)
+const draftMine = ref('')
+// Both notes reach v-html, so the markdown output MUST be sanitized: marked
+// passes raw HTML through untouched, which would otherwise be stored XSS on the
+// app's origin. The shared note is writer-authored and rendered for every
+// reader; the private one is only ever shown back to its author, but it round
+// -trips through the server, so it gets the same treatment.
+const renderMd = (src) => (src ? DOMPurify.sanitize(marked.parse(src, { breaks: true })) : '')
+const noteHtml = computed(() => renderMd(props.note))
+const myNoteHtml = computed(() => renderMd(props.myNote))
 
 function startNote() {
   draft.value = props.note || ''
@@ -28,23 +36,47 @@ function saveNote() {
   emit('save-note', draft.value)
   editing.value = false
 }
-defineExpose({ startNote })
+function startMyNote() {
+  draftMine.value = props.myNote || ''
+  editingMine.value = true
+}
+function saveMyNote() {
+  emit('save-my-note', draftMine.value)
+  editingMine.value = false
+}
+defineExpose({ startNote, startMyNote })
 </script>
 
 <template>
-  <div class="note-panel" v-if="note || editing">
-    <div class="note-head">
-      <span class="note-title">Notes</span>
-      <button v-if="!editing" class="note-edit" :disabled="!auth.canWrite" :title="auth.canWrite ? '' : 'Read-only access'" @click="startNote">✎ Edit</button>
-    </div>
-    <template v-if="editing">
-      <textarea v-model="draft" rows="6" placeholder="Markdown supported…"></textarea>
-      <div class="note-actions">
-        <button @click="saveNote">Save</button>
-        <button @click="editing = false">Cancel</button>
+  <div class="note-panel" v-if="note || editing || myNote || editingMine">
+    <template v-if="note || editing">
+      <div class="note-head">
+        <span class="note-title">Notes</span>
+        <button v-if="!editing" class="note-edit" :disabled="!auth.canWrite" :title="auth.canWrite ? '' : 'Read-only access'" @click="startNote">✎ Edit</button>
       </div>
+      <template v-if="editing">
+        <textarea v-model="draft" rows="6" placeholder="Markdown supported…"></textarea>
+        <div class="note-actions">
+          <button @click="saveNote">Save</button>
+          <button @click="editing = false">Cancel</button>
+        </div>
+      </template>
+      <div v-else class="md" v-html="noteHtml"></div>
     </template>
-    <div v-else class="md" v-html="noteHtml"></div>
+    <template v-if="myNote || editingMine">
+      <div class="note-head" :class="{ sep: note || editing }">
+        <span class="note-title mine">Ma note <b>privée</b></span>
+        <button v-if="!editingMine" class="note-edit" @click="startMyNote">✎ Edit</button>
+      </div>
+      <template v-if="editingMine">
+        <textarea v-model="draftMine" rows="6" placeholder="Markdown supported… (visible par toi seul; vider pour supprimer)"></textarea>
+        <div class="note-actions">
+          <button @click="saveMyNote">Save</button>
+          <button @click="editingMine = false">Cancel</button>
+        </div>
+      </template>
+      <div v-else class="md" v-html="myNoteHtml"></div>
+    </template>
   </div>
 </template>
 
@@ -57,7 +89,9 @@ defineExpose({ startNote })
   background: var(--card);
 }
 .note-head { display: flex; align-items: center; gap: 10px; }
+.note-head.sep { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
 .note-title { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+.note-title.mine b { color: var(--accent); font-weight: 600; }
 .note-edit { margin-left: auto; font-size: 12px; padding: 3px 8px; }
 .note-panel textarea { width: 100%; margin-top: 8px; font-family: inherit; font-size: 14px; }
 .note-actions { display: flex; gap: 8px; margin-top: 8px; }

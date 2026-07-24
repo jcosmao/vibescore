@@ -56,7 +56,20 @@ export function createTimeline(pb) {
   // song, and the playing song's bar numbers must not scroll that grid.
   function scrollToBar(absBar) {
     const el = document.querySelector(`.sheet-current [data-bar="${absBar}"]:not(.syl)`)
-    if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    if (!el) return
+    // Don't touch the scroll while the bar is comfortably in view: re-issuing a
+    // smooth scrollIntoView on every bar change made the page rock up and down
+    // on phones (each new smooth scroll interrupts the previous one mid-flight,
+    // and block:'center' fights the fixed transport covering the lower part).
+    const r = el.getBoundingClientRect()
+    const bar = document.querySelector('.transport')
+    const limit = bar ? bar.getBoundingClientRect().top : window.innerHeight
+    if (r.top >= 70 && r.bottom <= limit - 8) return
+    // centre the bar in the VISIBLE band (below the header, above the fixed
+    // transport) — scrollIntoView's block:'center' centres on the full viewport
+    // and keeps landing bars underneath the transport.
+    const mid = 70 + (limit - 70) / 2
+    window.scrollTo({ top: Math.max(0, window.scrollY + r.top + r.height / 2 - mid), behavior: 'smooth' })
   }
 
   // Loop region (shared across synth/track/midi). loopStart/loopEnd are absBars,

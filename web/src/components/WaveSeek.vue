@@ -206,4 +206,11 @@ onUnmounted(() => { if (ro) ro.disconnect() })
 .ws-sec:hover { background: color-mix(in srgb, var(--c) 30%, transparent); }
 .ws-wave { height: 40px; cursor: pointer; touch-action: none; }
 .ws-wave canvas { display: block; width: 100%; height: 100%; }
+
+/* phone: plain seek bar — the absolutely-positioned section labels both clutter
+   the bar and can stick out past the right edge (widening the page layout,
+   which makes mobile Chrome zoom the whole app out) */
+@media (max-width: 640px) {
+  .ws-secs { display: none; }
+}
 </style>

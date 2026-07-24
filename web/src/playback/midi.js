@@ -5,7 +5,7 @@ import {
 } from '../api.js'
 import { listChannelPresets, saveChannelPreset, deleteChannelPreset } from '../api.js'
 import { fetchPublicSoundfont, publicMidiUrl } from '../api.js'
-import { createMidiPlayer } from '../midiPlayer.js'
+import { createMidiPlayer, midiBoot } from '../midiPlayer.js'
 import { parseSig, normPedal, shortFont, autoPan } from './utils.js'
 
 // The MIDI engine: the spessasynth player (build/teardown/clock/warp), its
@@ -697,7 +697,20 @@ export function createMidi(pb) {
       ])
       // Feed the shared final limiter (not actx.destination) so the MIDI mix sums
       // with the metronome through one brickwall instead of clipping the hardware.
-      pb.midiPlayer = await createMidiPlayer(midiBuf, sf2Buf, pb.actx, pb.masterLimiter)
+      // Watchdog: any synth-boot step can hang forever with NO error (dead
+      // worklet, out-of-memory soundbank parse on a phone) — fail loudly with
+      // the stage it died at instead of leaving a silent spinner.
+      let watchdog
+      const stuck = new Promise((_, reject) => {
+        watchdog = setTimeout(() => reject(new Error(
+          'synthé bloqué à l\'étape "' + (midiBoot.stage || 'boot') + '" (45s) — recharge la page, ou essaie un soundfont plus léger')), 45000)
+      })
+      try {
+        pb.midiPlayer = await Promise.race([createMidiPlayer(midiBuf, sf2Buf, pb.actx, pb.masterLimiter), stuck])
+      } finally {
+        clearTimeout(watchdog)
+        midiBoot.stage = ''
+      }
       // restore the per-song saved mixer (master + per-channel), then push master
       // settings to the fresh player.
       applyMidiMixData(pb.props.song && pb.props.song.midi_mix)
@@ -754,6 +767,7 @@ export function createMidi(pb) {
   }
 
   async function startMidi() {
+    const epoch = ++pb.playEpoch // invalidate any other in-flight start
     if (pb.usingBacking) pb.stopBacking()
     // MIDI is the default playback for a song; generate it on first play if the
     // .mid doesn't exist yet (needs a configured MuseScore). In the public share
@@ -771,12 +785,15 @@ export function createMidi(pb) {
       midiErr.value = String(e?.message || e)
       return
     }
+    // the world may have moved on during the (long) synth boot: the user
+    // stopped, switched source, or started something else — abandon silently
+    if (epoch !== pb.playEpoch || pb.source.value !== 'midi') return
     pb.playing.value = true // show "playing" during the count-in
     // count-in only from the top of the piece — starting mid-song (or from a
     // loop region) plays straight away.
     const firstBar = pb.flatBars.value[0] ? pb.flatBars.value[0].absBar : 0
     const beginBar = pb.hasLoop.value ? pb.loopStart.value : pb.startBar.value
-    pb.runCountIn(() => { if (pb.playing.value) beginMidiPlayback() }, beginBar === firstBar)
+    pb.runCountIn(() => { if (epoch === pb.playEpoch && pb.playing.value) beginMidiPlayback() }, beginBar === firstBar)
   }
   function beginMidiPlayback() {
     // patterns loop forever, handled explicitly in midiClock (native loop proved
@@ -800,9 +817,20 @@ export function createMidi(pb) {
     // instrument names resolve once the synth has processed the file's program
     // changes — refresh the mixer rows shortly after playback starts.
     setTimeout(refreshMidiChannels, 300)
+    // Post-play watchdog: the synth can boot fine yet render NOTHING (a worklet
+    // that loads but never processes audio — seen on mobile browsers). If the
+    // sequencer clock hasn't moved a few seconds after play(), say so loudly
+    // instead of a silent, frozen cursor.
+    const t0 = midiCur.value
+    setTimeout(() => {
+      if (pb.playing.value && pb.usingMidi && Math.abs(midiCur.value - t0) < 0.05) {
+        midiErr.value = 'le synthé tourne mais ne produit rien (worklet audio muet ?) — essaie de recharger, ou reste en source Track'
+      }
+    }, 5000)
   }
   function startOrResumeMidi() {
     if (pb.midiPlayer && pb.usingMidi && !pb.playing.value) {
+      pb.playEpoch++ // a resume also invalidates any start still in flight
       pb.midiPlayer.play(); pb.playing.value = true; startMidiClock(); pb.resyncClicks(); pb.startClicks(); pb.startOverrides(); return
     }
     startMidi()

@@ -12,6 +12,25 @@ aligned above the lyrics — all colored by scale degree.
   user-assigned tags (e.g. acoustic, chant — filtered with AND semantics) —
   with facets, sorting, pagination, and a "Starred" (favourites) tab — the
   default tab when the app opens.
+- **Multi-user practice state**: identity comes from the SSO proxy headers.
+  Each user (read-only included) keeps their OWN starred list and per-song
+  practice overlays — MIDI mix + FX, backing-track volumes/mutes/offsets,
+  backing sync, transpose — layered over the song's shared defaults. Admins
+  get a "defaults…" picker on the song page listing every user's saved
+  version per kind, and can promote one as the shared default (what everyone
+  without an override gets). Library content (files, tags, notes, stems,
+  bindings) stays writer-gated. One-shot migration of the legacy global
+  starred flags: `-migrate-starred-to=<user>` (or `MIGRATE_STARRED_TO`).
+  Each user also keeps a **private markdown note** per song next to the shared
+  one, and **video memos** are per-user property: anyone (read-only included)
+  uploads their own clips — visible to all, labelled with the uploader — but
+  only the uploader or an admin can rename/delete them. Non-admins can
+  **request their setup as the song default** ("→ proposer comme défaut" in
+  the song mixer panel); an admin sees pending requests (Config page and 🎧
+  chips on the song panels), **listens to the song with the requester's
+  settings** (`/song/:id?as=<user>`, admin-only preview with an
+  accept/reject banner) and one-click promotes mix/FX, sync, stem volumes
+  and transpose as the shared default.
 - **Key detection** inferred from the chords actually played (diatonic
   coverage: IV–V vamps, minor keys), not the file's notated signature.
 - **Song view**:

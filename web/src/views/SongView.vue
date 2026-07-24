@@ -1,12 +1,17 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
-import { useRouter } from 'vue-router'
-import { getSong, getAnnotations, setStar, setTranspose, setNote, recacheSong, createShare, revokeShare } from '../api.js'
+import { useRouter, useRoute } from 'vue-router'
+import { getSong, getAnnotations, setStar, setTranspose, setNote, putMyPref, deleteMyPref, recacheSong, createShare, revokeShare, acceptPrefRequest, rejectPrefRequest } from '../api.js'
 import { auth } from '../auth.js'
 import SongSheet from '../components/SongSheet.vue'
 
 const props = defineProps({ id: { type: [String, Number], required: true } })
 const router = useRouter()
+const route = useRoute()
+// Admin preview of a requested setup: /song/:id?as=<user> loads THAT user's
+// overlays (backend gates it to admins) with an accept/reject banner on top.
+const previewAs = computed(() => (auth.admin && String(route.query.as || '')) || '')
+const previewBusy = ref(false)
 
 const song = ref(null)
 const annotations = ref([])
@@ -18,11 +23,30 @@ const sheet = ref(null)
 const transpose = computed(() => (song.value && song.value.transpose) || 0)
 
 function addNote() { sheet.value?.startNote() }
+function addMyNote() { sheet.value?.startMyNote() }
 
 async function saveNote(text) {
   try {
     await setNote(props.id, text)
     song.value = { ...song.value, note: text }
+  } catch (e) {
+    error.value = String(e)
+  }
+}
+
+// The caller's PRIVATE note (per-user pref kind 'note'); empty text deletes it.
+const myNote = computed(() => song.value?.prefs?.note?.note || '')
+async function saveMyNote(text) {
+  try {
+    const prefs = { ...(song.value.prefs || {}) }
+    if (text.trim() === '') {
+      await deleteMyPref(props.id, 'note')
+      delete prefs.note
+    } else {
+      await putMyPref(props.id, 'note', { note: text })
+      prefs.note = { note: text }
+    }
+    song.value = { ...song.value, prefs }
   } catch (e) {
     error.value = String(e)
   }
@@ -34,7 +58,7 @@ async function load(id) {
   song.value = null
   annotations.value = []
   try {
-    song.value = await getSong(id)
+    song.value = await getSong(id, previewAs.value)
     starred.value = !!song.value.starred
     annotations.value = await getAnnotations(id)
   } catch (e) {
@@ -54,14 +78,13 @@ async function toggleStar() {
   }
 }
 
-// Transpose applies locally right away (so read-only users can transpose too);
-// it's only persisted server-side for writers.
+// Transpose applies locally right away and persists as the caller's personal
+// overlay — read-only users included (the shared default is admin-promoted).
 async function setTransposeLocal(n) {
   if (!song.value) return
   // Mutate in place: SongSheet (prop) and the global player (which holds this same
   // reactive object as its current song) both follow the transpose live.
   song.value.transpose = n
-  if (!auth.canWrite) return
   try {
     await setTranspose(props.id, n)
   } catch (e) {
@@ -107,7 +130,31 @@ async function refreshCache() {
   finally { recaching.value = false }
 }
 
-watch(() => props.id, (id) => load(id), { immediate: true })
+watch(() => [props.id, previewAs.value], () => load(props.id), { immediate: true })
+
+// Accept/reject the previewed setup, then land back on the plain song page.
+async function acceptPreview() {
+  previewBusy.value = true
+  try {
+    await acceptPrefRequest(props.id, previewAs.value)
+    await router.replace({ path: route.path })
+  } catch (e) {
+    error.value = String(e)
+  } finally {
+    previewBusy.value = false
+  }
+}
+async function rejectPreview() {
+  previewBusy.value = true
+  try {
+    await rejectPrefRequest(props.id, previewAs.value)
+    await router.replace({ path: route.path })
+  } catch (e) {
+    error.value = String(e)
+  } finally {
+    previewBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -115,13 +162,25 @@ watch(() => props.id, (id) => load(id), { immediate: true })
   <div v-if="loading" class="state">Converting song…</div>
   <div v-else-if="error" class="state">⚠ {{ error }}</div>
   <template v-else-if="song">
+    <!-- admin preview of a requested setup: listen first, then decide -->
+    <div v-if="previewAs" class="preview-banner">
+      <span class="pb-icon">🎧</span>
+      <span>Préversion du setup de <b>{{ previewAs }}</b> — écoute le morceau, puis décide.</span>
+      <span class="pb-actions">
+        <button class="pb-accept" :disabled="previewBusy" @click="acceptPreview"
+          title="Promeut mix/FX, sync, volumes, transpose de ce user comme défaut du morceau">✓ Accepter comme défaut</button>
+        <button class="pb-reject" :disabled="previewBusy" @click="rejectPreview">✕ Refuser</button>
+        <button class="pb-quit" :disabled="previewBusy" @click="router.replace({ path: route.path })">Quitter la préversion</button>
+      </span>
+    </div>
     <div class="song-title">
       <h1>{{ song.metadata.title }}</h1>
+      <!-- starred is PERSONAL state: every authenticated user keeps their own list -->
       <span
         class="star"
-        :class="{ on: starred, disabled: !auth.canWrite }"
-        @click="auth.canWrite && toggleStar()"
-        :title="!auth.canWrite ? 'Read-only access' : starred ? 'Remove from worked-on songs' : 'Mark as worked on'"
+        :class="{ on: starred }"
+        @click="toggleStar()"
+        :title="starred ? 'Remove from your starred songs' : 'Add to your starred songs'"
       >{{ starred ? '★' : '☆' }}</span>
       <span class="transpose">
         <button @click="shift(-1)" title="Transpose down">−</button>
@@ -131,9 +190,16 @@ watch(() => props.id, (id) => load(id), { immediate: true })
         <button @click="shift(1)" title="Transpose up">+</button>
       </span>
       <span class="top-actions">
-        <button v-if="!song.note" class="ico" @click="addNote" :disabled="!auth.canWrite" :title="auth.canWrite ? 'Add a note' : 'Read-only access'">
+        <button v-if="!song.note" class="ico" @click="addNote" :disabled="!auth.canWrite" :title="auth.canWrite ? 'Add a shared note' : 'Read-only access'">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+          </svg>
+        </button>
+        <button v-if="!myNote" class="ico mynote" @click="addMyNote" title="Ajouter ma note privée (visible par toi seul)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+            <circle cx="19" cy="19" r="4" fill="currentColor" stroke="none" />
+            <path d="M17.3 19h3.4M19 17.3v3.4" stroke="var(--card)" stroke-width="1.4" />
           </svg>
         </button>
         <button v-if="auth.canWrite" class="ico" :class="{ spin: recaching }" @click="refreshCache" :disabled="recaching" title="Re-parse this song (clear its cache)">
@@ -173,14 +239,33 @@ watch(() => props.id, (id) => load(id), { immediate: true })
       :song-id="id"
       :annotations="annotations"
       :note="song.note || ''"
+      :my-note="myNote"
       @changed="load(id)"
       @save-note="saveNote"
+      @save-my-note="saveMyNote"
     />
   </template>
 </template>
 
 <style scoped>
+.preview-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin: 10px 0 0; padding: 9px 14px; border-radius: 10px; font-size: 13px;
+  border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
+.preview-banner b { color: var(--accent); }
+.pb-icon { font-size: 16px; }
+.pb-actions { margin-left: auto; display: flex; gap: 8px; }
+.pb-actions button { font-size: 12px; padding: 4px 10px; border-radius: 7px; cursor: pointer; border: 1px solid var(--border); background: var(--card); color: var(--fg); }
+.pb-accept { border-color: #10b981 !important; color: #10b981 !important; }
+.pb-accept:hover:not(:disabled) { background: #10b981 !important; color: #fff !important; }
+.pb-reject { border-color: #e2555a !important; color: #e2555a !important; }
+.pb-reject:hover:not(:disabled) { background: #e2555a !important; color: #fff !important; }
 .song-title { display: flex; align-items: center; gap: 12px; margin: 8px 0 0; }
+/* phone: let the title row wrap — overflowing past the viewport would widen
+   the page layout and zoom the whole app out */
+@media (max-width: 640px) {
+  .song-title { flex-wrap: wrap; gap: 8px; }
+  .transpose { margin-left: 0; }
+}
 .song-title h1 { margin: 0; }
 .star { cursor: pointer; color: var(--muted); font-size: 24px; line-height: 1; }
 .star:hover, .star.on { color: var(--accent); }
