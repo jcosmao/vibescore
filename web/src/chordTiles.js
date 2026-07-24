@@ -56,12 +56,38 @@ function hsl2rgb(h, s, l) {
   }
   return [hue(h + 1 / 3) * 255, hue(h) * 255, hue(h - 1 / 3) * 255]
 }
+// The two text colours the tiles pick between, and the WCAG contrast ratio
+// against them (1 = identical, 21 = black on white).
+const LIGHT_TEXT = [245, 240, 231] // #f5f0e7
+function contrast(rgb, other) {
+  const a = relLum(rgb), b = relLum(other)
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+}
+
 // Minor chords: a deeper shade of the same hue, kept PASTEL — saturation is
 // capped instead of boosted (the old s*1.25 made the red minors scream) and the
 // lightness drop is gentler, so major/minor still read apart without the glare.
 function darkenMinor(rgb) {
   const [h, s, l] = rgb2hsl(rgb[0], rgb[1], rgb[2])
   return hsl2rgb(h, Math.min(0.55, s), l * 0.72).map(Math.round)
+}
+// The chord currently sounding: same hue, pushed AWAY from its own text colour.
+// Saturation always rises (that alone reads as "lit"), and the lightness moves
+// in whichever direction gains contrast — down under the light text of the day
+// theme, up under the black text of the night one. Brightening regardless would
+// have washed the day tiles out until the names stopped reading (measured: a
+// contrast ratio of 1.6 on the pale degrees).
+function litTile(rgb, darker) {
+  const [h, s, l] = rgb2hsl(rgb[0], rgb[1], rgb[2])
+  const sat = Math.min(1, s * 1.25)
+  if (!darker) return hsl2rgb(h, sat, l + (1 - l) * 0.26).map(Math.round)
+  // Going darker, keep going until the light text on top actually reads. A flat
+  // factor left the pale degrees (green, teal) under the WCAG AA large-text
+  // floor of 3 — which is where they already sat unlit, so the highlight has to
+  // fix that rather than inherit it.
+  let lum = l * 0.82
+  for (let i = 0; i < 20 && contrast(hsl2rgb(h, sat, lum), LIGHT_TEXT) < 3; i++) lum *= 0.94
+  return hsl2rgb(h, sat, lum).map(Math.round)
 }
 
 // Composable: `getKey` is a function returning the current key string. Returns a
@@ -95,17 +121,32 @@ export function useChordTiles(getKey) {
     return i >= 0 ? `var(--deg-${i})` : 'var(--muted)'
   }
   // Inline style for one chord tile: solid background + auto-contrast text.
-  function tileStyle(name) {
+  // `lit` marks the chord currently sounding — the tile shifts on top of the red
+  // frame the grid already draws, so the eye lands on it without having to read
+  // the outline. The contrast pass below runs on the shifted colour too, so a
+  // lit tile can still flip its text to stay legible.
+  function tileStyle(name, lit = false) {
     const i = degreeColorIndex(getKey(), name)
     if (i < 0) {
       // non-diatonic: a quiet neutral tile, not a colour
-      return { background: 'color-mix(in srgb, var(--fg) 8%, transparent)', color: 'var(--fg)' }
+      return {
+        background: `color-mix(in srgb, var(--fg) ${lit ? 18 : 8}%, transparent)`,
+        color: 'var(--fg)',
+      }
     }
     let rgb = hexToRgb(degHex.value[i])
     if (chordIsMinor(name)) rgb = darkenMinor(rgb) // minor = deeper, more saturated hue
     // Night wants black text on every tile: lift a too-dark tile (deep minors
     // like violet/blue) above the readable floor so black keeps contrast.
     if (isDarkTheme.value) rgb = liftLum(rgb, 0.16)
+    // Which way "lit" moves depends on the text this tile is about to carry, so
+    // resolve that on the base colour first (the rule below, unchanged), then
+    // push the tile the other way.
+    if (lit) {
+      const baseL = relLum(rgb)
+      const textIsLight = isDarkTheme.value ? baseL < 0.13 : baseL <= 0.55
+      rgb = litTile(rgb, textIsLight)
+    }
     const L = relLum(rgb)
     // Text colour is biased to the THEME so the names read consistently, flipping
     // to the opposite only when the tile would make the default unreadable:

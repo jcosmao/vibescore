@@ -345,6 +345,14 @@ function activeChipIdx(cell) {
   for (let i = 0; i < w.length; i++) { acc += w[i]; if (f < acc) return i }
   return w.length - 1
 }
+// Is this chip the chord actually sounding? True for the lone chip of the
+// current bar, and for the chip the playhead sits on when the bar splits. Drives
+// the lit tile — unlike the .now red ring, which only makes sense once there is
+// more than one chord to disambiguate inside the bar.
+function chipLit(bar, cell, ci) {
+  if (barHere.value !== bar) return false
+  return cell.chords.length === 1 || ci === activeChipIdx(cell)
+}
 
 // --- playback (synth / backing track / metronome / transport) ------------- //
 const {
@@ -1437,7 +1445,7 @@ function tokenizeRow(row) {
                   multi: sectionCells[si][bi].chords.length > 1,
                   now: barHere === sec.start_bar + bi && sectionCells[si][bi].chords.length > 1 && ci === activeChipIdx(sectionCells[si][bi]),
                 }"
-                :style="{ ...tileStyle(c), flexGrow: sectionCells[si][bi].weights[ci] }"
+                :style="{ ...tileStyle(c, chipLit(sec.start_bar + bi, sectionCells[si][bi], ci)), flexGrow: sectionCells[si][bi].weights[ci] }"
                 @mouseenter="showChordPop($event, sec.start_bar + bi, c, sectionCells[si][bi].voicings[ci])"
                 @mouseleave="hideChordPop"
               >
@@ -1654,6 +1662,9 @@ function tokenizeRow(row) {
   white-space: nowrap;
   cursor: default;
   box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.18);
+  /* short enough to still land on the beat, long enough that the lit tile fades
+     in rather than strobing bar to bar */
+  transition: background-color .09s linear, color .09s linear;
 }
 /* multiple chords in a bar: shrink to fit the proportional cells, drop degree */
 .chip.multi {
