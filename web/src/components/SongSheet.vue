@@ -2270,7 +2270,6 @@ h3.fold.open .caret { transform: rotate(90deg); }
   .playbar .segtoggle button { padding: 4px 8px; }
   .playbar .segtoggle:not(.seg-src),   /* chords/tab + GP/auto views */
   .playbar .loadtrack.ico,
-  .playbar .temposec .ico,             /* metronome toggle */
   .playbar .temposec .tempotabs,       /* speed snapshots */
   .playbar .morebtn,
   .playbar .queue-wrap,
@@ -2283,5 +2282,14 @@ h3.fold.open .caret { transform: rotate(90deg); }
   /* the seek bar drops to its own full-width line */
   .masterrow .mr-play { flex: 1 1 100%; order: 5; }
   .masterrow .ptime.big { font-size: 13px; padding: 3px 8px; margin-left: auto; }
+
+  /* Chord grid takes the whole width. The desktop layout splits the row between
+     the grid and the lyrics with a draggable splitter, so the grid carries
+     flex-grow:0 and a 320px floor — on a phone that pinned it to 320px and left
+     the rest of the line empty instead of filling it. Here it grows, the floor
+     goes (nothing left to sit beside it), and the lyrics stack underneath. */
+  .barchords { flex: 1 1 100%; min-width: 0; }
+  .colgrip { display: none; }        /* dragging the split is a mouse affordance */
+  .secrow .lyrics { flex: 1 1 100%; }
 }
 </style>

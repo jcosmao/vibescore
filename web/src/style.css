@@ -235,8 +235,11 @@ input[type='range']:disabled { opacity: 0.45; cursor: default; }
      the viewport — overflow would zoom the whole page out on phones) */
   .app-header { gap: 10px; padding: 8px 10px; }
   .app-header .brand { height: 26px; }
-  /* leave room for the fixed transport bar pinned to the bottom */
-  main { padding-bottom: 96px; }
+  /* Full width on a phone. The desktop `width: 90%` plus 24px of padding threw
+     away a quarter of a 390px screen (351 - 48 = 303px of content), which is
+     what squeezed the chord grid. Keep a little side padding for the text, and
+     leave room for the fixed transport bar pinned to the bottom. */
+  main { width: 100%; padding: 12px 10px 96px; }
 }
 /* tag filter pills (above the results table) */
 .tag-filter { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
