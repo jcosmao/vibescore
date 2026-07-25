@@ -136,6 +136,23 @@ make dev                 # terminal 1: Go API with permissive CORS (:8080)
 cd web && npm run dev    # terminal 2: Vite (proxies /api → :8080)
 ```
 
+### Checks
+
+```sh
+make test        # Go test suite
+make security    # govulncheck, gosec, golangci-lint, npm audit (mirrors CI)
+make smoke       # drives a headless browser through Play, fails on any JS error
+```
+
+`make smoke` is the only check that **executes** the page. `npm run build`
+accepts an undeclared identifier and `go test` never opens a browser, so a
+missing import can kill playback on every platform while both stay green — which
+is exactly what happened once. It indexes `testdata/` into a throwaway database,
+serves it, opens a song, clicks Play and fails on any exception. It needs
+chromium or chrome on `PATH` (or `CHROME=/path/to/binary`) and skips loudly
+without one. It does not verify that sound comes out: the repo carries no
+soundfont, so it stops at "no soundfont installed".
+
 ## API
 
 REST API under `/api`. With the server running, the interactive docs (Redoc)

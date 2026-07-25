@@ -12,7 +12,7 @@ NET        ?= host
 # MuseScore base image (MuseScore 4.7.3 AppImage — correct GP import on modern .gpx).
 BASE_IMAGE ?= jcosmao/musescore:4.7.3
 
-.PHONY: all web build server indexer index serve dev test tidy clean clear-cache \
+.PHONY: all web build server indexer index serve dev test smoke tidy clean clear-cache \
         docker-base docker docker-push docker-all docker-base-push \
         security security-go security-web deps-check
 
@@ -49,6 +49,17 @@ dev:
 
 test:
 	go test ./...
+
+# Playback smoke test: indexes testdata into a throwaway DB, serves it, drives a
+# headless browser to a song, clicks Play and fails on any JS exception. This is
+# the only check that EXECUTES the page — `npm run build` accepts an undeclared
+# identifier and `go test` never opens a browser, so a missing import can kill
+# playback everywhere while both stay green. Skips (exit 0) with a loud message
+# when no chromium/chrome is on PATH; set CHROME=/path/to/binary to point it.
+# Depends on `web` so it always runs against the current sources, never a stale
+# bundle embedded in the binary.
+smoke: web
+	node web/scripts/smoke-playback.mjs
 
 tidy:
 	go mod tidy
