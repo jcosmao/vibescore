@@ -691,7 +691,10 @@ export function createMidi(pb) {
       const [sf2Buf, midiBuf] = await Promise.all([
         pb.pubTok ? fetchPublicSoundfont() : fetchSoundfont(),
         fetch(pb.pubTok ? publicMidiUrl(pb.pubTok) : songMidiUrl(pb.props.songId)).then((r) => {
-          if (!r.ok) throw new Error('no MIDI for this song')
+          // flagged so startMidi can tell "the file isn't there" (recoverable by
+          // generating it) from a soundfont or worklet failure (not recoverable,
+          // and not worth a 30 s MuseScore run)
+          if (!r.ok) throw Object.assign(new Error('no MIDI for this song'), { missingMidi: true })
           return r.arrayBuffer()
         }),
       ])
@@ -782,8 +785,20 @@ export function createMidi(pb) {
       await ensureMidi()
       if (pb.pubTok) hasMidi.value = true // the server generated/served it on demand
     } catch (e) {
-      midiErr.value = String(e?.message || e)
-      return
+      // The .mid can be missing even when hasMidi said otherwise: has_midi is a
+      // fileExists check made when the song document was fetched, so any page
+      // held open across a cleanup, a re-index or a delete carries a stale true
+      // — and Play then reported "no MIDI for this song" for a file it was
+      // perfectly able to produce. Generate once and retry.
+      if (!e?.missingMidi || pb.pubTok || midiGenFailed) { midiErr.value = String(e?.message || e); return }
+      await genMidi({ silent: true })
+      if (!hasMidi.value) { midiGenFailed = true; return } // genMidi set midiErr
+      try {
+        await ensureMidi()
+      } catch (e2) {
+        midiErr.value = String(e2?.message || e2)
+        return
+      }
     }
     // the world may have moved on during the (long) synth boot: the user
     // stopped, switched source, or started something else — abandon silently

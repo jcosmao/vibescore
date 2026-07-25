@@ -1480,7 +1480,6 @@ function tokenizeRow(row) {
                 class="chip"
                 :class="{
                   multi: sectionCells[si][bi].chords.length > 1,
-                  now: litChip === (sec.start_bar + bi) + ':' + ci && sectionCells[si][bi].chords.length > 1,
                 }"
                 :style="{ ...tileStyle(c, litChip === (sec.start_bar + bi) + ':' + ci), flexGrow: sectionCells[si][bi].weights[ci] }"
                 @mouseenter="showChordPop($event, sec.start_bar + bi, c, sectionCells[si][bi].voicings[ci])"
@@ -1711,11 +1710,9 @@ function tokenizeRow(row) {
   min-width: 0;
   box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.18);
 }
-/* the chord currently sounding inside a multi-chord bar: red ring to follow the
-   progression within the already-red-outlined bar */
-.chip.now {
-  box-shadow: inset 0 0 0 2px #ff2f2f, inset 0 -2px 0 rgba(0, 0, 0, 0.18);
-}
+/* No ring on the sounding chip inside a multi-chord bar: the lit tile colour
+   now marks it, and a red ring inside the already-red-outlined bar was one
+   marker too many. The bar outline still says which bar is playing. */
 /* clip the name only (not the chip) so the hover popover can still escape */
 .chip.multi .chip-name {
   max-width: 100%;
