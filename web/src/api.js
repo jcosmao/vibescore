@@ -103,15 +103,82 @@ export function publicSoundfontInfo() {
   return getJSON('/api/public/soundfont', 'soundfont info failed') // { present, selected }
 }
 
-// Fetch a soundfont's bytes with a one-promise-per-name cache (buffers are big;
-// the browser HTTP cache — immutable, name-keyed — also keeps them across
-// reloads). A failed fetch clears its slot so it can be retried.
+// --- soundfont disk cache -------------------------------------------------- //
+// The bytes are marked immutable and name-keyed, so in principle the browser's
+// HTTP cache keeps them across reloads. In practice it does not: a soundfont
+// runs to tens of megabytes, past the per-entry ceiling browsers apply to the
+// HTTP cache, so it gets refused or evicted and re-downloaded on every reload.
+// Cache Storage has no such ceiling (it draws on the origin's storage quota),
+// which turns the second load from a ~50 MB download into a disk read.
+//
+// Needs a secure context, so it is absent over plain HTTP on a LAN address —
+// every call degrades to the network instead of failing.
+const SF_CACHE = 'vibescore-soundfonts-v1'
+const sfCacheable = () => typeof caches !== 'undefined' && typeof window !== 'undefined' && window.isSecureContext
+
+// Cache Storage has no eviction order of its own, so keep a small LRU list of
+// the paths we stored. A bound is needed in both directions: superseded
+// defaults would otherwise pile up tens of megabytes each, while keeping only
+// the newest would thrash — a song can legitimately pull several fonts at once
+// through the cross-font instrument picker, and they would evict each other on
+// every load.
+const SF_LRU_KEY = 'vibescore.sfcache'
+const SF_LRU_MAX = 4
+
+function sfLruRead() {
+  try { return JSON.parse(localStorage.getItem(SF_LRU_KEY) || '[]') } catch { return [] }
+}
+function sfLruTouch(path) {
+  try {
+    const next = [path, ...sfLruRead().filter((p) => p !== path)]
+    localStorage.setItem(SF_LRU_KEY, JSON.stringify(next.slice(0, SF_LRU_MAX)))
+    return next.slice(SF_LRU_MAX) // the ones that fell off the end
+  } catch {
+    return []
+  }
+}
+
+async function diskCacheGet(url) {
+  if (!sfCacheable()) return null
+  try {
+    const hit = await (await caches.open(SF_CACHE)).match(url)
+    if (!hit) return null
+    sfLruTouch(new URL(url, location.origin).pathname) // a hit is a use
+    return await hit.arrayBuffer()
+  } catch {
+    return null // storage disabled (private mode, blocked cookies): just fetch
+  }
+}
+async function diskCachePut(url, buf) {
+  if (!sfCacheable()) return
+  try {
+    const c = await caches.open(SF_CACHE)
+    await c.put(url, new Response(buf, {
+      headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(buf.byteLength) },
+    }))
+    const dropped = sfLruTouch(new URL(url, location.origin).pathname)
+    for (const req of await c.keys()) {
+      const p = new URL(req.url).pathname
+      if (dropped.includes(p)) await c.delete(req)
+    }
+  } catch { /* over quota, or eviction raced us: the network still works */ }
+}
+
+// Fetch a soundfont's bytes, in-memory per name for this page and on disk (see
+// above) across reloads. A failed fetch clears its slot so it can be retried.
 function cachedBuffer(cache, name, url) {
   if (!cache.has(name)) {
-    cache.set(name, call(url, 'soundfont fetch failed').then((r) => readWithProgress(r), (e) => {
+    const load = (async () => {
+      const hit = await diskCacheGet(url)
+      if (hit) return hit
+      const buf = await readWithProgress(await call(url, 'soundfont fetch failed'))
+      diskCachePut(url, buf) // not awaited: playback must not wait on the write
+      return buf
+    })().catch((e) => {
       cache.delete(name)
       throw e
-    }))
+    })
+    cache.set(name, load)
   }
   return cache.get(name)
 }
