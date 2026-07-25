@@ -1,5 +1,5 @@
 import { makeSafetyCurve } from './utils.js'
-import { lightAudio } from '../device.js'
+import { coarsePointer, lightAudio } from '../device.js'
 
 // The shared Web Audio engine: one AudioContext and the single final safety bus
 // EVERY sound passes through before the hardware:
