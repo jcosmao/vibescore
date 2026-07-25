@@ -21,7 +21,16 @@ export function createEngine(pb) {
       // context: Tone uses standardized-audio-context, whose worklet doesn't
       // interop with spessasynth's WorkletSynthesizer. The synth keeps its own
       // Tone metronome; track/midi use clickScheduler on this context.
-      pb.actx = new (window.AudioContext || window.webkitAudioContext)()
+      // latencyHint 'playback' on a phone: ask for a BIG audio buffer. The
+      // default ('interactive') keeps the buffer tiny so a keypress sounds at
+      // once, which means the worklet has only a few milliseconds to render each
+      // block — a note attack, where a fistful of voices start at once, blows
+      // that budget and the gap is heard as a stutter. A large buffer absorbs
+      // the spike: the cost is a slower reaction to Play and to seeks, which for
+      // a sheet you read while playing along is a fair trade against dropouts.
+      // Desktop has the headroom and keeps the responsive setting.
+      const Ctor = window.AudioContext || window.webkitAudioContext
+      pb.actx = coarsePointer ? new Ctor({ latencyHint: 'playback' }) : new Ctor()
       // Final brickwall: a fast limiter to ride down tutti peaks, then a soft-clip
       // WaveShaper as an absolute ceiling so nothing ever reaches the destination
       // above ±1 (oversampled to keep the saturation clean).
