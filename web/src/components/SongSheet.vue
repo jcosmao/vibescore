@@ -346,6 +346,17 @@ function activeChipIdx(cell) {
   for (let i = 0; i < w.length; i++) { acc += w[i]; if (f < acc) return i }
   return w.length - 1
 }
+// The playback clock must NOT be read while rendering this component. songCur
+// ticks every animation frame, and this template is the whole sheet — reading it
+// here re-rendered every section, bar and chip 60 times a second, which on a
+// phone lands on the bar change and stutters the audio with it. The seek bar
+// gets a getter it calls from its own rAF (the pattern TabView already uses for
+// its cursor), and the timecode goes through a computed whose value only
+// changes once a second.
+const curFn = () => songCur.value
+const songCurText = computed(() => fmtTime(songCur.value))
+const songDurText = computed(() => fmtTime(songDur.value))
+
 // The chip the playhead sits on, as a "<bar>:<index>" string. This exists to be
 // COARSE: activeChipIdx reads playheadFrac, which ticks every animation frame,
 // and calling it straight from the template made playheadFrac a render
@@ -1140,13 +1151,13 @@ function tokenizeRow(row) {
         <!-- waveform when audio is decoded; flat progress track for pure-MIDI
              songs — sections/loop/seek work the same either way -->
         <WaveSeek v-if="songDur > 0" class="mrseek-wave"
-          :peaks="seekPeaks || []" :cur="songCur" :dur="songDur"
+          :peaks="seekPeaks || []" :cur-fn="curFn" :dur="songDur"
           :marks="sectionMarks" :loop="loopRange"
           @seek="seekSong" @range="loopFromRange" @jump="(m) => jumpTo(m.bar)" />
         <input v-else class="mrseek" type="range" min="0" max="0" value="0" disabled title="Seek" />
       </div>
       <!-- transport readout: current bar + elapsed / total, right of the seek bar -->
-      <TimeReadout big><b class="tc-bar">{{ currentBar || startBar || 1 }}<span class="tc-beat">.{{ beatNow }}</span></b><span class="tc-time">{{ fmtTime(songCur) }}</span><span class="tc-dur">/ {{ fmtTime(songDur) }}</span></TimeReadout>
+      <TimeReadout big><b class="tc-bar">{{ currentBar || startBar || 1 }}<span class="tc-beat">.{{ beatNow }}</span></b><span class="tc-time">{{ songCurText }}</span><span class="tc-dur">/ {{ songDurText }}</span></TimeReadout>
     </div>
 
     <!-- rows docked ABOVE the bar (column-reverse): tab track picker + metronome -->
@@ -1701,6 +1712,12 @@ function tokenizeRow(row) {
   /* short enough to still land on the beat, long enough that the lit tile fades
      in rather than strobing bar to bar */
   transition: background-color .09s linear, color .09s linear;
+}
+/* ...but not on a phone: the fade repaints the tile for 90 ms starting exactly
+   at the chord change, which is the moment the CPU is already busy starting the
+   next chord's voices. The colour still switches, just instantly. */
+@media (pointer: coarse) {
+  .chip { transition: none; }
 }
 /* multiple chords in a bar: shrink to fit the proportional cells, drop degree */
 .chip.multi {

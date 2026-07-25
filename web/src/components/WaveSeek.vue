@@ -9,7 +9,11 @@ import { ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
 
 const props = defineProps({
   peaks: { type: Array, default: () => [] }, // 0..1 peak per bucket; [] = no audio (flat progress bar)
-  cur: { type: Number, default: 0 },
+  // Live position getter, read from our OWN rAF. Deliberately not a reactive
+  // `cur` prop: the parent would have to read the clock to pass it, and the
+  // parent is the whole song sheet — that made it re-render every frame. Same
+  // reasoning as TabView's posFn.
+  curFn: { type: Function, default: null },
   dur: { type: Number, default: 0 },
   disabled: { type: Boolean, default: false },
   marks: { type: Array, default: () => [] }, // [{ t, name, color, bar }] section starts
@@ -20,6 +24,7 @@ const emit = defineEmits(['seek', 'range', 'jump'])
 const wrap = ref(null)
 const cv = ref(null)
 const dragRange = ref(null) // live shift-drag selection { a, b }
+let curSec = 0 // last drawn playhead position, fed by the rAF below (not reactive)
 
 function cssVar(name, fb) {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
@@ -46,7 +51,7 @@ function draw() {
   const n = Math.max(1, Math.floor(w / step))
   const base = Math.round(h * 0.72) // baseline: body above, reflection below
   const bodyH = base - 1
-  const progX = props.dur > 0 ? (props.cur / props.dur) * w : 0
+  const progX = props.dur > 0 ? (curSec / props.dur) * w : 0
   const pk = props.peaks
   if (!pk.length) {
     // no decoded audio (pure-MIDI song): flat rounded progress track, same
@@ -100,7 +105,29 @@ function draw() {
     ctx.globalAlpha = 1
   }
 }
-watch(() => [props.cur, props.dur, props.peaks, props.disabled, props.loop, props.marks], draw, { deep: false })
+watch(() => [props.dur, props.peaks, props.disabled, props.loop, props.marks], draw, { deep: false })
+
+// Playhead animation, driven here rather than by a reactive prop (see curFn).
+// Redraws only when the position actually moved by a pixel's worth, so a paused
+// or barely-advancing transport costs nothing.
+let raf = null
+let lastDrawn = -1
+function tick() {
+  raf = requestAnimationFrame(tick)
+  if (!props.curFn) return
+  const t = props.curFn() || 0
+  const px = props.dur > 0 ? (t / props.dur) * (wrap.value ? wrap.value.clientWidth : 0) : 0
+  if (Math.abs(px - lastDrawn) < 1) return
+  lastDrawn = px
+  curSec = t
+  draw()
+}
+function startTick() { if (!raf) raf = requestAnimationFrame(tick) }
+function stopTick() { if (raf) { cancelAnimationFrame(raf); raf = null } }
+// Runs for as long as the bar is mounted, not just while playing: a seek made
+// while stopped has to move the playhead too, and there is no reactive prop left
+// to notice it. The idle cost is the early return above — the position has not
+// moved, so nothing is drawn.
 
 function tAt(e) {
   const r = wrap.value.getBoundingClientRect()
@@ -168,9 +195,10 @@ onMounted(() => {
   ro = new ResizeObserver(() => { draw(); layoutSecs() })
   if (wrap.value) ro.observe(wrap.value)
   draw()
+  startTick()
   nextTick(layoutSecs)
 })
-onUnmounted(() => { if (ro) ro.disconnect() })
+onUnmounted(() => { if (ro) ro.disconnect(); stopTick() })
 </script>
 
 <template>

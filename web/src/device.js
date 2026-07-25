@@ -12,7 +12,7 @@
 // need — the trade is deliberate: the light profile is a slightly cheaper
 // interpolation and a voice ceiling most songs never reach, while the cost of
 // guessing the other way is audible stutter.
-export const lightAudio = (() => {
+export const coarsePointer = (() => {
   try {
     return typeof window !== 'undefined' && !!window.matchMedia
       && window.matchMedia('(pointer: coarse)').matches
@@ -20,3 +20,6 @@ export const lightAudio = (() => {
     return false
   }
 })()
+
+// Same signal, named for the audio sites that read it.
+export const lightAudio = coarsePointer

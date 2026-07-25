@@ -1,5 +1,6 @@
 import { computed, reactive, ref } from 'vue'
 import { parseSig, SECTION_PALETTE } from './utils.js'
+import { coarsePointer } from '../device.js'
 
 // The song's bar grid and its mapping to the backing-audio timeline: play-order
 // bars (flatBars), the sync map (offset / trackBpm / section markers) with the
@@ -69,7 +70,14 @@ export function createTimeline(pb) {
     // transport) — scrollIntoView's block:'center' centres on the full viewport
     // and keeps landing bars underneath the transport.
     const mid = 70 + (limit - 70) / 2
-    window.scrollTo({ top: Math.max(0, window.scrollY + r.top + r.height / 2 - mid), behavior: 'smooth' })
+    // Instant on a phone. A smooth scroll animates for a few hundred ms, and
+    // repainting a long sheet for that long lands right on the bar change —
+    // where the CPU is already busy starting the next chord's voices, and where
+    // the stutter was worst. One repaint instead of a run of them.
+    window.scrollTo({
+      top: Math.max(0, window.scrollY + r.top + r.height / 2 - mid),
+      behavior: coarsePointer ? 'auto' : 'smooth',
+    })
   }
 
   // Loop region (shared across synth/track/midi). loopStart/loopEnd are absBars,
