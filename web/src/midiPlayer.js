@@ -5,6 +5,7 @@
 // replaces the earlier hand-rolled smplr scheduler (which sounded broken).
 import { reactive } from 'vue'
 import { WorkletSynthesizer, Sequencer } from 'spessasynth_lib'
+import { lightAudio } from './device.js'
 import { BasicMIDI } from 'spessasynth_core'
 import workletURL from 'spessasynth_lib/dist/spessasynth_processor.min.js?url'
 
@@ -144,6 +145,18 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
   await synth.soundBankManager.addSoundBank(sf2Buf.slice(0), 'main')
   midiBoot.stage = 'chaîne audio'
 
+  // Phone-class devices: rein the synth in before it starts missing the audio
+  // thread's deadline. The defaults (350 voices, cubic hermite resampling) are
+  // desktop numbers. 96 voices is more than any of these arrangements sustain,
+  // and linear resampling costs a fraction of hermite per sample — both are far
+  // cheaper than the stutter of an underrun. Desktop keeps the full quality.
+  if (lightAudio) {
+    try {
+      synth.setSystemParameter('voiceCap', 96)
+      synth.setSystemParameter('interpolationType', 0) // 0 = linear, 2 = hermite (default)
+    } catch { /* older lib without these parameters: defaults stand */ }
+  }
+
   // Master mastering bus: synth -> busGain -> limiter -> destination. A band MIDI
   // (guitar+bass+drums+keys, all at high velocity) sums past 1.0 and HARD-CLIPS at
   // the destination — that's the "saturé" distortion. The DynamicsCompressor as a
@@ -174,9 +187,19 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
   limiter.ratio.value = 12
   limiter.attack.value = 0.003
   limiter.release.value = 0.25
-  // convolution reverb (synthetic decaying-noise impulse response)
+  // Convolution reverb (synthetic decaying-noise impulse). Convolving a 2.4 s
+  // impulse is the priciest node on the master path, so a phone gets a shorter
+  // tail — same effect, a fraction of the work — and the impulse itself (a
+  // couple of hundred thousand samples of noise, generated on the main thread)
+  // is only built if the send is ever opened.
   const reverb = ctx.createConvolver()
-  reverb.buffer = makeImpulse(ctx, 2.4, 2.6)
+  const reverbSeconds = lightAudio ? 0.9 : 2.4
+  let reverbImpulseBuilt = false
+  function ensureReverbImpulse() {
+    if (reverbImpulseBuilt) return
+    reverb.buffer = makeImpulse(ctx, reverbSeconds, 2.6)
+    reverbImpulseBuilt = true
+  }
   const reverbReturn = ctx.createGain()
   reverbReturn.gain.value = 0 // set by setMasterReverb
   synth.connect(busGain)
@@ -184,8 +207,9 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
   bass.connect(tone)
   tone.connect(glue)
   glue.connect(limiter)
-  tone.connect(reverb)
-  let reverbPatched = true // tone->reverb is live; setMasterReverb unpatches at 0
+  // NOT patched at build time: setMasterReverb wires it in the first time the
+  // send is opened, so a session that never uses it never pays for it.
+  let reverbPatched = false
   reverb.connect(reverbReturn)
   reverbReturn.connect(limiter)
   limiter.connect(out)
@@ -558,7 +582,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       const want = gain > 0
       if (want === reverbPatched) return
       try {
-        if (want) tone.connect(reverb)
+        if (want) { ensureReverbImpulse(); tone.connect(reverb) }
         else tone.disconnect(reverb)
         reverbPatched = want
       } catch { /* leave the patch as-is if the graph rejects it */ }

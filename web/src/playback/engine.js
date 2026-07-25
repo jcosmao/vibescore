@@ -1,4 +1,5 @@
 import { makeSafetyCurve } from './utils.js'
+import { lightAudio } from '../device.js'
 
 // The shared Web Audio engine: one AudioContext and the single final safety bus
 // EVERY sound passes through before the hardware:
@@ -32,7 +33,11 @@ export function createEngine(pb) {
       pb.masterLimiter.release.value = 0.12
       pb.safetyClip = pb.actx.createWaveShaper()
       pb.safetyClip.curve = makeSafetyCurve()
-      pb.safetyClip.oversample = '4x'
+      // Oversampling only buys cleaner saturation for the moments the clipper
+      // actually bites, which the limiter ahead of it already makes rare — on a
+      // phone that is a poor trade against 4x the work on every sample of the
+      // master bus.
+      pb.safetyClip.oversample = lightAudio ? 'none' : '4x'
       pb.masterLimiter.connect(pb.safetyClip)
       pb.safetyClip.connect(pb.actx.destination)
       pb.masterGain = pb.actx.createGain()
