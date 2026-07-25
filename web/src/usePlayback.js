@@ -265,6 +265,10 @@ export function usePlayback({ props, view, meta, emit }) {
   function stepTempo(d) { tempo.value = tempo.value + d }
 
   function togglePlay() {
+    // FIRST, before any branch or await: the gesture is only good for as long as
+    // this call stack runs, and the MIDI path awaits a generation before it
+    // would otherwise get round to starting the context. See unlockCtx.
+    pb.unlockCtx()
     if (pb.playing.value) { pausePlayback(); return }
     if (pb.source.value === 'midi') { pb.startOrResumeMidi(); return }
     // resume if already engaged, else start fresh
@@ -398,7 +402,37 @@ export function usePlayback({ props, view, meta, emit }) {
     if (pb.source.value !== src) { skipSourceStop = true; pb.source.value = src }
   }
 
+  // --- keep the screen on while playing ------------------------------------ //
+  // A phone blanking its screen mid-song suspends playback, which for someone
+  // reading the sheet while their hands are on the instrument means the song
+  // stops exactly when they cannot reach the phone. Screen Wake Lock holds it
+  // awake for as long as we are playing, and never longer — it is released on
+  // pause/stop so a parked page cannot pin the screen on.
+  //
+  // The lock is dropped by the browser whenever the page is hidden, so it has to
+  // be retaken on the way back. Absent on iOS before 16.4 and outside a secure
+  // context: every call degrades to doing nothing.
+  let wakeLock = null
+  async function acquireWakeLock() {
+    if (wakeLock || !navigator.wakeLock) return
+    try {
+      wakeLock = await navigator.wakeLock.request('screen')
+      wakeLock.addEventListener('release', () => { wakeLock = null })
+    } catch { /* denied (battery saver, not visible): playback continues anyway */ }
+  }
+  function releaseWakeLock() {
+    if (!wakeLock) return
+    const l = wakeLock
+    wakeLock = null
+    l.release().catch(() => { /* already gone */ })
+  }
+  watch(pb.playing, (on) => { if (on) acquireWakeLock(); else releaseWakeLock() })
+  const onVisible = () => {
+    if (document.visibilityState === 'visible' && pb.playing.value) acquireWakeLock()
+  }
+
   onMounted(() => {
+    document.addEventListener('visibilitychange', onVisible)
     // Warm playback for a near-instant first Play, in two safe steps:
     //  1) now: prefetch the (large) soundfont BYTES — pure network, no AudioContext
     //     (a context created before a user gesture is suspended, and the worklet's
@@ -410,12 +444,15 @@ export function usePlayback({ props, view, meta, emit }) {
     const warmEvents = ['pointerdown', 'keydown', 'touchstart']
     const warm = () => {
       warmEvents.forEach((e) => window.removeEventListener(e, warm))
+      pb.unlockCtx() // this IS a gesture — take the chance to start the context
       pb.ensureMidi().catch(() => { /* no midi yet / will generate on play */ })
     }
     warmEvents.forEach((e) => window.addEventListener(e, warm, { passive: true }))
     window.addEventListener('keydown', onKey)
   })
   onUnmounted(() => {
+    releaseWakeLock()
+    document.removeEventListener('visibilitychange', onVisible)
     pb.dropMidiPlayer()
     pb.stopMidiClock()
     pb.destroyBacking()

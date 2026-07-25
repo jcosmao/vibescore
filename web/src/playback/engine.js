@@ -40,5 +40,35 @@ export function createEngine(pb) {
     }
     return pb.actx
   }
-  return { ensureCtx }
+
+  // Create AND start the context from inside the user gesture. Mobile browsers
+  // hand back a SUSPENDED context unless it is created and resumed while a real
+  // gesture is being handled, and a suspended context makes spessasynth's
+  // isReady never resolve — MIDI then simply never starts, with no error.
+  //
+  // startBacking got this for free: it resumes on the line after the click, no
+  // await in between. startMidi does not — it may await a MuseScore generation
+  // first, and by the time buildMidiPlayer resumes, the gesture is long spent.
+  // That asymmetry is why playing a backing track first "unlocked" MIDI for the
+  // rest of the session. Call this at the top of every play entry point, and
+  // keep it SYNCHRONOUS: one await before it and the gesture is gone.
+  let unlocked = false
+  function unlockCtx() {
+    const ctx = ensureCtx()
+    if (ctx.state !== 'running') ctx.resume().catch(() => { /* retried on the next gesture */ })
+    if (!unlocked) {
+      unlocked = true
+      // iOS wants a sound actually STARTED in the gesture before it treats the
+      // context as unlocked; resume() alone is not enough there. One silent
+      // sample costs nothing and is inaudible.
+      try {
+        const src = ctx.createBufferSource()
+        src.buffer = ctx.createBuffer(1, 1, ctx.sampleRate)
+        src.connect(ctx.destination)
+        src.start(0)
+      } catch { /* platforms where resume() alone suffices */ }
+    }
+    return ctx
+  }
+  return { ensureCtx, unlockCtx }
 }
