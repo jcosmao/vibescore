@@ -414,6 +414,27 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     pedals.delete(idx)
   }
 
+  // Decode a hand-picked instrument's samples BEFORE it is first played.
+  //
+  // The sequencer preloads what the MIDI file itself asks for, at load time. An
+  // instrument chosen in the mixer is not in that set, and with an .sf3 bank its
+  // samples are Ogg — so the first note decodes them inside the worklet, on the
+  // audio thread, which is heard as a stutter on the attack. Playing the preset
+  // once forces the same decode, at a moment of our choosing.
+  //
+  // Velocity 1 released immediately: the quietest note the format expresses, and
+  // over before its envelope opens. Keys are spread across the range because a
+  // preset maps different samples to different key zones — one note would only
+  // decode one zone. Each patch is primed once; `id` identifies it.
+  const primed = new Set()
+  function primeChannel(g, id) {
+    if (!id || primed.has(id)) return
+    primed.add(id)
+    for (let k = 28; k <= 92; k += 8) {
+      try { synth.noteOn(g, k, 1); synth.noteOff(g, k) } catch { /* channel gone */ }
+    }
+  }
+
   // Route the active modulation effect between modIn and modWet. Only the
   // effect's audio in/out is swapped; modIn->modDry (the clean blend) and the
   // static LFO->param links survive. Targeted disconnects keep modDry intact.
@@ -755,6 +776,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     setPan(g, v) { const c = synth.midiChannels[g]; if (c) c.setSystemParameter('pan', Math.max(-1, Math.min(1, v || 0))) },
     // Override the channel's instrument (GM program 0..127) on the MAIN font.
     setProgram(g, p) { synth.programChange(g, Math.max(0, Math.min(127, p | 0))) },
+    primeChannel,
     // Load a secondary soundfont as an extra bank (idempotent); returns its offset.
     // NOTE: adding a bank triggers a full synth reset (spessasynth re-resolves every
     // channel), so the caller must re-apply the whole mix afterwards.

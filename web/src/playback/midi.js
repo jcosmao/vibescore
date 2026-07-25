@@ -280,7 +280,11 @@ export function createMidi(pb) {
       const oct = midiOct[r.g] || 0
       pb.midiPlayer.setOctave(r.g, oct)
       const prog = midiProg[r.g] != null ? midiProg[r.g] : pb.midiPlayer.programOf(r.g)
-      if (midiProg[r.g] != null) pb.midiPlayer.setProgram(r.g, prog)
+      if (midiProg[r.g] != null) {
+        pb.midiPlayer.setProgram(r.g, prog)
+        // a GM program the file never used is outside the sequencer's preload
+        pb.midiPlayer.primeChannel(r.g, `${r.g}|main|${prog}`)
+      }
       if (midiVol[r.g] == null) midiVol[r.g] = r.gain
       // cross-font instrument override (takes precedence over the GM program)
       const pt = !r.drum ? midiPatch[r.g] : null
@@ -549,6 +553,7 @@ export function createMidi(pb) {
     const val = Math.max(0, Math.min(127, p | 0))
     midiProg[g] = val
     pb.midiPlayer.setProgram(g, val)
+    pb.midiPlayer.primeChannel(g, `${g}|main|${val}`) // same reason as applyChannelPatch
     const row = midiChannels.value.find((r) => r.g === g)
     if (row) { row.program = val; row.name = pb.midiPlayer.gmNames[val] || row.name }
     persistMidiMix()
@@ -580,6 +585,10 @@ export function createMidi(pb) {
     if (!pt) { pb.midiPlayer.clearChannelPatch(g); return }
     const offset = pt.font === soundfontSel.value ? 0 : pb.midiPlayer.fontOffset(pt.font)
     pb.midiPlayer.setChannelPatch(g, pt.bank || 0, 0, pt.program || 0, offset)
+    // Cross-font patches are never part of the sequencer's preload, so decode
+    // their samples now rather than on the first note. Keyed by the patch, so
+    // re-applying the same mix (which happens on every applyMidiMix) primes once.
+    pb.midiPlayer.primeChannel(g, `${g}|${pt.font}|${pt.bank || 0}|${pt.program || 0}`)
   }
   // Load every secondary font referenced by a channel patch that isn't loaded yet.
   // Each addFont triggers a full synth reset, so returns true if anything loaded
