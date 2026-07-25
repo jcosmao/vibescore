@@ -391,9 +391,15 @@ export function setSoundfontTags(name, tags) {
 export function selectSoundfont(name) {
   return getJSON('/api/soundfont/select', 'soundfont select failed', jsonOpts({ name }))
 }
-export function uploadSoundfont(file, convert = true) {
-  // convert: compress .sf2 -> .sf3 in the background
-  return postForm('/api/soundfont/upload', 'soundfont upload failed', { file, convert: convert ? '1' : '0' }) // { files, selected, converting }
+// convert: compress .sf2 -> .sf3 in the background. quality is the libvorbis
+// -q:a used for that pass (-1..10, higher = better and bigger); ignored when
+// convert is false or the upload is not an .sf2.
+export function uploadSoundfont(file, convert = true, quality) {
+  return postForm('/api/soundfont/upload', 'soundfont upload failed', {
+    file,
+    convert: convert ? '1' : '0',
+    quality: quality == null ? null : String(quality),
+  }) // { files, selected, converting }
 }
 export function soundfontJobs() {
   return getJSON('/api/soundfont/jobs', 'soundfont jobs failed') // { jobs: [{ name, state, error, started, done }] }

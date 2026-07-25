@@ -4,7 +4,6 @@ package api
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -25,6 +24,7 @@ import (
 	"vibescore/internal/gpx"
 	"vibescore/internal/index"
 	"vibescore/internal/midi"
+	"vibescore/internal/soundfont"
 	"vibescore/internal/store"
 )
 
@@ -36,7 +36,7 @@ type Server struct {
 	backingDir   string // where uploaded backing tracks are stored
 	soundfontDir string // dir of uploadable .sf2/.sf3 soundfonts (on the data PVC)
 	mscore       string // MuseScore binary for .gp/.gpx -> .mid generation ("" = off)
-	sf3convert   string // sf3convert binary for .sf2 -> .sf3 compression ("" = off)
+	ffmpeg       string // ffmpeg binary, used to encode .sf2 -> .sf3 samples ("" = off)
 	auth         AuthConfig
 
 	reindex reindexState
@@ -148,16 +148,16 @@ func New(st *store.Store, root, uploadsDir, backingDir, soundfontDir, mscore str
 	} else {
 		log.Printf("midi: MuseScore enabled (%s)", mscore)
 	}
-	// sf3convert compresses uploaded .sf2 -> .sf3 (Ogg Vorbis samples); resolved
-	// from PATH (installed in the runtime image). Absent on dev hosts -> off.
-	sf3convert, err := exec.LookPath("sf3convert")
+	// .sf2 -> .sf3 compression is ours (internal/soundfont); ffmpeg only encodes
+	// the individual samples to Ogg Vorbis. Absent -> uploads stay uncompressed.
+	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {
-		log.Printf("soundfont: sf3convert not found; uploaded .sf2 kept uncompressed")
-		sf3convert = ""
+		log.Printf("soundfont: ffmpeg not found; uploaded .sf2 kept uncompressed")
+		ffmpeg = ""
 	} else {
-		log.Printf("soundfont: sf3convert enabled (%s)", sf3convert)
+		log.Printf("soundfont: sf2->sf3 compression enabled (%s)", ffmpeg)
 	}
-	return &Server{st: st, root: root, uploadsDir: uploadsDir, backingDir: backingDir, soundfontDir: soundfontDir, mscore: mscore, sf3convert: sf3convert, auth: auth}
+	return &Server{st: st, root: root, uploadsDir: uploadsDir, backingDir: backingDir, soundfontDir: soundfontDir, mscore: mscore, ffmpeg: ffmpeg, auth: auth}
 }
 
 // Register mounts the API routes under /api on e.
@@ -1216,6 +1216,31 @@ func (s *Server) selectedSoundfont() string {
 	return list[0]
 }
 
+// soundfontSizes maps each available soundfont to its size on disk, so the
+// library can show what a visitor's browser will have to download.
+func (s *Server) soundfontSizes() map[string]int64 {
+	out := map[string]int64{}
+	for _, f := range s.listSoundfonts() {
+		if fi, err := os.Stat(filepath.Join(s.soundfontDir, f)); err == nil {
+			out[f] = fi.Size()
+		}
+	}
+	return out
+}
+
+// soundfontUsage reports how many saved mixes bind each font to a channel. The
+// selected default is deliberately NOT folded in — the UI shows that separately,
+// and conflating them would hide that a font is the default AND used as an
+// override.
+func (s *Server) soundfontUsage() map[string]int {
+	u, err := s.st.SoundfontUsage()
+	if err != nil {
+		log.Printf("soundfont: usage count failed: %v", err)
+		return map[string]int{}
+	}
+	return u
+}
+
 // soundfontList reports the available soundfonts + the selected default.
 func (s *Server) soundfontList(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{
@@ -1223,6 +1248,8 @@ func (s *Server) soundfontList(c echo.Context) error {
 		"selected": s.selectedSoundfont(),
 		"tags":     s.soundfontTags(),
 		"kinds":    s.soundfontKinds(),
+		"sizes":    s.soundfontSizes(),
+		"used":     s.soundfontUsage(),
 	})
 }
 
@@ -1235,6 +1262,8 @@ func (s *Server) soundfontInfo(c echo.Context) error {
 		"files":    s.listSoundfonts(),
 		"tags":     s.soundfontTags(),
 		"kinds":    s.soundfontKinds(),
+		"sizes":    s.soundfontSizes(),
+		"used":     s.soundfontUsage(),
 	})
 }
 
@@ -1313,13 +1342,14 @@ func (s *Server) uploadSoundfont(c echo.Context) error {
 	// BACKGROUND: the response returns immediately and the .sf2 is usable until
 	// the .sf3 is ready; progress is surfaced via /api/soundfont/jobs.
 	convert := c.FormValue("convert") != "0" && c.FormValue("convert") != "false"
+	quality := vorbisQuality(c.FormValue("quality"))
 	converting := false
-	if convert && ext == ".sf2" && s.sf3convert != "" {
+	if convert && ext == ".sf2" && s.ffmpeg != "" {
 		converting = true
 		sf3 := strings.TrimSuffix(dst, ext) + ".sf3"
 		job := s.sf3jobs.add(name)
 		go func() {
-			err := runSf3convert(s.sf3convert, dst, sf3)
+			err := runSf2ToSf3(s.ffmpeg, dst, sf3, quality)
 			if err != nil {
 				log.Printf("soundfont: sf3 compression of %q failed, keeping .sf2: %v", name, err)
 			} else {
@@ -1339,22 +1369,28 @@ func (s *Server) soundfontJobs(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"jobs": s.sf3jobs.list()})
 }
 
-// runSf3convert compresses in (.sf2) to out (.sf3) with sf3convert -z. It writes
-// to a temp file first and renames on success, so a crash mid-encode never
-// leaves a truncated .sf3 that listSoundfonts would serve as garbage.
-func runSf3convert(bin, in, out string) error {
+// vorbisQuality parses a requested libvorbis quality, falling back to the
+// default for anything absent or outside the -1..10 the encoder accepts.
+func vorbisQuality(s string) float64 {
+	q, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	if err != nil || q < -1 || q > 10 {
+		return soundfont.QualityDefault
+	}
+	return q
+}
+
+// runSf2ToSf3 compresses in (.sf2) to out (.sf3). It writes to a temp file and
+// renames on success, so a crash mid-encode never leaves a truncated .sf3 that
+// listSoundfonts would serve as garbage.
+func runSf2ToSf3(ffmpeg, in, out string, quality float64) error {
 	tmp := out + ".tmp"
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "-z", in, tmp) // #nosec G204 -- no shell; bin is from exec.LookPath, in/out are server-derived paths under soundfontDir
-	out2, err := cmd.CombinedOutput()
-	if err != nil {
+	if err := soundfont.Convert(ffmpeg, in, tmp, quality); err != nil {
 		_ = os.Remove(tmp)
-		return fmt.Errorf("%v: %s", err, out2)
+		return err
 	}
 	if !validSoundfont(tmp) {
 		_ = os.Remove(tmp)
-		return fmt.Errorf("sf3convert produced no usable file")
+		return fmt.Errorf("conversion produced no usable file")
 	}
 	return os.Rename(tmp, out)
 }

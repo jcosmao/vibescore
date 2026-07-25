@@ -1483,3 +1483,55 @@ ON CONFLICT(song_id, name) DO UPDATE SET diagram_json = excluded.diagram_json`,
 func (s *Store) DeleteChordOverride(songID int64, name string) error {
 	return s.exec(`DELETE FROM chord_overrides WHERE song_id = ? AND name = ?`, songID, name)
 }
+
+// SoundfontUsage counts, per soundfont filename, how many saved mixes bind it to
+// a channel. A mix stores a cross-font instrument as {"ch":{"<g>":{"op":{"f":
+// "<file>"}}}}, so a font is "in use" when any song's shared mix — or any user's
+// personal one — names it. Malformed blobs are skipped rather than failing the
+// whole count: this feeds a UI hint, not a decision.
+func (s *Store) SoundfontUsage() (map[string]int, error) {
+	type mixDoc struct {
+		Ch map[string]struct {
+			Op *struct {
+				F string `json:"f"`
+			} `json:"op"`
+		} `json:"ch"`
+	}
+	out := map[string]int{}
+	count := func(blob string) {
+		if blob == "" {
+			return
+		}
+		var d mixDoc
+		if json.Unmarshal([]byte(blob), &d) != nil {
+			return
+		}
+		seen := map[string]bool{} // one mix counts a font once, not per channel
+		for _, ch := range d.Ch {
+			if ch.Op != nil && ch.Op.F != "" && !seen[ch.Op.F] {
+				seen[ch.Op.F] = true
+				out[ch.Op.F]++
+			}
+		}
+	}
+	for _, q := range []string{
+		`SELECT midi_mix FROM songs WHERE midi_mix != ''`,
+		`SELECT mix FROM user_midi_mix WHERE mix != ''`,
+	} {
+		rows, err := s.db.Query(q)
+		if err != nil {
+			return out, err
+		}
+		for rows.Next() {
+			var blob string
+			if err := rows.Scan(&blob); err == nil {
+				count(blob)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return out, err
+		}
+	}
+	return out, nil
+}

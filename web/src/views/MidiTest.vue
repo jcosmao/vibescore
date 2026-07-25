@@ -14,6 +14,29 @@ import { createAuditioner } from '../midiPlayer.js'
 const sf = ref({ present: false, selected: '', files: [] })
 const sfBusy = ref(false)
 const convertSf2 = ref(true)
+// libvorbis -q:a for the .sf2 -> .sf3 pass. Higher is cleaner and bigger; the
+// jump from 5 to 7 roughly doubles the file for a difference most people will
+// not hear over a phone, which is the point of compressing at all.
+const sfQuality = ref(5)
+const SF_QUALITIES = [
+  { q: 2, label: '2 — smallest' },
+  { q: 5, label: '5 — balanced' },
+  { q: 7, label: '7 — high' },
+  { q: 10, label: '10 — near-lossless' },
+]
+function fmtSize(bytes) {
+  if (!bytes) return ''
+  return bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + ' MB' : Math.round(bytes / 1e3) + ' kB'
+}
+// How a font is being used: the global default renders every song; an override
+// count is the number of saved mixes that pin it to a channel.
+function usageOf(f) {
+  const n = (sf.value.used || {})[f] || 0
+  const out = []
+  if (f === sf.value.selected) out.push('default')
+  if (n) out.push(n + (n > 1 ? ' overrides' : ' override'))
+  return out
+}
 const sfJobs = ref([])
 let jobPoll = null
 async function refreshSf() {
@@ -39,7 +62,7 @@ async function onUpload(e) {
   if (!f) return
   sfBusy.value = true
   try {
-    const r = await uploadSoundfont(f, convertSf2.value)
+    const r = await uploadSoundfont(f, convertSf2.value, sfQuality.value)
     await refreshSf()
     if (r && r.converting) pollJobs()
   } catch (err) { alert(String(err)) } finally { sfBusy.value = false }
@@ -157,7 +180,9 @@ onUnmounted(() => { if (jobPoll) clearInterval(jobPoll); if (aud) aud.destroy();
           <label class="rad">
             <input type="radio" name="defsf" :value="f" :checked="f === sf.selected" @change="onSelectDefault" />
             <span>{{ f }}</span>
-            <span v-if="f === sf.selected" class="badge">default</span>
+            <span class="sf-size">{{ fmtSize((sf.sizes || {})[f]) }}</span>
+            <span v-for="u in usageOf(f)" :key="u" class="badge" :class="{ dim: u !== 'default' }">{{ u }}</span>
+            <span v-if="!usageOf(f).length" class="badge unused" title="Not the default and not pinned by any saved mixer setup">unused</span>
           </label>
           <input class="sf-tags" type="text" :value="tagsOf(f)" placeholder="tags (comma-separated)…"
             title="Tags — searchable in the song mixer's instrument picker"
@@ -177,6 +202,11 @@ onUnmounted(() => { if (jobPoll) clearInterval(jobPoll); if (aud) aud.destroy();
         <label class="btn" :class="{ busy: sfBusy }">Upload .sf2/.sf3/.dls
           <input type="file" accept=".sf2,.sf3,.dls" @change="onUpload" hidden /></label>
         <label class="chk"><input type="checkbox" v-model="convertSf2" /> Compress .sf2 → .sf3 (background)</label>
+        <label class="chk" v-if="convertSf2">Quality
+          <select v-model.number="sfQuality" title="libvorbis quality for the .sf3 samples">
+            <option v-for="o in SF_QUALITIES" :key="o.q" :value="o.q">{{ o.label }}</option>
+          </select>
+        </label>
       </div>
       <ul class="jobs" v-if="sfJobs.length">
         <li v-for="j in sfJobs" :key="j.name + j.started" :class="j.state">
@@ -230,6 +260,11 @@ h2 { color: var(--accent); }
 .sf-row .sf-tags:focus { border-color: var(--accent); outline: none; }
 .rad { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .badge { font-size: 11px; color: var(--accent); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; }
+/* override count: real information, but the default is the one that matters */
+.badge.dim { color: var(--fg); opacity: .75; }
+/* a font nothing points at — the candidate for deletion, so say it quietly */
+.badge.unused { color: var(--muted); opacity: .6; }
+.sf-size { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .btn { padding: 6px 12px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
 .btn.busy { opacity: 0.6; pointer-events: none; }
 .chk { font-size: 13px; }
