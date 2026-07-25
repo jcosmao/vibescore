@@ -649,6 +649,12 @@ export function createMidi(pb) {
       try { await ensureMidi() } catch (e) { midiErr.value = String(e?.message || e) }
       refreshMidiChannels()
     }
+    // VU taps follow the panel: the levels are only read while it is open, and
+    // 16 analysers pulling audio every quantum is not free — least of all on
+    // Firefox, where per-node cost is what separates it from Chrome.
+    if (pb.midiPlayer && pb.midiPlayer.setMetering) {
+      pb.midiPlayer.setMetering(pb.cfgOpen.value && pb.source.value === 'midi')
+    }
   })
 
   // apply a speed factor (1 = original) to the MIDI tempo too, so tempo
@@ -727,6 +733,10 @@ export function createMidi(pb) {
       // settings to the fresh player.
       applyMidiMixData(pb.props.song && pb.props.song.midi_mix)
       pushMasterFx()
+      // A fresh player starts with its VU taps unpatched; if the mixer is
+      // already open (song swap, soundfont change) the watcher above will not
+      // fire, so seed it from the current state or the meters stay dead.
+      pb.midiPlayer.setMetering(pb.cfgOpen.value && pb.source.value === 'midi')
       pb.midiPlayer.setTranspose((pb.props.song && pb.props.song.transpose) || 0) // match the chart
       midiDur.value = pb.midiPlayer.duration
       midiBpm.value = pb.midiPlayer.midiBpm || 120

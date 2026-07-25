@@ -226,7 +226,22 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     analysers.push(a)
     levelBufs.push(new Float32Array(a.fftSize))
   }
-  try { synth.connectIndividualOutputs(analysers) } catch { /* metering optional */ }
+  // Patched in only while the mixer is on screen. These 16 taps are pure
+  // visualisation — channelLevel is read from the clock ONLY when the mixer
+  // panel is open — but connected they pull audio every render quantum for the
+  // life of the engine. That matters because per-node overhead is where Firefox
+  // is far more expensive than Chrome, and the stutter reported is Firefox-only
+  // on a phone where Chrome is fine. Disconnecting cannot click: nothing here
+  // is in the audible path.
+  let metering = false
+  function setMetering(on) {
+    if (on === metering) return
+    try {
+      if (on) synth.connectIndividualOutputs(analysers)
+      else synth.disconnectIndividualOutputs(analysers)
+      metering = on
+    } catch { /* metering optional */ }
+  }
   // The worklet's per-channel outputs WRAP modulo 16 (channel 21 sums into
   // output 5), so an analyser meters its channel PLUS every +16k sibling from
   // a secondary MIDI port (created by channel separation). For those colliding
@@ -737,6 +752,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     // a perceptual (sqrt) curve. Channels whose worklet output collides with a
     // modulo-16 sibling (secondary-port channels and their <16 twins) use the
     // event-driven level instead — their analyser would show BOTH channels.
+    setMetering,
     channelLevel(g) {
       if (vuCollide.has(g)) {
         const s = evtLevel.get(g)
