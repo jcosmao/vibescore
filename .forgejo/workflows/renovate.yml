@@ -49,6 +49,9 @@ jobs:
             console.log("token:    " + (tok ? tok.length + " chars" : "MISSING"))
             if (!ep) { console.error("RENOVATE_ENDPOINT is empty — is github.server_url set on this runner?"); process.exit(1) }
             if (!tok) { console.error("RENOVATE_TOKEN is empty — add the secret in Settings -> Actions -> Secrets."); process.exit(1) }
+            // A token pasted with a trailing newline still looks present but
+            // breaks the Authorization header, which reads as a plain 401.
+            if (tok !== tok.trim()) { console.error("RENOVATE_TOKEN has leading/trailing whitespace — re-paste it without the newline."); process.exit(1) }
             fetch(ep.replace(/\/$/, "") + "/user", { headers: { Authorization: "token " + tok } })
               .then(async (r) => {
                 const body = await r.text()
