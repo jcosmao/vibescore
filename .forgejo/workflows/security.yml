@@ -76,7 +76,15 @@ jobs:
         with:
           # --skip-git was removed in osv-scanner v2 (it no longer scans git
           # commit history by default), so it's dropped here.
+          #
+          # --no-call-analysis go: OSV-Scanner otherwise shells out to
+          # govulncheck for Go reachability, which hits the same GOTOOLCHAIN=local
+          # wall as the go job did and makes the whole step exit 127 even when
+          # the scan itself found nothing. The go job runs govulncheck properly
+          # (with GOTOOLCHAIN=auto), so this pass was only duplicating it.
           scan-args: |-
+            --no-call-analysis
+            go
             --recursive
             ./
 
@@ -90,8 +98,11 @@ jobs:
       # runner), so it failed with "trivy: command not found" and the scan never
       # happened. A pinned release tarball is one fetch and removes the guesswork.
       - name: Install Trivy
+        # Pinned, and checked against the published assets rather than guessed:
+        # the previous value (0.58.1) was never released and the download 404'd.
+        # Asset name is trivy_<version>_Linux-64bit.tar.gz, no leading v.
         env:
-          TRIVY_VERSION: "0.58.1"
+          TRIVY_VERSION: "0.73.0"
         run: |
           set -eu
           curl -fsSL -o /tmp/trivy.tgz \
