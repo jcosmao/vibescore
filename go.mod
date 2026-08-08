@@ -1,5 +1,9 @@
 module vibescore
 
+// Patch-level on purpose: govulncheck reads this to know which stdlib fixes we
+// are asserting. Relaxing it to "1.26" made it assume 1.26.0 and report six
+// standard-library vulnerabilities that our actual toolchain already fixes. CI
+// must therefore be allowed to fetch this toolchain (GOTOOLCHAIN=auto).
 go 1.26.5
 
 require (
@@ -18,10 +22,10 @@ require (
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/valyala/bytebufferpool v1.0.0 // indirect
 	github.com/valyala/fasttemplate v1.2.2 // indirect
-	golang.org/x/crypto v0.52.0 // indirect
-	golang.org/x/net v0.55.0 // indirect
-	golang.org/x/sys v0.45.0 // indirect
-	golang.org/x/text v0.37.0 // indirect
+	golang.org/x/crypto v0.54.0 // indirect
+	golang.org/x/net v0.56.0 // indirect
+	golang.org/x/sys v0.47.0 // indirect
+	golang.org/x/text v0.40.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 	modernc.org/libc v1.72.3 // indirect
 	modernc.org/mathutil v1.7.1 // indirect

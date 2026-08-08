@@ -16,6 +16,14 @@ jobs:
   # --- Go: known-vuln scan (reachable CVEs) + SAST + lint --------------------
   go:
     runs-on: docker
+    # The runner image ships its own Go, and GOTOOLCHAIN=local forbids fetching
+    # another — so a go.mod asking for a later patch release fails outright
+    # ("go.mod requires go >= 1.26.5 (running go 1.26.2)") and every Go check
+    # below is skipped rather than run. The directive is patch-level on purpose:
+    # it is what tells govulncheck which stdlib fixes we are asserting, and
+    # loosening it made it report six stdlib vulnerabilities we do not have.
+    env:
+      GOTOOLCHAIN: auto
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -77,18 +85,29 @@ jobs:
     runs-on: docker
     steps:
       - uses: actions/checkout@v4
+      # Installed directly rather than through trivy-action: that action assumes
+      # the binary is already on PATH (its setup step does not run on this
+      # runner), so it failed with "trivy: command not found" and the scan never
+      # happened. A pinned release tarball is one fetch and removes the guesswork.
+      - name: Install Trivy
+        env:
+          TRIVY_VERSION: "0.58.1"
+        run: |
+          set -eu
+          curl -fsSL -o /tmp/trivy.tgz \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          tar -xzf /tmp/trivy.tgz -C /tmp trivy
+          install -m 0755 /tmp/trivy /usr/local/bin/trivy
+          trivy --version
       - name: Trivy filesystem + secret scan
-        uses: https://github.com/aquasecurity/trivy-action@v0.28.0
-        with:
-          scan-type: fs
-          scanners: vuln,secret,misconfig
-          severity: HIGH,CRITICAL
-          exit-code: "1"
-          ignore-unfixed: true
-          # Disable the DB cache: the runner image lacks zstd, so the cache step
-          # only logs a noisy "zstd not found" debug line and falls back anyway.
-          # Runs are rare here, so re-fetching the trivy DB each time is fine.
-          cache: false
+        run: |
+          trivy fs \
+            --scanners vuln,secret,misconfig \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --exit-code 1 \
+            --no-progress \
+            .
 
   # --- Dockerfile lint (unpinned base, root user, bad practices) ------------
   hadolint:

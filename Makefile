@@ -82,7 +82,14 @@ security-go:
 	$(GOBIN)/gosec -severity medium -confidence medium -exclude=G115 ./...
 	@command -v $(GOBIN)/golangci-lint >/dev/null || go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
 	$(GOBIN)/golangci-lint run
-	@if command -v osv-scanner >/dev/null; then osv-scanner -r --skip-git .; else echo "osv-scanner not installed, skip (install: go install github.com/google/osv-scanner/cmd/osv-scanner@latest)"; fi
+	@# The two lockfiles by name rather than a recursive scan: --skip-git is gone
+	@# in v2, and .claude/worktrees holds detached checkouts whose stale go.mod
+	@# would swamp the report with findings from code that is not this branch.
+	@# CI scans recursively instead — it has no worktrees. Exceptions live in
+	@# osv-scanner.toml, which the scanner picks up on its own.
+	@if [ -x "$(GOBIN)/osv-scanner" ]; then $(GOBIN)/osv-scanner ./go.mod ./web/package-lock.json; \
+	elif command -v osv-scanner >/dev/null; then osv-scanner ./go.mod ./web/package-lock.json; \
+	else echo "osv-scanner not installed, skip (install: go install github.com/google/osv-scanner/cmd/osv-scanner@latest)"; fi
 
 security-web:
 	cd web && npm ci && npm audit --audit-level=high

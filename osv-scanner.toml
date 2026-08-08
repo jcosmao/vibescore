@@ -1,0 +1,16 @@
+# OSV-Scanner exceptions.
+#
+# Only for advisories with NO fixed version available. Anything with a fix gets
+# the upgrade instead — see the x/net and x/text bumps that came in with this
+# file.
+
+[[IgnoredVulns]]
+id = "GO-2026-5932"
+ignoreUntil = 2026-11-01
+reason = """
+golang.org/x/crypto, no fixed version published as of 0.54.0 (the latest), so
+there is nothing to upgrade to. It reaches us only as an indirect dependency,
+and govulncheck — which unlike OSV-Scanner follows reachability — reports the
+package as required but not called by any of our code. Revisit at the date
+above, or sooner if a fixed release lands.
+"""
