@@ -41,7 +41,7 @@ const props = defineProps({
   myNote: { type: String, default: '' }, // the caller's private note (per-user pref)
   publicToken: { type: String, default: '' }, // set in the public read-only share view
 })
-const emit = defineEmits(['changed', 'save-note', 'save-my-note'])
+const emit = defineEmits(['changed', 'save-note', 'save-my-note', 'transpose'])
 
 // In the public share view everything is strictly read-only, regardless of the
 // (possibly fail-open) global auth state.
@@ -356,6 +356,19 @@ function activeChipIdx(cell) {
 const curFn = () => songCur.value
 const songCurText = computed(() => fmtTime(songCur.value))
 const songDurText = computed(() => fmtTime(songDur.value))
+
+// Transposition lives on the transport, beside the tempo: both are things you
+// reach for mid-practice, and both shift what you hear. The value itself stays
+// owned by the view (it persists it and the global player reads the same
+// object), so this only asks.
+const transposeNow = computed(() => (props.song && props.song.transpose) || 0)
+function shiftTranspose(d) {
+  emit('transpose', Math.max(-11, Math.min(11, transposeNow.value + d)))
+}
+// Transposing while the tab is open would leave it showing frets in the file's
+// key with no way back to it — the Tab button is disabled from here on. Close
+// it rather than stranding the reader on a view that is now wrong.
+watch(transposeNow, (n) => { if (n !== 0 && tabMode.value) tabMode.value = false })
 
 // The chip the playhead sits on, as a "<bar>:<index>" string. This exists to be
 // COARSE: activeChipIdx reads playheadFrac, which ticks every animation frame,
@@ -1044,7 +1057,9 @@ function tokenizeRow(row) {
     </label>
     <span v-if="meta.has_tab" class="segtoggle seg-view" title="View">
       <button :class="{ on: !tabMode }" @click="tabMode && toggleTab()">♪ Chords</button>
-      <button :class="{ on: tabMode }" @click="!tabMode && toggleTab()">
+      <button :class="{ on: tabMode }" :disabled="transposeNow !== 0"
+        :title="transposeNow !== 0 ? 'Indisponible sous transposition : la transposition déplace les accords et la lecture, pas les cases de la tablature — elles resteraient dans la tonalité du fichier. Remets la transposition à 0 pour y revenir.' : 'Tablature'"
+        @click="!tabMode && transposeNow === 0 && toggleTab()">
         <svg class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <line x1="3" y1="7" x2="21" y2="7" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="17" x2="21" y2="17" />
           <circle cx="9" cy="7" r="1.7" fill="currentColor" stroke="none" /><circle cx="15" cy="12" r="1.7" fill="currentColor" stroke="none" />
@@ -1066,6 +1081,15 @@ function tokenizeRow(row) {
         </svg>
       </IconToggle>
       <TempoStepper v-model:tempo="tempo" :base="tempoBase" />
+      <!-- transposition: same shape as the tempo stepper, right beside it -->
+      <span class="tpsec" :class="{ on: transposeNow !== 0 }">
+        <button class="tpbtn" :disabled="!cw" @click="shiftTranspose(-1)" title="Transpose down a semitone">−</button>
+        <span class="tpval" :title="transposeNow ? 'Click to reset' : 'Transposition (semitones)'"
+          @click="transposeNow && emit('transpose', 0)">
+          <span class="tplbl">key</span>{{ transposeNow > 0 ? '+' + transposeNow : transposeNow }}
+        </span>
+        <button class="tpbtn" :disabled="!cw" @click="shiftTranspose(1)" title="Transpose up a semitone">+</button>
+      </span>
       <!-- global, pitch-preserving speed presets. Original = 1×. -->
       <span class="tempotabs">
         <button v-for="(t, ti) in tabs" :key="t.id" class="ttab" :class="{ on: activeVariant === t.id }"
@@ -1175,12 +1199,6 @@ function tokenizeRow(row) {
         <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
         <line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
       </svg>accordage {{ tuningNotice }}
-    </span>
-    <span v-if="transposed" class="tabwarn" title="La transposition ne déplace pas les cases : sous transposition, la tablature reste dans la tonalité du fichier et seule la grille d'accords est juste.">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
-        <line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
-      </svg>tablature non transposée
     </span>
     <span v-if="tabLoading" class="muted small">loading…</span>
     <span v-if="tabErr" class="muted small taberr">{{ tabErr }}</span>
@@ -1883,6 +1901,26 @@ h3.fold.open .caret { transform: rotate(90deg); }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .secstrip .tabwarn { color: #fbbf24; }
 }
+
+/* Transposition stepper, deliberately shaped like the tempo one it sits next to
+   — same 24px square buttons, same tabular readout — so the pair reads as one
+   group of "things that change what you hear". */
+.tpsec { display: inline-flex; align-items: center; gap: 4px; color: var(--fg); }
+.tpsec .tpbtn {
+  width: 24px; height: 24px; padding: 0; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--fg);
+  font-size: 16px; line-height: 1; cursor: pointer;
+}
+.tpsec .tpbtn:hover:not(:disabled) { background: var(--border); }
+.tpsec .tpbtn:disabled { opacity: .4; cursor: not-allowed; }
+.tpsec .tpval {
+  min-width: 52px; text-align: center; padding: 3px 6px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--bg);
+  font-variant-numeric: tabular-nums; font-size: 13px; white-space: nowrap;
+}
+.tpsec.on .tpval { color: var(--accent); border-color: var(--accent); cursor: pointer; }
+.tpsec .tplbl { font-size: 10px; color: var(--muted); margin-right: 3px; text-transform: uppercase; letter-spacing: .04em; }
+.tpsec.on .tplbl { color: inherit; opacity: .7; }
 
 /* annotations */
 .bar.annotated {

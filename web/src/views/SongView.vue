@@ -20,14 +20,6 @@ const loading = ref(true)
 const error = ref('')
 const sheet = ref(null)
 
-const transpose = computed(() => (song.value && song.value.transpose) || 0)
-// What a transposition does NOT reach: the tablature. Transposing shifts the
-// chord names and the playback, but the fret numbers are the ones from the
-// file and stay put — so under a transposition the tab is simply wrong, and
-// only the chord grid can be trusted. No capo advice here: a capo would move
-// the frets, which is exactly what the tab does not do.
-const transposeWarn = computed(() => (transpose.value ? 'tablature non transposée' : ''))
-
 function addNote() { sheet.value?.startNote() }
 function addMyNote() { sheet.value?.startMyNote() }
 
@@ -97,11 +89,8 @@ async function setTransposeLocal(n) {
     error.value = String(e)
   }
 }
-function shift(delta) {
-  if (!song.value) return
-  setTransposeLocal(Math.max(-11, Math.min(11, transpose.value + delta)))
-}
-function resetTranspose() { setTransposeLocal(0) }
+// The stepper itself lives on the transport now (beside the tempo, where you
+// reach for it while playing); this view still owns the value and persists it.
 
 // Re-parse this one song (drop its JSON cache), e.g. to pick up converter changes
 // without a full reindex.
@@ -188,19 +177,6 @@ async function rejectPreview() {
         @click="toggleStar()"
         :title="starred ? 'Remove from your starred songs' : 'Add to your starred songs'"
       >{{ starred ? '★' : '☆' }}</span>
-      <span class="transpose">
-        <button @click="shift(-1)" title="Transpose down">−</button>
-        <span class="amt" :class="{ on: transpose !== 0 }" @click="resetTranspose()" title="Reset">
-          {{ transpose > 0 ? '+' + transpose : transpose }}
-        </span>
-        <button @click="shift(1)" title="Transpose up">+</button>
-        <span v-if="transposeWarn" class="tpwarn"
-          title="La transposition déplace les accords et la lecture, pas les cases de la tablature : sous transposition, seule la grille d'accords est juste.">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
-            <line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
-          </svg>{{ transposeWarn }}</span>
-      </span>
       <span class="top-actions">
         <button v-if="!song.note" class="ico" @click="addNote" :disabled="!auth.canWrite" :title="auth.canWrite ? 'Add a shared note' : 'Read-only access'">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -255,6 +231,7 @@ async function rejectPreview() {
       @changed="load(id)"
       @save-note="saveNote"
       @save-my-note="saveMyNote"
+      @transpose="setTransposeLocal"
     />
   </template>
 </template>
@@ -276,36 +253,12 @@ async function rejectPreview() {
    the page layout and zoom the whole app out */
 @media (max-width: 640px) {
   .song-title { flex-wrap: wrap; gap: 8px; }
-  .transpose { margin-left: 0; }
-}
+  }
 .song-title h1 { margin: 0; }
 .star { cursor: pointer; color: var(--muted); font-size: 24px; line-height: 1; }
 .star:hover, .star.on { color: var(--accent); }
-.star.disabled, .transpose .amt.disabled { opacity: .4; cursor: not-allowed; }
-.transpose button:disabled, .top-actions .ico:disabled { opacity: .4; cursor: not-allowed; }
-.transpose { display: flex; align-items: center; gap: 6px; margin-left: auto; }
-/* the tab is not transposed — a warning, so no pill: a pill next to the track
-   toggles reads as one more toggle */
-.tpwarn {
-  display: inline-flex; align-items: center; gap: 4px;
-  font-size: 11px; font-weight: 600; white-space: nowrap;
-  color: #b45309;
-}
-.tpwarn svg { width: 13px; height: 13px; flex: none; }
-:root[data-theme="dark"] .tpwarn { color: #fbbf24; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .tpwarn { color: #fbbf24; }
-}
-.transpose button {
-  width: 28px; height: 28px; padding: 0; font-size: 16px; line-height: 1;
-}
-.transpose .amt {
-  min-width: 28px; text-align: center; font-variant-numeric: tabular-nums;
-  color: var(--muted); cursor: pointer; font-weight: 600;
-}
-.transpose .amt.on { color: var(--accent); }
+.star.disabled { opacity: .4; cursor: not-allowed; }
 
-.transpose { margin-left: auto; }
 .top-actions { display: flex; gap: 8px; }
 .top-actions .ico {
   display: inline-flex; align-items: center; justify-content: center;
