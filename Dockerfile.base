@@ -69,3 +69,8 @@ ENV HOME=/tmp \
     MSCORE=/usr/local/bin/mscore-convert
 
 RUN useradd -r -m -d /home/app app && mkdir -p /data && chown app:app /data
+
+# Default to the unprivileged user, so anything built FROM this image is
+# non-root unless it deliberately says otherwise. The app image steps back to
+# root for the one COPY that writes into /usr/local/bin, then returns here.
+USER app

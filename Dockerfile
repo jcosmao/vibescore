@@ -29,6 +29,9 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /vibescore ./cmd/server
 # The base rarely changes, so app rebuilds don't re-download/extract MuseScore.
 # Build it once: docker build -f Dockerfile.base -t jcosmao/vibescore-base .
 FROM ${BASE_IMAGE}
+# The base image already drops to `app`; /usr/local/bin is root-owned, so take
+# root back for the copy and hand it straight back below.
+USER root
 COPY --from=build /vibescore /usr/local/bin/vibescore
 # Soundfonts (.sf2/.sf3) are uploaded via the UI to /data/soundfonts (PVC).
 # HOME / QT_QPA_PLATFORM / XDG_RUNTIME_DIR / MSCORE come from the base image.
