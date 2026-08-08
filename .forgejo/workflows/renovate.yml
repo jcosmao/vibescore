@@ -36,5 +36,37 @@ jobs:
       RENOVATE_REPOSITORIES: ${{ github.repository }}
       LOG_LEVEL: ${{ github.event.inputs.logLevel || 'info' }}
     steps:
+      # Renovate reports a bare "Authentication failure" and exits, which does
+      # not say whether the token is missing, expired, or simply being sent to
+      # the wrong host. This asks the API who we are first, and says which.
+      # The token itself is never printed — only whether one arrived.
+      - name: Check the token reaches the API
+        run: |
+          node -e '
+            const ep = process.env.RENOVATE_ENDPOINT || ""
+            const tok = process.env.RENOVATE_TOKEN || ""
+            console.log("endpoint: " + (ep || "(empty)"))
+            console.log("token:    " + (tok ? tok.length + " chars" : "MISSING"))
+            if (!ep) { console.error("RENOVATE_ENDPOINT is empty — is github.server_url set on this runner?"); process.exit(1) }
+            if (!tok) { console.error("RENOVATE_TOKEN is empty — add the secret in Settings -> Actions -> Secrets."); process.exit(1) }
+            fetch(ep.replace(/\/$/, "") + "/user", { headers: { Authorization: "token " + tok } })
+              .then(async (r) => {
+                const body = await r.text()
+                if (r.ok) {
+                  let who = body
+                  try { who = JSON.parse(body).login } catch {}
+                  console.log("authenticated as: " + who)
+                  return
+                }
+                console.error("GET " + ep + "/user -> HTTP " + r.status)
+                console.error(r.status === 401
+                  ? "the token is rejected: expired, revoked, or not a token for this instance"
+                  : r.status === 404
+                    ? "no API there: check RENOVATE_ENDPOINT points at the Forgejo root + /api/v1"
+                    : body.slice(0, 300))
+                process.exit(1)
+              })
+              .catch((e) => { console.error("cannot reach " + ep + ": " + e.message); process.exit(1) })
+          '
       - name: Run Renovate
         run: renovate
