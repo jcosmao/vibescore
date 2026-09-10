@@ -429,7 +429,11 @@ export function createBacking(pb) {
   async function startBacking() {
     const epoch = ++pb.playEpoch // invalidate any other in-flight start
     const bar = pb.hasLoop.value ? pb.loopStart.value : pb.startBar.value
-    let t0 = bar ? Math.max(0, pb.indexToTime(Math.max(0, pb.idxOfBar(bar)))) : 0
+    // "From the top" is where the GRID starts, not audio zero: bar 1 can be
+    // pinned later in the file by a start marker, and starting at 0 then played
+    // whatever runs before the music (count-in included) as if it were bar 1.
+    const topT = Math.max(0, pb.indexToTime(0))
+    let t0 = bar ? Math.max(0, pb.indexToTime(Math.max(0, pb.idxOfBar(bar)))) : topT
     // an explicit seek while stopped (ruler / transport click) wins over the
     // bar-quantized start — resume exactly where the user pointed.
     if (!pb.hasLoop.value && pb.pausedAt > 0) t0 = pb.pausedAt
@@ -443,9 +447,11 @@ export function createBacking(pb) {
     if (!pb.playing.value) return // user hit stop while loading
     // abandoned while decoding (stop / source switch / another start)
     if (epoch !== pb.playEpoch || pb.source.value !== 'track') return
-    // count-in only from the very top — a mid-song start (or paused resume) has
-    // t0 > 0 and begins straight away.
-    pb.runCountIn((downbeat) => { if (epoch === pb.playEpoch && pb.playing.value) playFrom(t0, downbeat) }, t0 <= 0.05)
+    // count-in only from the very top — a mid-song start (or paused resume)
+    // begins straight away. Measured against the grid's own start, so a song
+    // whose bar 1 sits at 5s still gets its count-in.
+    pb.runCountIn((downbeat) => { if (epoch === pb.playEpoch && pb.playing.value) playFrom(t0, downbeat) },
+      Math.abs(t0 - topT) <= 0.05)
   }
   function loopBacking() {
     if (!pb.playing.value) return
