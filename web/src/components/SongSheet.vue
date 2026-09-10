@@ -238,6 +238,10 @@ const chordEntries = computed(() => {
 })
 const overriddenSet = computed(() => new Set(view.value.chord_overrides || []))
 
+// Colour key for the tab legend: what each --deg-N paints, as the interval it
+// marks in the chord under the note (b3 shares 3's colour, b7 shares 7's).
+const DEG_KEY = ['R', '2', '3', '4', '5', '6', '7']
+
 // Diatonic chords (I..VII) of the song key, for the scale strip at the top.
 const scaleChords = computed(() => diatonicChords(meta.value.key))
 
@@ -1211,12 +1215,16 @@ function tokenizeRow(row) {
     </span>
     <span v-if="tabLoading" class="muted small">loading…</span>
     <span v-if="tabErr" class="muted small taberr">{{ tabErr }}</span>
-    <!-- how to read the tab: symbol key, pushed to the right of the track tags -->
+    <!-- how to read the tab, pushed to the right of the track tags: first the
+         colour key (what each degree of the chord is painted), then the symbol
+         key (struck / held / muted) -->
     <span class="tablegend muted small">
+      <span class="degkey" title="Colour of a note = what it plays against the chord under it">
+        <b v-for="(d, di) in DEG_KEY" :key="di" class="lgd" :style="{ '--c': 'var(--deg-' + di + ')' }">{{ d }}</b>
+      </span>
       <span><b class="lgf">3</b> played</span>
       <span><b class="lgf tied">3</b> tied</span>
       <span><b class="lgf dead">x</b> dead</span>
-      <span class="lgdeg">colour = degree in the chord</span>
     </span>
   </div>
     <div class="secstrip metrorow" v-if="metronome">
@@ -1691,14 +1699,16 @@ function tokenizeRow(row) {
 .secstrip .tablegend .lgf { font-style: normal; width: 18px; height: 18px; border-radius: 50%;
   display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; line-height: 1;
   background: var(--deg-0); color: var(--dot-ink); font-variant-numeric: tabular-nums; }
+/* colour key: one small dot per degree colour, labelled with its interval */
+.secstrip .tablegend .degkey { display: inline-flex; align-items: center; gap: 3px; }
+.secstrip .tablegend .lgd { width: 16px; height: 16px; border-radius: 50%; font-style: normal;
+  display: inline-grid; place-items: center; font-size: 9px; font-weight: 700; line-height: 1;
+  background: var(--c); color: var(--dot-ink); }
 /* not struck: hollow ring, like the staff */
 .secstrip .tablegend .lgf.tied { background: color-mix(in srgb, var(--deg-0) 20%, var(--bg));
   border: 2px solid var(--deg-0); color: var(--deg-0); }
 .secstrip .tablegend .lgf.dead { background: color-mix(in srgb, var(--muted) 20%, var(--bg));
   border: 2px solid var(--muted); color: var(--muted); }
-.secstrip .tablegend .lgdeg { display: inline-flex; align-items: center; }
-.secstrip .tablegend .lgdeg::before { content: ''; width: 10px; height: 10px; border-radius: 50%;
-  margin-right: 5px; background: linear-gradient(90deg, var(--deg-0), var(--deg-3), var(--deg-6)); }
 
 .barchords {
   display: grid;

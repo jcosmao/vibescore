@@ -47,12 +47,22 @@ aligned above the lyrics — all colored by scale degree.
     same per-degree palette as the chords, with the **root in red** as the
     landmark (a bar with no chord repeats the previous one, as on the sheet).
     Notes that are not struck read as hollow rings: a **tied** (held) note in
-    its colour, a **muted** note as a grey `x`. The playhead line passes behind
-    the dots;
+    its colour, a **muted** note as a grey `x`. Hovering a note names the pitch
+    it sounds and what it is in that chord (`G#4 · b3 of Em`), the strip above
+    carries the colour key (`R 2 3 4 5 6 7`), and the playhead line passes
+    behind the dots;
+  - the **rhythm lane** under the staff spells the written value of every beat:
+    stems with beams or flags for eighths, sixteenths and thirty-seconds, an
+    augmentation dot for dotted values, a hollow head for half and whole notes,
+    a `3` over each triplet group, and the matching rest glyph where nothing is
+    struck. Guitar Pro gives only a duration, so the value, the dot and the
+    tuplet are derived from it (0.75 quarter = dotted eighth, a third of one =
+    triplet eighth);
   - the **chord diagrams** (scale strip, song chords, hover popover) use the
     same dots: each pressed fret is labelled by its interval in that chord
     (`R`, `3`, `5`, `b7`…) and colored to match, the open-string marker takes
-    its note's color, and the card border keeps the chord's degree in the key;
+    its note's color, a shape up the neck is marked by its starting fret as a
+    bare bold number, and the card border keeps the chord's degree in the key;
   - chords aligned to the changes above the lyrics.
 - **Playback**: tunable synth bass (presets), a real **backing track** synced
   to the bar grid, metronome, auto-scroll, a floating mini-transport that stays

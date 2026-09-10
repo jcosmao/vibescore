@@ -20,7 +20,9 @@ const props = defineProps({
 })
 
 // 20px per string (was 16x18) so a numbered r8 dot fits between the fret lines.
-const W = 20, H = 20, padX = 18, padY = 16, nf = 5
+// padX is also the left gutter the starting-fret number is drawn in — 22px so a
+// two-digit bold number ("12") sits inside the SVG instead of being clipped.
+const W = 20, H = 20, padX = 22, padY = 16, nf = 5
 const R = 8
 
 const geom = computed(() => {
@@ -77,7 +79,9 @@ const degColor = (d) => (d >= 0 ? `var(--deg-${d})` : 'var(--muted)')
     <div v-if="!geom" class="muted">—</div>
     <svg v-else :width="geom.width" :height="geom.height">
       <rect v-if="geom.start === 1" :x="padX" :y="padY" :width="geom.gridRight - padX" height="3" fill="currentColor" />
-      <text v-else :x="padX - 4" :y="padY + H * 0.72" fill="currentColor" font-size="9" text-anchor="end">{{ geom.start }}fr</text>
+      <!-- shape up the neck: the starting fret as a bare bold number -->
+      <text v-else :x="padX - 6" :y="padY + H * 0.78" fill="currentColor" font-size="11"
+        font-weight="700" text-anchor="end">{{ geom.start }}</text>
       <line v-for="(y, i) in geom.hLines" :key="'h' + i" :x1="padX" :y1="y" :x2="geom.gridRight" :y2="y" stroke="#555" />
       <line v-for="(x, i) in geom.vLines" :key="'v' + i" :x1="x" :y1="padY" :x2="x" :y2="padY + nf * H" stroke="#555" />
       <template v-for="(m, i) in geom.markers" :key="'m' + i">

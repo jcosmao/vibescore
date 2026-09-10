@@ -7,7 +7,7 @@
 // across the current bar driven by the playback head. GP string index 0 is the
 // LOWEST string (drawn at the bottom).
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
-import { chordToneDegreeIndex } from '../music.js'
+import { chordToneDegreeIndex, chordToneLabel } from '../music.js'
 
 const props = defineProps({
   tracks: { type: Array, default: () => [] }, // selected track objects (.tuning, .beats)
@@ -112,6 +112,20 @@ function noteDegColor(bar, layer, beat, n) {
   const i = chordToneDegreeIndex(chordAt(bar.idx, beat.start / bar.len), tun[n.string] + n.fret)
   return i >= 0 ? `var(--deg-${i})` : 'var(--muted)'
 }
+// Hover text for a note: the pitch it sounds and what that pitch is in the chord
+// under it ("G#4 · b3 of Em"). Native title — the tab holds a thousand notes, so
+// a real popover per note would cost far more than it is worth here.
+function noteTitle(bar, layer, beat, n) {
+  const tun = layer.tuning || []
+  if (n.dead) return 'muted'
+  if (n.string >= tun.length) return ''
+  const midi = tun[n.string] + n.fret
+  const pitch = noteName(midi) + (Math.floor(midi / 12) - 1)
+  const chord = chordAt(bar.idx, beat.start / bar.len)
+  const label = chordToneLabel(chord, midi)
+  const tie = n.tie ? ' (tied)' : ''
+  return label ? `${pitch} · ${label} of ${chord}${tie}` : pitch + tie
+}
 function beatLeft(bar, beat) { return Math.min(98, (beat.start / bar.len) * 100) }
 // Beat-subdivision gridline positions (%) inside a bar: one per quarter note,
 // excluding the barlines at 0 and end. Reads the bar's total length in quarters.
@@ -123,15 +137,33 @@ function beatLines(bar) {
 }
 function stringTop(s) { return ((staffStrings.value - 1 - s) + 0.5) / staffStrings.value * 100 }
 
-// --- rhythm lane (UG-style): stems + beams grouped per beat ---------------- //
-// Number of beams/flags for a duration in quarters (eighth=1, 16th=2, 32nd=3;
-// quarter and longer = 0).
-function beamCount(dur) {
-  if (dur >= 1) return 0
-  return Math.max(1, Math.round(Math.log2(0.5 / dur)) + 1)
+// --- rhythm lane (UG-style) ------------------------------------------------- //
+// GP hands us a duration in quarters and nothing else — no note value, no dot,
+// no tuplet flag — so the WRITING is derived from that duration: 0.75 of a
+// quarter is a dotted eighth, a third of one is a triplet eighth (an eighth
+// squeezed to 2/3). Longest value first so a dotted eighth (0.75) is not read as
+// a triplet quarter (0.666) by a sloppy tolerance.
+const VALUES = [4, 2, 1, 0.5, 0.25, 0.125, 0.0625] // whole … 64th, in quarters
+function noteValue(dur) {
+  for (const v of VALUES) {
+    const tol = v * 0.03
+    if (Math.abs(dur - v) < tol) return { v, dot: false, tup: 1 }
+    if (Math.abs(dur - v * 1.5) < tol) return { v, dot: true, tup: 1 }
+    if (Math.abs(dur - v * 2 / 3) < tol) return { v, dot: false, tup: 3 }
+  }
+  return { v: dur, dot: false, tup: 1 } // unwritable duration: draw it plain
 }
-// Build the rhythm for a bar from the PRIMARY (first) selected track: a stem per
-// beat, plus beam groups (consecutive short notes within the same quarter beat).
+// Beams/flags for a note value: eighth 1, 16th 2, 32nd 3; quarter and longer 0.
+// Reads the VALUE, not the duration — a triplet eighth lasts a third of a
+// quarter but is still written with one beam, which the old duration-based
+// count got wrong (it drew two, i.e. a 16th).
+function beamsOf(v) { return v >= 1 ? 0 : Math.round(Math.log2(0.5 / v)) + 1 }
+// The rest glyph for a value (Unicode musical symbols, as the bar grid already
+// uses 𝄽 for a chordless bar). "" when the value has no glyph.
+const REST_GLYPH = { 4: '𝄻', 2: '𝄼', 1: '𝄽', 0.5: '𝄾', 0.25: '𝄿', 0.125: '𝅀' }
+// Build the rhythm for a bar from the PRIMARY (first) selected track: a mark per
+// beat (stem + beams/flags, augmentation dot, hollow head for half and whole
+// values, a rest glyph where nothing is struck) plus a "3" over each triplet run.
 // Memoised per bar (recomputed only when the bars change, never per frame).
 const rhythmByBar = computed(() => bars.value.map((bar) => rhythm(bar)))
 // lyrics grouped by bar index
@@ -156,17 +188,27 @@ const lineLyrics = computed(() => lines.value.map((ln) => {
 }))
 function rhythm(bar) {
   const beats = bar.layers[0] ? bar.layers[0].beats : []
-  const stems = beats.map((b) => ({
-    x: beatLeft(bar, b), beams: beamCount(b.dur), rest: b.rest, half: b.dur >= 2,
-  }))
+  const stems = beats.map((b) => {
+    const nv = noteValue(b.dur)
+    return {
+      x: beatLeft(bar, b), rest: b.rest, dot: nv.dot, tup: nv.tup,
+      beams: beamsOf(nv.v),
+      head: nv.v >= 2,            // half and whole carry a hollow head
+      stem: nv.v < 4,             // a whole note is a head with no stem
+      glyph: b.rest ? (REST_GLYPH[nv.v] || '𝄽') : '',
+    }
+  })
+  // Beam groups: consecutive beamed notes inside the same quarter beat. A run of
+  // triplets is beamed on its own — the tuplet breaks the group, so a triplet
+  // pair is never beamed to the straight note beside it.
   const groups = []
   let cur = null
   beats.forEach((b, i) => {
     const q = Math.floor(b.start + 1e-6)
-    const bc = beamCount(b.dur)
-    if (bc > 0 && !b.rest) {
-      if (cur && cur.q === q) { cur.idx.push(i); cur.level = Math.max(cur.level, bc) }
-      else { cur = { q, idx: [i], level: bc }; groups.push(cur) }
+    const st = stems[i]
+    if (st.beams > 0 && !b.rest) {
+      if (cur && cur.q === q && cur.tup === st.tup) { cur.idx.push(i); cur.level = Math.max(cur.level, st.beams) }
+      else { cur = { q, tup: st.tup, idx: [i], level: st.beams }; groups.push(cur) }
     } else { cur = null }
   })
   const beams = []
@@ -180,7 +222,19 @@ function rhythm(bar) {
   const grouped = new Set()
   for (const g of groups) if (g.idx.length >= 2) g.idx.forEach((i) => grouped.add(i))
   stems.forEach((s, i) => { s.flags = (s.beams > 0 && !grouped.has(i)) ? s.beams : 0 })
-  return { stems, beams }
+  // One "3" per triplet GROUP — the same grouping the beams use, so a bar of
+  // nine triplet eighths reads as three marked groups, not one long run.
+  const tuplets = []
+  for (const g of groups) {
+    if (g.tup !== 3) continue
+    const x0 = stems[g.idx[0]].x
+    const x1 = stems[g.idx[g.idx.length - 1]].x
+    tuplets.push({ x: (x0 + x1) / 2, n: 3 })
+  }
+  // triplets long enough to carry no beam (a triplet quarter or half) are never
+  // grouped, so they get their own number
+  stems.forEach((st) => { if (st.tup === 3 && st.beams === 0) tuplets.push({ x: st.x, n: 3 }) })
+  return { stems, beams, tuplets }
 }
 
 const lineOf = (barIdx) => Math.floor(barIdx / props.barsPerLine)
@@ -513,18 +567,28 @@ const vLyricfit = {
                   :data-bstart="beat.start"
                   :style="{ left: beatLeft(bar, beat) + '%', top: stringTop(n.string) + '%',
                             '--dc': noteDegColor(bar, layer, beat, n) }"
+                  :title="noteTitle(bar, layer, beat, n)"
                 >{{ fretLabel(n) }}</span>
               </template>
             </template>
           </div>
-          <!-- rhythm lane (memoised per bar) -->
+          <!-- rhythm lane (memoised per bar): stem + beams/flags per note, a dot
+               for dotted values, a hollow head for half and whole notes, the
+               matching rest glyph where nothing is struck, "3" over triplets -->
           <div class="rhythm">
             <template v-for="(st, si) in rhythmByBar[bar.idx].stems" :key="si">
-              <i v-if="!st.rest" class="stem" :style="{ left: st.x + '%' }" />
-              <i v-for="f in st.flags" :key="'f' + f" class="flag" :style="{ left: st.x + '%', bottom: (2 + (f - 1) * 3) + 'px' }" />
+              <b v-if="st.rest" class="rest" :style="{ left: st.x + '%' }">{{ st.glyph }}</b>
+              <template v-else>
+                <i v-if="st.stem" class="stem" :style="{ left: st.x + '%' }" />
+                <i v-if="st.head" class="head" :style="{ left: st.x + '%' }" />
+                <i v-if="st.dot" class="augdot" :style="{ left: st.x + '%' }" />
+                <i v-for="f in st.flags" :key="'f' + f" class="flag" :style="{ left: st.x + '%', bottom: (3 + (f - 1) * 3) + 'px' }" />
+              </template>
             </template>
             <i v-for="(bm, bi) in rhythmByBar[bar.idx].beams" :key="'b' + bi" class="beam"
-              :style="{ left: bm.x0 + '%', width: (bm.x1 - bm.x0) + '%', bottom: (2 + bm.l * 3) + 'px' }" />
+              :style="{ left: bm.x0 + '%', width: (bm.x1 - bm.x0) + '%', bottom: (3 + bm.l * 3) + 'px' }" />
+            <b v-for="(tp, ti) in rhythmByBar[bar.idx].tuplets" :key="'t' + ti" class="tup"
+              :style="{ left: tp.x + '%' }">{{ tp.n }}</b>
           </div>
         </div>
       </div>
@@ -569,10 +633,13 @@ const vLyricfit = {
 /* the fret grid (string lines). 24px/string: the notes are 20px dots, so the
    staff needs more room per string than bare numbers did. */
 .grid { position: relative; height: calc(var(--strings) * 24px); border-left: 1px solid var(--border); }
-/* string lines: drawn at full --muted, not the faint border grey, so the six
-   strings read as a staff between the note dots. */
-.sline { position: absolute; left: 0; right: 0; height: 1px; transform: translateY(-50%);
-  background: var(--muted); }
+/* String lines: full --muted (not the faint border grey), and NO translateY.
+   The row centres land on whole pixels (24px per string), so a 1px line shifted
+   by -50% straddled two device pixels and each got half the colour — at 1x that
+   washed the whole staff out to near-invisible. Drawn from the centre down
+   instead: one crisp pixel, half a pixel below the dot centres, which nobody can
+   see. Use an odd border-box height if this ever grows. */
+.sline { position: absolute; left: 0; right: 0; height: 1px; background: var(--muted); }
 /* faint vertical beat-subdivision lines (one per quarter) to read the rhythm */
 .beatline { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border); opacity: 0.45; }
 /* measure number tucked above the top-left of each bar */
@@ -605,11 +672,25 @@ const vLyricfit = {
 .cursor { position: absolute; top: 0; left: 0; width: 2px; background: #ff2f2f;
   box-shadow: 0 0 7px rgba(255, 47, 47, 0.65); border-radius: 2px;
   pointer-events: none; will-change: transform; z-index: 1; }
-/* dedicated rhythm lane under the grid: stems hang down, beams join groups */
-.rhythm { position: relative; height: 18px; }
-.stem { position: absolute; bottom: 2px; width: 1px; height: 14px; background: var(--muted); transform: translateX(-50%); }
+/* Dedicated rhythm lane under the grid: stems hang down, beams join groups,
+   and the written value of each beat is spelt out — dot, hollow head, rest
+   glyph, triplet number. 24px tall so the triplet number clears the stems. */
+.rhythm { position: relative; height: 24px; }
+.stem { position: absolute; bottom: 3px; width: 1px; height: 13px; background: var(--muted); transform: translateX(-50%); }
 .beam { position: absolute; height: 2px; background: var(--muted); }
 .flag { position: absolute; width: 5px; height: 1px; background: var(--muted); transform: rotate(20deg); transform-origin: left; }
+/* half / whole note: hollow head at the foot of the stem (a whole has no stem) */
+.head { position: absolute; bottom: 0; width: 7px; height: 6px; border: 1px solid var(--muted);
+  border-radius: 50%; transform: translateX(-50%); }
+/* augmentation dot, just right of the stem */
+.augdot { position: absolute; bottom: 3px; margin-left: 3px; width: 3px; height: 3px;
+  border-radius: 50%; background: var(--muted); }
+/* rest: the value's own glyph, in the same grey as the stems */
+.rest { position: absolute; bottom: -1px; font-size: 14px; line-height: 1; font-weight: 400;
+  color: var(--muted); transform: translateX(-50%); }
+/* "3" over a run of triplets */
+.tup { position: absolute; bottom: 16px; font-size: 9px; font-weight: 700; line-height: 1;
+  color: var(--muted); transform: translateX(-50%); }
 /* lyric lane spanning the whole line: onset-placed words, de-overlapped by
    fitLyrics across bar boundaries (28px = the staff's string-label gutter) */
 .linelyrics { position: relative; height: 20px; margin: 3px 0 0 28px; overflow: hidden; }
