@@ -42,6 +42,10 @@ aligned above the lyrics — all colored by scale degree.
     (the actual voicing played at that spot), falling back to the file/library
     shape when the tab holds no clear chord there; hovering a chord in
     **tablature mode** shows the same diagram;
+  - **tablature mode**: each note is a filled circle colored by its scale
+    degree in the song key (the same per-degree palette as the chords, with
+    **I in red** as the tonic landmark); chromatic notes stay grey, held notes
+    fade, muted notes are a grey `x`;
   - chords aligned to the changes above the lyrics.
 - **Playback**: tunable synth bass (presets), a real **backing track** synced
   to the bar grid, metronome, auto-scroll, a floating mini-transport that stays

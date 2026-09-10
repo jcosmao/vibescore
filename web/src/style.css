@@ -13,13 +13,16 @@
   /* scale-degree colours I..VII — Gruvbox Material flavour, a touch lighter, on
      the dark background. Warm/earthy but hue-separated so adjacent degrees stay
      distinct on the chord tiles. */
-  --deg-0: #a99adf; /* I   violet */
+  --deg-0: #ef8079; /* I   red    — the tonic is red everywhere, it is the anchor */
   --deg-1: #83c0a9; /* II  teal   */
   --deg-2: #d98fb0; /* III purple */
   --deg-3: #83b0d4; /* IV  blue   */
-  --deg-4: #ef8079; /* V   red    */
+  --deg-4: #a99adf; /* V   violet */
   --deg-5: #e79b5e; /* VI  orange */
   --deg-6: #a9c46b; /* VII green  */
+  /* text drawn ON a degree colour (tab note dots): the degree hues are light
+     pastels here, so the label is the dark page ground */
+  --dot-ink: #16181d;
 }
 /* Light theme: bright warm paper, golden accent (not the muddy brown the dark
    gold used to darken into), and vivid degree colours so the sheet doesn't
@@ -34,13 +37,15 @@
   color-scheme: light;
   --track: #d8d2c2;
   /* saturated degree colours tuned for the light paper */
-  --deg-0: #6741d9; /* I   violet */
+  --deg-0: #e03131; /* I   red    — tonic */
   --deg-1: #2f9e44;
   --deg-2: #9c36b5;
   --deg-3: #1971c2;
-  --deg-4: #e03131;
+  --deg-4: #6741d9; /* V   violet */
   --deg-5: #d6336c;
   --deg-6: #099268;
+  /* the light theme's degree hues are saturated and dark — label goes pale */
+  --dot-ink: #fdfbf6;
 }
 /* squarish monospace for the transport timecode (bundled, no CDN — OFL) */
 @font-face {

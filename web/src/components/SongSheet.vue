@@ -1205,8 +1205,9 @@ function tokenizeRow(row) {
     <!-- how to read the tab: symbol key, pushed to the right of the track tags -->
     <span class="tablegend muted small">
       <span><b class="lgf">3</b> played</span>
-      <span><b class="lgf">(3)</b> tied</span>
+      <span><b class="lgf tied">3</b> tied</span>
       <span><b class="lgf dead">x</b> dead</span>
+      <span class="lgdeg">colour = scale degree</span>
     </span>
   </div>
     <div class="secstrip metrorow" v-if="metronome">
@@ -1434,6 +1435,7 @@ function tokenizeRow(row) {
 
   <TabView v-if="tabMode && tabTracks.length"
     :tracks="tabTracks" :chords-by-bar="chordsByBar" :lyrics="(tabData && tabData.lyrics) || []"
+    :song-key="meta.key"
     :sections-by-bar="sectionsByBar" :section-color-by-bar="sectionColorByBar"
     :settle-idx="tabSettleIdx" :pos-fn="posHere"
     :loop-range="loopIdxRange"
@@ -1675,9 +1677,16 @@ function tokenizeRow(row) {
 /* tab reading key: right-aligned in the strip, one chip per symbol */
 .secstrip .tablegend { display: inline-flex; align-items: center; gap: 12px; margin-left: auto; }
 .secstrip .tablegend > span { display: inline-flex; align-items: center; gap: 5px; }
-.secstrip .tablegend .lgf { font-style: normal; font-weight: 600; color: var(--fg);
-  font-variant-numeric: tabular-nums; }
-.secstrip .tablegend .lgf.dead { opacity: 0.45; }
+/* the chips mirror the staff: a filled degree-coloured circle with the fret
+   inside (the sample uses degree I's colour) */
+.secstrip .tablegend .lgf { font-style: normal; width: 18px; height: 18px; border-radius: 50%;
+  display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; line-height: 1;
+  background: var(--deg-0); color: var(--dot-ink); font-variant-numeric: tabular-nums; }
+.secstrip .tablegend .lgf.tied { opacity: 0.5; }
+.secstrip .tablegend .lgf.dead { background: var(--muted); opacity: 0.55; }
+.secstrip .tablegend .lgdeg { display: inline-flex; align-items: center; }
+.secstrip .tablegend .lgdeg::before { content: ''; width: 10px; height: 10px; border-radius: 50%;
+  margin-right: 5px; background: linear-gradient(90deg, var(--deg-0), var(--deg-3), var(--deg-6)); }
 
 .barchords {
   display: grid;

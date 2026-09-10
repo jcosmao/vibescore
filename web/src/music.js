@@ -191,6 +191,16 @@ export function degreeColorIndex(key, chordName) {
   return roman in ROMAN_INDEX ? ROMAN_INDEX[roman] : -1
 }
 
+// Scale-degree index 0..6 of an absolute pitch (MIDI note) within a key: which
+// degree of the key's scale the note is. -1 when the key is unparseable or the
+// note is chromatic (not in the scale) — those get no degree colour.
+export function pitchDegreeIndex(key, midi) {
+  const k = parseKey(key)
+  if (!k) return -1
+  const iv = ((midi - k.tonic) % 12 + 12) % 12
+  return modeSteps(k.mode).indexOf(iv)
+}
+
 // Sort rank of a chord within a key: diatonic degrees I..VII first (0..6),
 // non-diatonic after, ordered by chromatic distance. Unknown -> large.
 export function degreeRank(key, chordName) {

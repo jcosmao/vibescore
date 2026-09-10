@@ -1,14 +1,16 @@
 <script setup>
 // Graphical tablature with a playback cursor (UG-style). Renders one or more
 // selected fretted tracks overlaid on a shared staff: fret numbers placed within
-// each bar by musical time and coloured per track, a rhythm lane (stems + beams
-// grouped per beat, like Ultimate Guitar), and a vertical cursor that glides
+// each bar by musical time as circles coloured by their scale degree in the song
+// key, a rhythm lane (stems + beams grouped per beat, like Ultimate Guitar),
+// and a vertical cursor that glides
 // across the current bar driven by the playback head. GP string index 0 is the
 // LOWEST string (drawn at the bottom).
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { pitchDegreeIndex } from '../music.js'
 
 const props = defineProps({
-  tracks: { type: Array, default: () => [] }, // selected track objects (with .color)
+  tracks: { type: Array, default: () => [] }, // selected track objects (.tuning, .beats)
   chordsByBar: { type: Array, default: () => [] }, // [barIdx] -> [{ name, frac, color }]
   sectionsByBar: { type: Array, default: () => [] }, // [barIdx] -> section name ("" = none)
   sectionColorByBar: { type: Array, default: () => [] }, // [barIdx] -> label color ("" = default)
@@ -28,6 +30,7 @@ const props = defineProps({
   autoscroll: { type: Boolean, default: true },
   barsPerLine: { type: Number, default: 4 },
   loopRange: { type: Object, default: null }, // { a, b } play-order bar indices, inclusive
+  songKey: { type: String, default: '' }, // song key, for the degree colour of each note
 })
 // seek:(barIdx, frac) · loop:(idxA, idxB) · chord-enter/leave: hover a chord
 // name to show its diagram (the parent owns the teleported popover)
@@ -61,7 +64,7 @@ const bars = computed(() => {
       byBar[b.bar].push(b)
       out[b.bar].len = Math.max(out[b.bar].len, b.start + b.dur)
     }
-    out.forEach((bar, i) => bar.layers.push({ ti, color: t.color, beats: byBar[i] }))
+    out.forEach((bar, i) => bar.layers.push({ ti, tuning: t.tuning, beats: byBar[i] }))
   })
   for (const bar of out) if (bar.len <= 0) bar.len = 4
   return out
@@ -73,9 +76,19 @@ const lines = computed(() => {
   return out
 })
 
-// dead note -> x; tied (held, not restruck) -> the fret in parens, e.g. (3);
-// normal struck note -> the bare fret number.
-function fretLabel(n) { return n.dead ? 'x' : n.tie ? '(' + n.fret + ')' : String(n.fret) }
+// dead note -> x; every other note -> the bare fret number. Tied (held, not
+// restruck) notes used to be spelt "(3)", but the label now sits inside a fixed
+// circle: they read as a faded dot instead (see .fret.tied).
+function fretLabel(n) { return n.dead ? 'x' : String(n.fret) }
+// Scale degree of a note = the pitch its string+fret sounds, against the song
+// key. Colours the dot with the app's degree palette (the same --deg-N tokens
+// the chord tiles use); -1 (chromatic, or no key) falls back to grey.
+function noteDegColor(layer, n) {
+  const tun = layer.tuning || []
+  if (n.dead || n.string >= tun.length) return 'var(--muted)'
+  const i = pitchDegreeIndex(props.songKey, tun[n.string] + n.fret)
+  return i >= 0 ? `var(--deg-${i})` : 'var(--muted)'
+}
 function beatLeft(bar, beat) { return Math.min(98, (beat.start / bar.len) * 100) }
 // Beat-subdivision gridline positions (%) inside a bar: one per quarter note,
 // excluding the barlines at 0 and end. Reads the bar's total length in quarters.
@@ -473,8 +486,10 @@ const vLyricfit = {
               <template v-for="(beat, bi) in layer.beats" :key="bi">
                 <span
                   v-for="(n, ni) in beat.notes" :key="ni"
-                  class="fret" :class="{ tied: n.tie, dead: n.dead }" :data-bstart="beat.start"
-                  :style="{ left: beatLeft(bar, beat) + '%', top: stringTop(n.string) + '%', color: layer.color }"
+                  class="fret" :class="{ tied: n.tie, dead: n.dead, wide: n.fret >= 10 }"
+                  :data-bstart="beat.start"
+                  :style="{ left: beatLeft(bar, beat) + '%', top: stringTop(n.string) + '%',
+                            '--dc': noteDegColor(layer, n) }"
                 >{{ fretLabel(n) }}</span>
               </template>
             </template>
@@ -507,8 +522,10 @@ const vLyricfit = {
 <style scoped>
 .tabview { display: flex; flex-direction: column; gap: 26px; padding: 8px 0; position: relative; }
 /* left padding = gutter for the string-name labels (which live inside the first
-   bar's grid at left:-16px, so they share the lines' exact coordinates) */
-.staff { display: flex; align-items: flex-start; padding-left: 18px; }
+   bar's grid at left:-26px, so they share the lines' exact coordinates). Wide
+   enough that a note dot on the first beat (centred ON the barline, so it juts
+   10px into the gutter) doesn't cover the label. */
+.staff { display: flex; align-items: flex-start; padding-left: 28px; }
 /* chord lane above each bar */
 /* structure lane: fixed height on every bar so the staffs stay aligned; only a
    section's first bar shows a coloured tag (Intro / Verse / Chorus / Solo…). */
@@ -521,30 +538,42 @@ const vLyricfit = {
 .chords { position: relative; height: 16px; }
 .chord { position: absolute; top: 0; transform: translateX(-1px); font-size: 12px; font-weight: 700;
   white-space: nowrap; cursor: help; }
-.slabel { position: absolute; left: -16px; width: 14px; text-align: right; transform: translateY(-50%);
+.slabel { position: absolute; left: -26px; width: 14px; text-align: right; transform: translateY(-50%);
   font-size: 11px; font-weight: 600; line-height: 1; color: var(--muted); }
 .bar { flex: 1; cursor: pointer; scroll-margin-top: calc(var(--header-h, 63px) + 12px); }
 .bar:last-child .grid { border-right: 1px solid var(--border); }
 .bar.inloop .grid { background: color-mix(in srgb, var(--accent) 12%, transparent); }
-/* the fret grid (string lines). 18px/string gives the numbers room to breathe. */
-.grid { position: relative; height: calc(var(--strings) * 18px); border-left: 1px solid var(--border); }
-.sline { position: absolute; left: 0; right: 0; height: 1px; background: var(--border); transform: translateY(-50%); }
+/* the fret grid (string lines). 24px/string: the notes are 20px dots, so the
+   staff needs more room per string than bare numbers did. */
+.grid { position: relative; height: calc(var(--strings) * 24px); border-left: 1px solid var(--border); }
+/* string lines: drawn from --muted, not --border, so they stay readable under
+   the note dots (the faint border grey vanished between them). */
+.sline { position: absolute; left: 0; right: 0; height: 1px; transform: translateY(-50%);
+  background: color-mix(in srgb, var(--muted) 60%, transparent); }
 /* faint vertical beat-subdivision lines (one per quarter) to read the rhythm */
 .beatline { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border); opacity: 0.45; }
 /* measure number tucked above the top-left of each bar */
 .barnum { position: absolute; left: 2px; top: -14px; font-size: 10px; font-weight: 600;
   color: var(--muted); font-variant-numeric: tabular-nums; pointer-events: none; }
-.fret { position: absolute; transform: translate(-50%, -50%); font-size: 13px; font-variant-numeric: tabular-nums;
-  background: var(--bg); padding: 0 3px; line-height: 1; font-weight: 600; z-index: 1;
-  border-radius: 4px; transition: transform .07s ease, background .07s ease; }
-/* tied notes read as (fret) — the parens carry the "held, not restruck" meaning,
-   so they keep full opacity. dead (muted) notes are the 'x', dimmed instead. */
-.fret.dead { opacity: 0.45; }
-/* the beat currently under the cursor: embolden its numbers and flip them to
-   the theme foreground (near-white at night, near-black by day) so the note
-   being read stands out from the track-coloured ones. */
-.fret.on { font-weight: 800; color: var(--fg) !important; }
-/* playback cursor — red is reserved for it alone. 2px + soft glow for presence. */
+/* Each note is a filled circle coloured by its scale degree (--dc), with the
+   fret number inside. Fixed 20px round on every note: two-digit frets tighten
+   the type (.wide) rather than stretching the dot into a pill. */
+.fret { position: absolute; transform: translate(-50%, -50%); width: 20px; height: 20px;
+  border-radius: 50%; display: grid; place-items: center; z-index: 1;
+  font-size: 12px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums;
+  background: var(--dc, var(--muted)); color: var(--dot-ink);
+  transition: outline-color .07s ease; }
+.fret.wide { font-size: 10px; letter-spacing: -0.5px; }
+/* tied (held, not restruck) notes fade — that carries what the old "(3)"
+   spelling did. dead (muted) notes are a grey 'x' dot. */
+.fret.tied { opacity: 0.5; }
+.fret.dead { opacity: 0.55; }
+/* the beat currently under the cursor: the dot's colour slot is taken by the
+   degree, so it is ringed in the theme foreground instead of recoloured. */
+.fret.on { outline: 2px solid var(--fg); outline-offset: 1px; }
+/* playback cursor: a 2px vertical line with a soft glow. Degree I's dots are
+   red too now, but they are round and static — the glowing moving line reads
+   apart from them. */
 .cursor { position: absolute; top: 0; left: 0; width: 2px; background: #ff2f2f;
   box-shadow: 0 0 7px rgba(255, 47, 47, 0.65); border-radius: 2px;
   pointer-events: none; will-change: transform; z-index: 3; }
@@ -554,8 +583,8 @@ const vLyricfit = {
 .beam { position: absolute; height: 2px; background: var(--muted); }
 .flag { position: absolute; width: 5px; height: 1px; background: var(--muted); transform: rotate(20deg); transform-origin: left; }
 /* lyric lane spanning the whole line: onset-placed words, de-overlapped by
-   fitLyrics across bar boundaries (18px = the staff's string-label gutter) */
-.linelyrics { position: relative; height: 20px; margin: 3px 0 0 18px; overflow: hidden; }
+   fitLyrics across bar boundaries (28px = the staff's string-label gutter) */
+.linelyrics { position: relative; height: 20px; margin: 3px 0 0 28px; overflow: hidden; }
 .syl { position: absolute; top: 0; transform: translateX(-1px); font-size: 14px; color: var(--fg); white-space: nowrap; transition: color .12s ease; }
 .syl.sung { color: var(--accent); font-weight: 600; }
 
@@ -566,7 +595,7 @@ const vLyricfit = {
 @media (max-width: 640px) {
   .line { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
   .staff { width: max-content; }
-  .bar { flex: 0 0 128px; }
+  .bar { flex: 0 0 168px; }
   .linelyrics { display: none; }
 }
 </style>
