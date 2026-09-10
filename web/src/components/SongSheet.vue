@@ -1682,8 +1682,11 @@ function tokenizeRow(row) {
 .secstrip .tablegend .lgf { font-style: normal; width: 18px; height: 18px; border-radius: 50%;
   display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; line-height: 1;
   background: var(--deg-0); color: var(--dot-ink); font-variant-numeric: tabular-nums; }
-.secstrip .tablegend .lgf.tied { opacity: 0.5; }
-.secstrip .tablegend .lgf.dead { background: var(--muted); opacity: 0.55; }
+/* not struck: hollow ring, like the staff */
+.secstrip .tablegend .lgf.tied { background: color-mix(in srgb, var(--deg-0) 20%, var(--bg));
+  border: 2px solid var(--deg-0); color: var(--deg-0); }
+.secstrip .tablegend .lgf.dead { background: color-mix(in srgb, var(--muted) 20%, var(--bg));
+  border: 2px solid var(--muted); color: var(--muted); }
 .secstrip .tablegend .lgdeg { display: inline-flex; align-items: center; }
 .secstrip .tablegend .lgdeg::before { content: ''; width: 10px; height: 10px; border-radius: 50%;
   margin-right: 5px; background: linear-gradient(90deg, var(--deg-0), var(--deg-3), var(--deg-6)); }

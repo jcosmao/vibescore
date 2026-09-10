@@ -566,10 +566,13 @@ const vLyricfit = {
 /* dots sit ABOVE the cursor (z-index 2 vs 1): the line slides behind the notes
    instead of slicing through the number you are reading. */
 .fret.wide { font-size: 10px; letter-spacing: -0.5px; }
-/* tied (held, not restruck) notes fade — that carries what the old "(3)"
-   spelling did. dead (muted) notes are a grey 'x' dot. */
-.fret.tied { opacity: 0.5; }
-.fret.dead { opacity: 0.55; }
+/* Notes that are not struck read as hollow: a ringed dot with a tinted fill
+   instead of a solid one. Tied (held) notes keep their degree colour — that is
+   what the old "(3)" spelling carried; dead (muted) notes go grey with an 'x'.
+   The tint (not full transparency) keeps the string line from crossing the
+   middle of the dot. */
+.fret.tied, .fret.dead { border: 2px solid var(--dc); color: var(--dc);
+  background: color-mix(in srgb, var(--dc) 20%, var(--bg)); }
 /* the beat currently under the cursor: the dot's colour slot is taken by the
    degree, so it is ringed in the theme foreground instead of recoloured. */
 .fret.on { outline: 2px solid var(--fg); outline-offset: 1px; }
