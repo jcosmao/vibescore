@@ -633,13 +633,15 @@ const vLyricfit = {
 /* the fret grid (string lines). 24px/string: the notes are 20px dots, so the
    staff needs more room per string than bare numbers did. */
 .grid { position: relative; height: calc(var(--strings) * 24px); border-left: 1px solid var(--border); }
-/* String lines: full --muted (not the faint border grey), and NO translateY.
-   The row centres land on whole pixels (24px per string), so a 1px line shifted
-   by -50% straddled two device pixels and each got half the colour — at 1x that
-   washed the whole staff out to near-invisible. Drawn from the centre down
-   instead: one crisp pixel, half a pixel below the dot centres, which nobody can
-   see. Use an odd border-box height if this ever grows. */
-.sline { position: absolute; left: 0; right: 0; height: 1px; background: var(--muted); }
+/* String lines: 1px, NO translateY. The row centres land on whole pixels (24px
+   per string), so a 1px line shifted by -50% straddled two device pixels and each
+   got half the colour — which is what made the staff vanish at anything but 100%
+   zoom. Drawn from the centre down instead: one crisp pixel, half a pixel below
+   the dot centres, which nobody can see. Keep it crisp if this ever grows.
+   Weight is then pure taste: 65% of --muted reads as a string rather than a
+   rule, and stays legible now that it is not being halved. */
+.sline { position: absolute; left: 0; right: 0; height: 1px;
+  background: color-mix(in srgb, var(--muted) 65%, transparent); }
 /* faint vertical beat-subdivision lines (one per quarter) to read the rhythm */
 .beatline { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border); opacity: 0.45; }
 /* measure number tucked above the top-left of each bar */
