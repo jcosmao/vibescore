@@ -4,11 +4,11 @@ module vibescore
 // are asserting. Relaxing it to "1.26" made it assume 1.26.0 and report six
 // standard-library vulnerabilities that our actual toolchain already fixes. CI
 // must therefore be allowed to fetch this toolchain (GOTOOLCHAIN=auto).
-go 1.26.5
+go 1.26.6
 
 require (
 	github.com/beevik/etree v1.6.0
-	github.com/labstack/echo/v4 v4.15.2
+	github.com/labstack/echo/v4 v4.15.3
 	modernc.org/sqlite v1.51.0
 )
 
