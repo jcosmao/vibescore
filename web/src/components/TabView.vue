@@ -546,10 +546,10 @@ const vLyricfit = {
 /* the fret grid (string lines). 24px/string: the notes are 20px dots, so the
    staff needs more room per string than bare numbers did. */
 .grid { position: relative; height: calc(var(--strings) * 24px); border-left: 1px solid var(--border); }
-/* string lines: drawn from --muted, not --border, so they stay readable under
-   the note dots (the faint border grey vanished between them). */
+/* string lines: drawn at full --muted, not the faint border grey, so the six
+   strings read as a staff between the note dots. */
 .sline { position: absolute; left: 0; right: 0; height: 1px; transform: translateY(-50%);
-  background: color-mix(in srgb, var(--muted) 60%, transparent); }
+  background: var(--muted); }
 /* faint vertical beat-subdivision lines (one per quarter) to read the rhythm */
 .beatline { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border); opacity: 0.45; }
 /* measure number tucked above the top-left of each bar */
@@ -559,10 +559,12 @@ const vLyricfit = {
    fret number inside. Fixed 20px round on every note: two-digit frets tighten
    the type (.wide) rather than stretching the dot into a pill. */
 .fret { position: absolute; transform: translate(-50%, -50%); width: 20px; height: 20px;
-  border-radius: 50%; display: grid; place-items: center; z-index: 1;
+  border-radius: 50%; display: grid; place-items: center; z-index: 2;
   font-size: 12px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums;
   background: var(--dc, var(--muted)); color: var(--dot-ink);
   transition: outline-color .07s ease; }
+/* dots sit ABOVE the cursor (z-index 2 vs 1): the line slides behind the notes
+   instead of slicing through the number you are reading. */
 .fret.wide { font-size: 10px; letter-spacing: -0.5px; }
 /* tied (held, not restruck) notes fade — that carries what the old "(3)"
    spelling did. dead (muted) notes are a grey 'x' dot. */
@@ -576,7 +578,7 @@ const vLyricfit = {
    apart from them. */
 .cursor { position: absolute; top: 0; left: 0; width: 2px; background: #ff2f2f;
   box-shadow: 0 0 7px rgba(255, 47, 47, 0.65); border-radius: 2px;
-  pointer-events: none; will-change: transform; z-index: 3; }
+  pointer-events: none; will-change: transform; z-index: 1; }
 /* dedicated rhythm lane under the grid: stems hang down, beams join groups */
 .rhythm { position: relative; height: 18px; }
 .stem { position: absolute; bottom: 2px; width: 1px; height: 14px; background: var(--muted); transform: translateX(-50%); }
