@@ -511,7 +511,8 @@ onUnmounted(() => stop())
              :style="{ '--c': chordColor(d.name) }" @click="addChord(d.name)" :title="'Add ' + d.name">
           <span class="sdeg">{{ d.roman }}</span>
           <span class="sname">{{ d.name }}</span>
-          <ChordDiagram :name="d.name" :frets="shapeOf(d.name).frets" :base-fret="shapeOf(d.name).base_fret" :color="chordColor(d.name)" />
+          <ChordDiagram :name="d.name" :frets="shapeOf(d.name).frets" :base-fret="shapeOf(d.name).base_fret"
+            :color="chordColor(d.name)" />
         </div>
       </div>
 

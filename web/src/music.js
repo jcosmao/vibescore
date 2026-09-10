@@ -191,14 +191,33 @@ export function degreeColorIndex(key, chordName) {
   return roman in ROMAN_INDEX ? ROMAN_INDEX[roman] : -1
 }
 
-// Scale-degree index 0..6 of an absolute pitch (MIDI note) within a key: which
-// degree of the key's scale the note is. -1 when the key is unparseable or the
-// note is chromatic (not in the scale) — those get no degree colour.
-export function pitchDegreeIndex(key, midi) {
-  const k = parseKey(key)
-  if (!k) return -1
-  const iv = ((midi - k.tonic) % 12 + 12) % 12
-  return modeSteps(k.mode).indexOf(iv)
+// --- notes against a chord ------------------------------------------------- //
+// A note is read against the chord sounding under it, not against the song key:
+// on a diagram that is the voicing (root, third, fifth, seventh), and in the tab
+// it is what the note does to the current harmony. The twelve intervals collapse
+// onto the seven degree colours the chord tiles already use — b3 shares III's
+// colour with 3, b7 shares VII's with 7 — so the root is always --deg-0.
+const SEMI_TO_DEG = [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6]
+const SEMI_LABEL = ['R', 'b2', '2', 'b3', '3', '4', '#4', '5', 'b6', '6', 'b7', '7']
+
+// Semitones of `midi` above the chord's root, 0..11; -1 if the chord symbol has
+// no parseable root ("N.C.", "").
+export function chordInterval(chordName, midi) {
+  const root = chordRoot(chordName)
+  if (!root) return -1
+  const pc = noteSemitone(root)
+  if (pc === null) return -1
+  return ((midi - pc) % 12 + 12) % 12
+}
+// Degree-colour index 0..6 of a note within a chord (-1 = unknown chord).
+export function chordToneDegreeIndex(chordName, midi) {
+  const iv = chordInterval(chordName, midi)
+  return iv < 0 ? -1 : SEMI_TO_DEG[iv]
+}
+// How that interval is written on a diagram: R, 3, b7…  "" if unknown.
+export function chordToneLabel(chordName, midi) {
+  const iv = chordInterval(chordName, midi)
+  return iv < 0 ? '' : SEMI_LABEL[iv]
 }
 
 // Sort rank of a chord within a key: diatonic degrees I..VII first (0..6),

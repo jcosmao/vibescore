@@ -1,5 +1,10 @@
 <script setup>
 import { computed } from 'vue'
+import { chordToneDegreeIndex, chordToneLabel } from '../music.js'
+
+// EADGBE — what the library fingerings assume, and the fallback when the song
+// does not carry its own tuning.
+const STANDARD = [40, 45, 50, 55, 59, 64]
 
 // Port of chordSVG() from viewer.html. frets runs low->high string;
 // null/undefined = muted, 0 = open, n = fret n.
@@ -8,9 +13,15 @@ const props = defineProps({
   frets: { type: Array, default: null },
   baseFret: { type: Number, default: 0 },
   color: { type: String, default: null },
+  // String tuning (MIDI, lowest string first): with the chord name it turns a
+  // pressed fret into an interval above the chord root, which colours the dot
+  // and labels it (R / 3 / 5 / b7…) — the same reading the tablature uses.
+  tuning: { type: Array, default: null }, // null/empty -> STANDARD (see toneOf)
 })
 
-const W = 16, H = 18, padX = 18, padY = 16, nf = 5
+// 20px per string (was 16x18) so a numbered r8 dot fits between the fret lines.
+const W = 20, H = 20, padX = 18, padY = 16, nf = 5
+const R = 8
 
 const geom = computed(() => {
   const frets = props.frets
@@ -39,14 +50,25 @@ const geom = computed(() => {
     if (f === null || f === undefined || f < 0) {
       markers.push({ kind: 'mute', x })
     } else if (f === 0) {
-      markers.push({ kind: 'open', x })
+      markers.push({ kind: 'open', x, ...toneOf(i, 0) })
     } else {
       const rel = f - start + 1
-      markers.push({ kind: 'dot', x, y: padY + (rel - 0.5) * H })
+      markers.push({ kind: 'dot', x, y: padY + (rel - 0.5) * H, ...toneOf(i, f) })
     }
   }
   return { n, width, height, start, hLines, vLines, markers, gridRight: padX + (n - 1) * W }
 })
+
+// What the note on string `i` at fret `f` is within this chord: its degree
+// colour index and its interval label. deg -1 (unparseable chord name, or a
+// tuning that does not cover the string) means a grey, unlabelled dot.
+function toneOf(i, f) {
+  const tun = props.tuning && props.tuning.length ? props.tuning : STANDARD
+  if (i >= tun.length) return { deg: -1, label: '' }
+  const midi = tun[i] + f
+  return { deg: chordToneDegreeIndex(props.name, midi), label: chordToneLabel(props.name, midi) }
+}
+const degColor = (d) => (d >= 0 ? `var(--deg-${d})` : 'var(--muted)')
 </script>
 
 <template>
@@ -59,9 +81,19 @@ const geom = computed(() => {
       <line v-for="(y, i) in geom.hLines" :key="'h' + i" :x1="padX" :y1="y" :x2="geom.gridRight" :y2="y" stroke="#555" />
       <line v-for="(x, i) in geom.vLines" :key="'v' + i" :x1="x" :y1="padY" :x2="x" :y2="padY + nf * H" stroke="#555" />
       <template v-for="(m, i) in geom.markers" :key="'m' + i">
-        <text v-if="m.kind === 'mute'" :x="m.x" :y="padY - 4" fill="#e25555" font-size="11" text-anchor="middle">×</text>
-        <text v-else-if="m.kind === 'open'" :x="m.x" :y="padY - 4" fill="#7bbf6a" font-size="11" text-anchor="middle">○</text>
-        <circle v-else :cx="m.x" :cy="m.y" r="5.5" fill="#e0a020" />
+        <!-- muted string: grey, since red now belongs to degree I -->
+        <text v-if="m.kind === 'mute'" :x="m.x" :y="padY - 4" fill="var(--muted)" font-size="11" text-anchor="middle">×</text>
+        <!-- open string: the nut circle takes the degree colour of the open note -->
+        <text v-else-if="m.kind === 'open'" :x="m.x" :y="padY - 4" :fill="degColor(m.deg)" font-size="11" text-anchor="middle">○</text>
+        <!-- pressed note: the tablature's dot — colour and label from the note's
+             interval in the chord (R / 3 / 5 / b7…). Two-character labels shrink
+             a step so they stay inside the circle. -->
+        <template v-else>
+          <circle :cx="m.x" :cy="m.y" :r="R" :fill="degColor(m.deg)" />
+          <text v-if="m.label" :x="m.x" :y="m.y + (m.label.length > 1 ? 3 : 3.6)"
+            fill="var(--dot-ink)" :font-size="m.label.length > 1 ? 8 : 10.5"
+            font-weight="700" text-anchor="middle">{{ m.label }}</text>
+        </template>
       </template>
     </svg>
   </div>

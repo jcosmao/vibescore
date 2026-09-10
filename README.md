@@ -42,12 +42,17 @@ aligned above the lyrics — all colored by scale degree.
     (the actual voicing played at that spot), falling back to the file/library
     shape when the tab holds no clear chord there; hovering a chord in
     **tablature mode** shows the same diagram;
-  - **tablature mode**: each note is a filled circle colored by its scale
-    degree in the song key (the same per-degree palette as the chords, with
-    **I in red** as the tonic landmark); chromatic notes stay grey, and notes
-    that are not struck read as hollow rings — a **tied** (held) note in its
-    degree colour, a **muted** note as a grey `x`. The playhead line passes
-    behind the dots;
+  - **tablature mode**: each note is a filled circle colored by what it plays
+    **against the chord under it** — root, third, fifth, seventh — using the
+    same per-degree palette as the chords, with the **root in red** as the
+    landmark (a bar with no chord repeats the previous one, as on the sheet).
+    Notes that are not struck read as hollow rings: a **tied** (held) note in
+    its colour, a **muted** note as a grey `x`. The playhead line passes behind
+    the dots;
+  - the **chord diagrams** (scale strip, song chords, hover popover) use the
+    same dots: each pressed fret is labelled by its interval in that chord
+    (`R`, `3`, `5`, `b7`…) and colored to match, the open-string marker takes
+    its note's color, and the card border keeps the chord's degree in the key;
   - chords aligned to the changes above the lyrics.
 - **Playback**: tunable synth bass (presets), a real **backing track** synced
   to the bar grid, metronome, auto-scroll, a floating mini-transport that stays

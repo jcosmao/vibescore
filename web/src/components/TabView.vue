@@ -1,13 +1,13 @@
 <script setup>
 // Graphical tablature with a playback cursor (UG-style). Renders one or more
 // selected fretted tracks overlaid on a shared staff: fret numbers placed within
-// each bar by musical time as circles coloured by their scale degree in the song
-// key, a rhythm lane (stems + beams grouped per beat, like Ultimate Guitar),
+// each bar by musical time as circles coloured by their interval in the chord
+// sounding under them, a rhythm lane (stems + beams grouped per beat, like UG),
 // and a vertical cursor that glides
 // across the current bar driven by the playback head. GP string index 0 is the
 // LOWEST string (drawn at the bottom).
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
-import { pitchDegreeIndex } from '../music.js'
+import { chordToneDegreeIndex } from '../music.js'
 
 const props = defineProps({
   tracks: { type: Array, default: () => [] }, // selected track objects (.tuning, .beats)
@@ -30,7 +30,6 @@ const props = defineProps({
   autoscroll: { type: Boolean, default: true },
   barsPerLine: { type: Number, default: 4 },
   loopRange: { type: Object, default: null }, // { a, b } play-order bar indices, inclusive
-  songKey: { type: String, default: '' }, // song key, for the degree colour of each note
 })
 // seek:(barIdx, frac) · loop:(idxA, idxB) · chord-enter/leave: hover a chord
 // name to show its diagram (the parent owns the teleported popover)
@@ -80,13 +79,37 @@ const lines = computed(() => {
 // restruck) notes used to be spelt "(3)", but the label now sits inside a fixed
 // circle: they read as a faded dot instead (see .fret.tied).
 function fretLabel(n) { return n.dead ? 'x' : String(n.fret) }
-// Scale degree of a note = the pitch its string+fret sounds, against the song
-// key. Colours the dot with the app's degree palette (the same --deg-N tokens
-// the chord tiles use); -1 (chromatic, or no key) falls back to grey.
-function noteDegColor(layer, n) {
+// Chord sounding at each point of a bar. A bar with no chord of its own repeats
+// the previous one (that is what the sheet's "%" means), so the last chord is
+// carried forward across bars — otherwise every such bar would lose its colours.
+const chordSpans = computed(() => {
+  const out = []
+  let carry = ''
+  for (let i = 0; i < barCount.value; i++) {
+    const list = (props.chordsByBar[i] || []).slice().sort((a, b) => a.frac - b.frac)
+    const spans = []
+    if (carry && (!list.length || list[0].frac > 0)) spans.push({ frac: 0, name: carry })
+    for (const c of list) spans.push({ frac: c.frac, name: c.name })
+    if (spans.length) carry = spans[spans.length - 1].name
+    out.push(spans)
+  }
+  return out
+})
+function chordAt(barIdx, frac) {
+  let name = ''
+  for (const s of (chordSpans.value[barIdx] || [])) {
+    if (s.frac <= frac + 1e-6) name = s.name
+    else break
+  }
+  return name
+}
+// A note's colour is its interval above the root of the chord under it — root,
+// third, fifth, seventh — painted with the app's degree palette (the same
+// --deg-N tokens as the chord tiles). Grey when the bar has no known chord.
+function noteDegColor(bar, layer, beat, n) {
   const tun = layer.tuning || []
   if (n.dead || n.string >= tun.length) return 'var(--muted)'
-  const i = pitchDegreeIndex(props.songKey, tun[n.string] + n.fret)
+  const i = chordToneDegreeIndex(chordAt(bar.idx, beat.start / bar.len), tun[n.string] + n.fret)
   return i >= 0 ? `var(--deg-${i})` : 'var(--muted)'
 }
 function beatLeft(bar, beat) { return Math.min(98, (beat.start / bar.len) * 100) }
@@ -489,7 +512,7 @@ const vLyricfit = {
                   class="fret" :class="{ tied: n.tie, dead: n.dead, wide: n.fret >= 10 }"
                   :data-bstart="beat.start"
                   :style="{ left: beatLeft(bar, beat) + '%', top: stringTop(n.string) + '%',
-                            '--dc': noteDegColor(layer, n) }"
+                            '--dc': noteDegColor(bar, layer, beat, n) }"
                 >{{ fretLabel(n) }}</span>
               </template>
             </template>

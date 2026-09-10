@@ -479,6 +479,13 @@ const tuningNotice = computed(() => {
     (a, b) => ((b.tuning || []).length > ((a && a.tuning) || []).length ? b : a), null)
   return t ? tuningLabel(t.tuning || []) : ''
 })
+// Tuning the chord diagrams colour their dots against: the song's own when the
+// tablature has been loaded (a 6-string track, which is what a 6-fret library
+// shape describes), else standard EADGBE.
+const diagTuning = computed(() => {
+  const t = ((tabData.value && tabData.value.tracks) || []).find((x) => (x.tuning || []).length === 6)
+  return t ? t.tuning : [40, 45, 50, 55, 59, 64]
+})
 // Chord name(s) per play-order bar (index matches the tab's bar.idx), each with
 // its onset fraction within the bar so TabView places it above the right beat.
 const chordsByBar = computed(() => flatBars.value.map((b) => {
@@ -986,6 +993,7 @@ function tokenizeRow(row) {
           :frets="scaleFrets(sc.name).frets"
           :base-fret="scaleFrets(sc.name).base_fret"
           :color="chordColor(sc.name)"
+          :tuning="diagTuning"
         />
       </div>
     </div>
@@ -998,7 +1006,8 @@ function tokenizeRow(row) {
     <div class="chords-row" v-show="!chordsFolded">
       <div class="song-chord" v-for="[nm, c] in chordEntries" :key="nm">
         <span class="roman" v-if="degree(nm)">{{ degree(nm) }}</span>
-        <ChordDiagram :name="nm" :frets="c.frets" :base-fret="c.base_fret" :color="chordColor(nm)" />
+        <ChordDiagram :name="nm" :frets="c.frets" :base-fret="c.base_fret" :color="chordColor(nm)"
+          :tuning="diagTuning" />
         <button
           v-if="songId != null && !props.song.transpose"
           class="chord-edit"
@@ -1207,7 +1216,7 @@ function tokenizeRow(row) {
       <span><b class="lgf">3</b> played</span>
       <span><b class="lgf tied">3</b> tied</span>
       <span><b class="lgf dead">x</b> dead</span>
-      <span class="lgdeg">colour = scale degree</span>
+      <span class="lgdeg">colour = degree in the chord</span>
     </span>
   </div>
     <div class="secstrip metrorow" v-if="metronome">
@@ -1435,7 +1444,6 @@ function tokenizeRow(row) {
 
   <TabView v-if="tabMode && tabTracks.length"
     :tracks="tabTracks" :chords-by-bar="chordsByBar" :lyrics="(tabData && tabData.lyrics) || []"
-    :song-key="meta.key"
     :sections-by-bar="sectionsByBar" :section-color-by-bar="sectionColorByBar"
     :settle-idx="tabSettleIdx" :pos-fn="posHere"
     :loop-range="loopIdxRange"
@@ -1577,7 +1585,8 @@ function tokenizeRow(row) {
       @mouseenter="keepChordPop" @mouseleave="hideChordPop">
       <div class="annot-text" v-if="chordPop.text">{{ chordPop.text }}</div>
       <div class="pop-deg" v-if="chordPop.deg">{{ chordPop.deg }}</div>
-      <ChordDiagram v-if="chordPop.frets" :name="chordPop.name" :frets="chordPop.frets" :base-fret="chordPop.baseFret" :color="chordPop.color" />
+      <ChordDiagram v-if="chordPop.frets" :name="chordPop.name" :frets="chordPop.frets"
+        :base-fret="chordPop.baseFret" :color="chordPop.color" :tuning="diagTuning" />
       <button v-if="chordPop.frets && chordPop.canEdit" class="pop-edit" @click="editChordFromPop">✎ Voicing (this bar)</button>
     </div>
   </Teleport>
