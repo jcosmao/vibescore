@@ -101,9 +101,13 @@ aligned above the lyrics — all colored by scale degree.
   sync editor** (🌊 in the mixer panels) shows the
   audio Audacity-style with the bar/beat grid, sections and chords overlaid:
   click a transient to pin the nearest bar there (per-bar tempo-map
-  resolution), right-click to remove a marker, drag a line to fine-adjust,
-  shift-drag to slide the whole grid, wheel to zoom, click the labels/ruler to
-  seek. Edits stay a draft until **Save** applies them to the song.
+  resolution), right-click to remove a marker, drag a line to fine-adjust —
+  including the **first** one, which anchors the song's start on its own, where
+  shift-drag slides the whole grid (offset) and takes every aligned bar with it.
+  The **END** line pins where the song really ends, and backing playback stops
+  there rather than running into the file's tail. Wheel zooms, clicking the
+  labels/ruler seeks. Edits stay a draft until **Save** applies them to the
+  song.
 - **Per-song, without touching the source file**: favourite, per-bar
   annotations (text + custom diagram), fingering overrides, display
   **transposition** (±11) that MIDI playback *and* the backing audio follow

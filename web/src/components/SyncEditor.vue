@@ -5,6 +5,11 @@
 // bar line writes that bar's marker (building the tempo map visually);
 // shift-dragging slides the whole grid (the offset).
 //
+// The FIRST bar line is draggable like any other: it writes a marker on bar 1,
+// which anchors the song's start on its own. Sliding the whole grid (shift-drag)
+// also moves the start, but it drags every bar already lined up with it — so
+// pinning where the music actually begins had no way to leave the rest alone.
+//
 // Edits are a local DRAFT: the grid you drag lives in this component and only
 // touches the song's sync map when Save is pressed (Cancel reverts to the
 // saved map). The map is global to the song, so on Save the MIDI playback and
@@ -415,7 +420,7 @@ function onDown(e) {
     drag = { mode: 'offset', x0: x, off0: draftOffset.value, moved: false }
   } else {
     const i = props.editable ? barLineAt(x) : null
-    if (i != null && i > 0) { // bar 0 is pinned by the offset, not a marker
+    if (i != null) { // any bar line, the first one included: see below
       drag = { mode: 'bar', idx: i, moved: false }
     } else {
       drag = { mode: 'pan', x0: x, t00: t0.value, moved: false }
@@ -427,7 +432,7 @@ function onDown(e) {
 function onMove(e) {
   if (!drag) { // hover feedback only
     const i = barLineAt(evtX(e))
-    hoverCursor.value = props.editable && i != null && i > 0 ? 'col-resize' : 'crosshair'
+    hoverCursor.value = props.editable && i != null ? 'col-resize' : 'crosshair'
     return
   }
   const x = evtX(e)
@@ -542,7 +547,7 @@ onUnmounted(() => {
           <b>Grid editing</b>
           <span><i>click</i> pin the nearest bar at the clicked time</span>
           <span><i>right-click</i> remove that bar's marker</span>
-          <span><i>drag a bar line</i> fine-adjust it</span>
+          <span><i>drag a bar line</i> fine-adjust it (the first one included: it pins the song's start alone)</span>
           <span><i>drag the END line</i> pin where the song really ends</span>
           <span><i>shift-drag</i> slide the whole grid (offset)</span>
           <span><i>wheel</i> zoom · <i>drag</i> pan</span>

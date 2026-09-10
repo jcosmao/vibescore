@@ -460,11 +460,20 @@ export function createBacking(pb) {
         return
       }
     }
-    if (masterDur.value && pos >= masterDur.value) {
+    // End of the song: the sync map's END line when it has one (the audio can
+    // carry a tail the grid does not cover), else the file's own duration.
+    const endT = pb.endMarkerTime()
+    const stopAt = endT != null && masterDur.value ? Math.min(endT, masterDur.value)
+      : endT != null ? endT : masterDur.value
+    if (stopAt && pos >= stopAt) {
       if (pb.isPattern.value) { seekTo(0); raf = requestAnimationFrame(loopBacking); return } // patterns never stop
       stopBacking(); return // reached the end
     }
-    const idxF = pb.timeToIndex(pos)
+    // Clamp to the last bar: past the end of the grid timeToIndex keeps
+    // extrapolating, which swept the playhead through the final bar again and
+    // again (it read as the grid looping on it).
+    const fbLen = pb.flatBars.value.length
+    const idxF = fbLen ? Math.min(pb.timeToIndex(pos), fbLen - 1e-4) : pb.timeToIndex(pos)
     posIdxF.value = idxF
     posAudio.value = pos
     masterCur.value = pos

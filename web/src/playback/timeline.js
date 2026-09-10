@@ -168,6 +168,17 @@ export function createTimeline(pb) {
     return raw - offset.value
   }
 
+  // Audio time the sync map says the song ENDS at: the marker keyed one past the
+  // last bar (the sync editor's END line). null when the map has no END line, in
+  // which case the audio's own duration is the end. Backing playback stops here
+  // rather than at the end of the file — past this point the grid has no bars,
+  // so the playhead would sweep the last bar over and over.
+  function endMarkerTime() {
+    const fb = flatBars.value
+    if (!fb.length) return null
+    return markers[fb[fb.length - 1].absBar + 1] != null ? indexToTime(fb.length) : null
+  }
+
   // mark a section's start at the current playback time
   function markSection(absBar) {
     markers[absBar] = +pb.currentPos().toFixed(2)
@@ -264,7 +275,7 @@ export function createTimeline(pb) {
   return {
     beatsPerBar, flatBars, idxOfBar, scrollToBar,
     loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
-    trackBpm, offset, markers, barDur, timeToIndex, indexToTime, avgBpm,
+    trackBpm, offset, markers, barDur, timeToIndex, indexToTime, avgBpm, endMarkerTime,
     markSection, clearMarker, setMarker, theoTime,
     sectionColors, sectionMarks, loopRange, loopFromRange, loopFromBars,
   }
