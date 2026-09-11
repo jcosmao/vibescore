@@ -334,7 +334,8 @@ func voicingFromBeats(name string, beats []*etree.Element, tuning []int, notes m
 // tab's track picker (score order on ties). Tracks playing the same frets on
 // the same tuning share one entry. When no guitar yields one, the first other
 // stringed part (keys GP gives a guitar tuning; bass excluded) stands in alone,
-// one spelling the chord before one that merely strikes a stack. Unlike inferChordShapes (one voicing per chord NAME, whole song),
+// one spelling the chord before one that merely strikes a stack, and only for a
+// chord fileDiagrams draws no diagram of. Unlike inferChordShapes (one voicing per chord NAME, whole song),
 // this is faithful to what the score plays at that spot. An empty slot = fall
 // back to the library / file diagram. Multi-chord bars with no per-chord
 // durations can't be split, so each such slot stays empty.
@@ -346,6 +347,7 @@ func inferBarVoicings(
 	notes map[string]*etree.Element,
 	barFill map[int][]string,
 	barFillDurs map[int][]float64,
+	fileDiagrams map[string]Chord, // the file's own chord diagrams
 ) map[int][][]TrackVoicing {
 	type part struct {
 		pos    int
@@ -430,8 +432,14 @@ func inferBarVoicings(
 				}
 				voic[j] = append(voic[j], TrackVoicing{Tracks: []string{g.name}, Frets: frets, Tuning: g.tuning})
 			}
-			// stand-in: a part spelling the chord before one merely striking a stack
-			// (Heroes' backing vocals harmonise G+B ahead of the piano's full G)
+			// stand-in, only for a chord the file draws no diagram of: the notes GP
+			// lays on guitar strings for keys/vocals aren't a fingering (Heroes'
+			// piano), so the file's own diagram is the better answer. A part
+			// spelling the chord goes before one merely striking a stack (Heroes'
+			// backing vocals harmonise G+B ahead of the piano's full G).
+			if fileDiagrams[nm].Frets != nil {
+				continue
+			}
 			for _, spelled := range []bool{true, false} {
 				for _, p := range others {
 					if len(voic[j]) > 0 {

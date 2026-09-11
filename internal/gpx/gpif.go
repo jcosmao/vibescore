@@ -527,16 +527,19 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 	if !hasMarked {
 		barFill, barFillDurs = infFill, infFillDurs // no GP chords at all: inferred is the grid
 	}
+	// per-occurrence voicings lifted from each bar's tab (faithful to what the
+	// score plays at that spot), for both the shown grid and the inferred
+	// alternative. Empty slots fall back to the file/library diagram in the UI.
+	// Computed against the file's OWN diagrams, before the tab-lifted shapes
+	// below join the dictionary: a non-guitar part only stands in for a chord
+	// the file draws no diagram of.
+	mainVoicings := inferBarVoicings(tracks, masterBars, barFor, voiceBeats, duration, notes, barFill, barFillDurs, chords)
+	infVoicings := inferBarVoicings(tracks, masterBars, barFor, voiceBeats, duration, notes, infFill, infFillDurs, chords)
 	// diagrams for chords the dictionary doesn't cover (inferred names, or
 	// entries without frets): lift the actual voicing from the tab itself.
 	for nm, ch := range inferChordShapes(tracks, masterBars, barFor, voiceBeats, notes, infFill, chords) {
 		chords[nm] = ch
 	}
-	// per-occurrence voicings lifted from each bar's tab (faithful to what the
-	// score plays at that spot), for both the shown grid and the inferred
-	// alternative. nil slots fall back to the file/library diagram in the UI.
-	mainVoicings := inferBarVoicings(tracks, masterBars, barFor, voiceBeats, duration, notes, barFill, barFillDurs)
-	infVoicings := inferBarVoicings(tracks, masterBars, barFor, voiceBeats, duration, notes, infFill, infFillDurs)
 
 	// ---- sections (structure) ----
 	var sections []Section

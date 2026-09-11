@@ -43,8 +43,9 @@ func whole(frets ...int) []tabBeat { return []tabBeat{{4, frets}} }
 // eighth strikes one fingering for an eighth note.
 func eighth(frets ...int) tabBeat { return tabBeat{0.5, frets} }
 
-// barVoicings runs inferBarVoicings on a one-bar score holding a single chord.
-func barVoicings(t *testing.T, chord string, parts []tabPart) []TrackVoicing {
+// barVoicings runs inferBarVoicings on a one-bar score holding a single chord,
+// with `dict` as the file's own chord diagrams.
+func barVoicings(t *testing.T, chord string, dict map[string]Chord, parts []tabPart) []TrackVoicing {
 	t.Helper()
 	var tracksXML, notesXML strings.Builder
 	bars := make([]*etree.Element, len(parts))
@@ -83,7 +84,10 @@ func barVoicings(t *testing.T, chord string, parts []tabPart) []TrackVoicing {
 		func(bar *etree.Element) []*etree.Element { return beatsOf[bar] },
 		func(ref string) float64 { d, _ := strconv.ParseFloat(ref, 64); return d },
 		indexByID(root, "Notes"),
-		map[int][]string{0: {chord}}, map[int][]float64{0: {4}})
+		map[int][]string{0: {chord}}, map[int][]float64{0: {4}}, dict)
+	if len(got[0]) == 0 {
+		return nil // no track voiced the bar
+	}
 	if len(got[0]) != 1 {
 		t.Fatalf("got %d chord slots, want 1", len(got[0]))
 	}
@@ -98,7 +102,7 @@ func checkVoicings(t *testing.T, got, want []TrackVoicing) {
 }
 
 func TestInferBarVoicingsListsEveryGuitar(t *testing.T) {
-	got := barVoicings(t, "A", []tabPart{
+	got := barVoicings(t, "A", nil, []tabPart{
 		{"Rhythm Guitar", "e-gtr6", stdTuning, whole(-1, 0, 2, 2, 2, 0)},
 		{"Lead Guitar", "e-gtr6", stdTuning, whole(5, 7, 7, 6, 5, 5)},
 		{"Guitar 3", "e-gtr6", stdTuning, whole(-1, 0, 2, 2, 2, 0)},         // same as Rhythm: merged
@@ -116,7 +120,7 @@ func TestInferBarVoicingsListsEveryGuitar(t *testing.T) {
 }
 
 func TestInferBarVoicingsFallsBackToOneNonGuitarTrack(t *testing.T) {
-	got := barVoicings(t, "A", []tabPart{
+	got := barVoicings(t, "A", nil, []tabPart{
 		{"Rhythm Guitar", "e-gtr6", stdTuning, whole(-1, 0, -1, -1, -1, -1)}, // no chord
 		{"Bass Guitar", "e-bass4", bassTuning, whole(5, 4, 2, -1)},           // never used
 		{"Backing Vocal", "s-gtr6", stdTuning, whole(-1, -1, 5, 4, -1, -1)},  // struck, but G+B: a spelled part wins
@@ -128,6 +132,16 @@ func TestInferBarVoicingsFallsBackToOneNonGuitarTrack(t *testing.T) {
 	})
 }
 
+func TestInferBarVoicingsNoNonGuitarStandInOverAFileDiagram(t *testing.T) {
+	// Heroes: the piano notes GP lays on guitar strings aren't a fingering, so the
+	// file's own diagram for the chord beats them; nothing stands in
+	got := barVoicings(t, "A", map[string]Chord{"A": {Frets: fretsOf(-1, 0, 2, 2, 2, 0)}}, []tabPart{
+		{"Rhythm Guitar", "e-gtr6", stdTuning, whole(-1, 0, -1, -1, -1, -1)}, // no chord
+		{"Electric Piano", "s-gtr6", stdTuning, whole(-1, -1, 7, 6, 5, -1)},
+	})
+	checkVoicings(t, got, nil)
+}
+
 func TestInferBarVoicingsKeepsAShapeActuallyStruck(t *testing.T) {
 	// Communication Breakdown chorus: R+5 / R+6 dyads, then 5+b7 on the last
 	// off-beat. No beat sounds the root with the b7, so the per-string union
@@ -135,7 +149,7 @@ func TestInferBarVoicingsKeepsAShapeActuallyStruck(t *testing.T) {
 	r5 := eighth(5, 7, -1, -1, -1, -1)
 	r6 := eighth(5, 9, -1, -1, -1, -1)
 	b7 := eighth(-1, 7, 5, -1, -1, -1)
-	got := barVoicings(t, "A5", []tabPart{
+	got := barVoicings(t, "A5", nil, []tabPart{
 		{"Lead Guitar", "e-gtr6", stdTuning, []tabBeat{r5, r5, r6, r5, r5, r5, r6, b7}},
 		{"Rhythm Guitar", "e-gtr6", stdTuning, []tabBeat{{3.5, nil}, eighth(5, 7, 5, 6, 5, 5)}},
 	})
@@ -150,7 +164,7 @@ func TestInferBarVoicingsShowsAStruckChordMissingTones(t *testing.T) {
 	// root, still a chord it really strikes; so is a bare 5+b7 dyad. A stack
 	// that spells B5 still wins over one that doesn't (the lead's own dyad).
 	r5 := eighth(7, 9, -1, -1, -1, -1)
-	got := barVoicings(t, "B5", []tabPart{
+	got := barVoicings(t, "B5", nil, []tabPart{
 		{"Lead Guitar", "e-gtr6", stdTuning, []tabBeat{r5, r5, r5, r5, r5, r5, r5, eighth(-1, 9, 7, -1, -1, -1)}},
 		{"Rhythm Guitar", "e-gtr6", stdTuning, []tabBeat{{3.5, nil}, eighth(-1, 9, 7, 8, -1, -1)}},
 		{"Solo Guitar", "e-gtr6", stdTuning, []tabBeat{{3.5, nil}, eighth(-1, 9, 7, -1, -1, -1)}},
@@ -165,7 +179,7 @@ func TestInferBarVoicingsShowsAStruckChordMissingTones(t *testing.T) {
 
 func TestInferBarVoicingsUnionsAnArpeggio(t *testing.T) {
 	// note by note, no stack spells Amaj7: the held position is the union
-	got := barVoicings(t, "Amaj7", []tabPart{
+	got := barVoicings(t, "Amaj7", nil, []tabPart{
 		{"Guitar", "e-gtr6", stdTuning, []tabBeat{
 			{0.8, []int{-1, 0, -1, -1, -1, -1}}, {0.8, []int{-1, -1, 2, -1, -1, -1}},
 			{0.8, []int{-1, -1, -1, 1, -1, -1}}, {0.8, []int{-1, -1, -1, -1, 2, -1}},
