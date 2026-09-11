@@ -26,7 +26,8 @@ export function createTimeline(pb) {
       const bars = sec.bars || []
       for (let bi = 0; bi < bars.length; bi++) {
         const ch = bars[bi].chords || []
-        const vc = (bars[bi].voicings && bars[bi].voicings.length === ch.length) ? bars[bi].voicings : ch.map(() => null)
+        const tv = bars[bi].track_voicings
+        const vc = (tv && tv.length === ch.length) ? tv : ch.map(() => null)
         if (ch.length) { last = ch[ch.length - 1]; lastV = vc[vc.length - 1] }
         // Carry the full chord list so the synth can play each change in the bar;
         // an empty bar sustains the last chord (and its tab voicing).

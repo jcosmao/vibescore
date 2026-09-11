@@ -65,7 +65,7 @@ const songForMode = computed(() => {
     ...props.song,
     sections: (props.song.sections || []).map((s) => ({
       ...s,
-      bars: (s.bars || []).map((b) => (b.inf_chords ? { ...b, chords: b.inf_chords, durs: b.inf_durs || [], voicings: b.inf_voicings } : b)),
+      bars: (s.bars || []).map((b) => (b.inf_chords ? { ...b, chords: b.inf_chords, durs: b.inf_durs || [], track_voicings: b.inf_track_voicings } : b)),
     })),
   }
 })
@@ -94,26 +94,29 @@ const openBar = ref(null) // bar whose editor is open
 const editing = ref(false)
 const form = reactive({ text: '', name: '', frets: '', base: '' })
 
-// Diagram shown in a chip's hover popover: the bar's annotation override, else
+// Diagrams shown in a chip's hover popover: the bar's annotation override, else
 // the chord's own (GP) diagram, else a standard library shape — inferred
 // chords (Amaj7…) aren't in the file's dictionary but still get a diagram.
-// `voicing` (optional) is the per-occurrence fingering lifted from the tab at
-// this exact spot — it wins over the song-wide dictionary and the library shape,
-// but a per-bar annotation override still wins over everything. A nil/empty
-// voicing falls through to the dictionary / library, so bars whose tab held no
-// clear chord keep the default diagram.
-function popDiagram(bar, chord, voicing) {
+// `voicings` (optional) are the per-occurrence fingerings lifted from the tab at
+// this exact spot, one per guitar track (identical ones merged, with their track
+// names and tuning) — they win over the song-wide dictionary and the library
+// shape, but a per-bar annotation override still wins over everything. A
+// null/empty list falls through to the dictionary / library, so bars whose tab
+// held no clear chord keep the default diagram.
+function popDiagrams(bar, chord, voicings) {
   const a = annMap[bar]
-  if (a && a.diagram) return a.diagram
+  if (a && a.diagram) return [a.diagram]
   const c = chordMap.value[chord]
   // a user fingering override (Song chords ✎) is explicit — it wins over the
-  // tab-lifted voicing everywhere the diagram is shown
-  if (c && overriddenSet.value.has(chord)) return { name: chord, frets: c.frets, base_fret: c.base_fret }
-  if (voicing && voicing.frets) return { name: chord, frets: voicing.frets, base_fret: voicing.base_fret || 0 }
-  if (c) return { name: chord, frets: c.frets, base_fret: c.base_fret }
+  // tab-lifted voicings everywhere the diagram is shown
+  if (c && overriddenSet.value.has(chord)) return [{ name: chord, frets: c.frets, base_fret: c.base_fret }]
+  if (voicings && voicings.length) {
+    return voicings.map((v) => ({ name: chord, frets: v.frets, base_fret: v.base_fret || 0, tuning: v.tuning, tracks: v.tracks }))
+  }
+  if (c) return [{ name: chord, frets: c.frets, base_fret: c.base_fret }]
   const s = chordShape(chord)
-  if (s) return { name: chord, frets: s.frets, base_fret: s.base_fret }
-  return null
+  if (s) return [{ name: chord, frets: s.frets, base_fret: s.base_fret }]
+  return []
 }
 
 // Chord hover popover, teleported to <body> so it escapes the sticky transport's
@@ -124,15 +127,15 @@ const chordPop = ref(null)
 // the popover, whose own mouseenter cancels the pending hide.
 let popHideTimer = null
 function keepChordPop() { if (popHideTimer) { clearTimeout(popHideTimer); popHideTimer = null } }
-function showChordPop(ev, bar, chord, voicing) {
+function showChordPop(ev, bar, chord, voicings) {
   keepChordPop()
-  const d = popDiagram(bar, chord, voicing)
+  const diagrams = popDiagrams(bar, chord, voicings)
   const text = annMap[bar] && annMap[bar].text
-  if (!d && !text) return
+  if (!diagrams.length && !text) return
   const r = ev.currentTarget.getBoundingClientRect()
   chordPop.value = {
     x: r.left + r.width / 2, y: r.top - 6, color: chordColor(chord), text,
-    name: d && d.name, frets: d && d.frets, baseFret: d ? d.base_fret : 0,
+    diagrams, hasFrets: diagrams.some((d) => d.frets),
     deg: degree(chord), editName: chord, bar,
     // per-bar voicing override edits that bar's annotation — only in the grid
     // (a real bar), on a saved untransposed song, never in the public view
@@ -141,16 +144,17 @@ function showChordPop(ev, bar, chord, voicing) {
 }
 function hideChordPop() { keepChordPop(); popHideTimer = setTimeout(() => { chordPop.value = null }, 160) }
 // Edit the hovered chord's voicing for THIS BAR: open that bar's editor,
-// pre-filled with the chord + its current voicing when the bar has none yet.
+// pre-filled with the chord + its first shown voicing when the bar has none yet.
 function editChordFromPop() {
   const p = chordPop.value
   if (!p || !p.canEdit || p.bar == null) return
   startEdit(p.bar)
   const a = annMap[p.bar]
   if (!a || !a.diagram) {
+    const d = p.diagrams[0]
     form.name = p.editName
-    form.frets = serializeFrets(p.frets)
-    form.base = p.baseFret ? String(p.baseFret) : ''
+    form.frets = serializeFrets(d.frets)
+    form.base = d.base_fret ? String(d.base_fret) : ''
   }
   chordPop.value = null
   nextTick(() => {
@@ -159,8 +163,8 @@ function editChordFromPop() {
   })
 }
 // Tab mode: hovering a chord name shows the same diagram popover, using the
-// per-occurrence tab voicing carried on the chordsByBar entry.
-function onTabChordEnter(ev, c) { showChordPop(ev, null, c.name, c.voicing) }
+// per-occurrence tab voicings carried on the chordsByBar entry.
+function onTabChordEnter(ev, c) { showChordPop(ev, null, c.name, c.voicings) }
 
 function startEdit(bar) {
   openBar.value = bar
@@ -319,8 +323,8 @@ function barCells(bars) {
     const ch = b.chords || []
     if (ch.length) {
       last = ch
-      // per-occurrence tab voicings (parallel to chords); nil element = fall back
-      const voic = (b.voicings && b.voicings.length === ch.length) ? b.voicings : ch.map(() => null)
+      // per-occurrence tab voicings, one list per chord (every guitar); null = fall back
+      const voic = (b.track_voicings && b.track_voicings.length === ch.length) ? b.track_voicings : ch.map(() => null)
       lastV = voic
       // weights: beat-duration per chord so cells size proportionally (2/1/1).
       const weights = (b.durs && b.durs.length === ch.length) ? b.durs : ch.map(() => 1)
@@ -501,7 +505,7 @@ const chordsByBar = computed(() => flatBars.value.map((b) => {
     const frac = total > 0 && durs[i] != null ? acc / total
       : (b.chords.length > 1 ? i / b.chords.length : 0)
     if (durs[i] != null) acc += durs[i]
-    return { name, frac, color: chordColor(name), voicing: voic[i] || null }
+    return { name, frac, color: chordColor(name), voicings: voic[i] || null }
   })
 }))
 // section name per play-order bar (empty except on a section's first bar), for
@@ -1593,9 +1597,16 @@ function tokenizeRow(row) {
       @mouseenter="keepChordPop" @mouseleave="hideChordPop">
       <div class="annot-text" v-if="chordPop.text">{{ chordPop.text }}</div>
       <div class="pop-deg" v-if="chordPop.deg">{{ chordPop.deg }}</div>
-      <ChordDiagram v-if="chordPop.frets" :name="chordPop.name" :frets="chordPop.frets"
-        :base-fret="chordPop.baseFret" :color="chordPop.color" :tuning="diagTuning" />
-      <button v-if="chordPop.frets && chordPop.canEdit" class="pop-edit" @click="editChordFromPop">✎ Voicing (this bar)</button>
+      <!-- one diagram per distinct guitar voicing, each on its own track's tuning;
+           track names only once there is more than one to tell apart -->
+      <div class="pop-diagrams">
+        <div v-for="(d, i) in chordPop.diagrams" :key="i">
+          <ChordDiagram v-if="d.frets" :name="d.name" :frets="d.frets"
+            :base-fret="d.base_fret || 0" :color="chordPop.color" :tuning="d.tuning || diagTuning" />
+          <div v-if="d.tracks && chordPop.diagrams.length > 1" class="pop-tracks">{{ d.tracks.join(', ') }}</div>
+        </div>
+      </div>
+      <button v-if="chordPop.hasFrets && chordPop.canEdit" class="pop-edit" @click="editChordFromPop">✎ Voicing (this bar)</button>
     </div>
   </Teleport>
 
@@ -1824,6 +1835,8 @@ function tokenizeRow(row) {
 }
 .chord-float .annot-text { color: var(--fg); font-size: 12px; margin-bottom: 4px; max-width: 220px; white-space: pre-wrap; }
 .chord-float .pop-deg { text-align: center; font-size: 13px; font-weight: 800; letter-spacing: .04em; color: var(--fg); margin-bottom: 3px; }
+.chord-float .pop-diagrams { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 90vw; }
+.chord-float .pop-tracks { text-align: center; font-size: 10px; color: var(--muted); max-width: 144px; margin-top: 2px; }
 .chord-float .pop-edit {
   display: block; width: 100%; margin-top: 6px;
   font-size: 11px; padding: 3px 6px; border-radius: 6px;

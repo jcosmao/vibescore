@@ -39,7 +39,10 @@ aligned above the lyrics — all colored by scale degree.
     degree and **colored per degree** (adapts to the theme);
   - bar grid: `%` for a repeated chord, `𝄽` for a chordless bar, hover for the
     diagram — the fingering is lifted **per occurrence from the tab itself**
-    (the actual voicing played at that spot), falling back to the file/library
+    (the actual voicing played at that spot; one diagram per guitar when
+    several play different shapes, labelled with their track names, and a
+    keys part standing in when no guitar spells the chord), falling back to
+    the file/library
     shape when the tab holds no clear chord there (a power chord keeps only
     its root and fifth strings, so a riff's passing tones stay off the
     diagram); hovering a chord in

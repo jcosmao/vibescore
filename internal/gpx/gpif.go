@@ -568,14 +568,14 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 		}
 		bar := Bar{Bar: bi + 1, Chords: bc, Durs: barFillDurs[bi], Sig: sig}
 		if v := mainVoicings[bi]; v != nil {
-			bar.Voicings = v
+			bar.TrackVoicings = v
 		}
 		// attach the inferred alternative only where it disagrees with the grid
 		if hasMarked && !sameStrings(infFill[bi], bc) {
 			bar.InfChords = infFill[bi]
 			bar.InfDurs = infFillDurs[bi]
 			if v := infVoicings[bi]; v != nil {
-				bar.InfVoicings = v
+				bar.InfTrackVoicings = v
 			}
 		}
 		sections[cur].Bars = append(sections[cur].Bars, bar)

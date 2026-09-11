@@ -1,6 +1,7 @@
 package gpx
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/beevik/etree"
@@ -270,14 +271,17 @@ func voicingFromBeats(beats []*etree.Element, tuning []int, notes map[string]*et
 	return frets
 }
 
-// inferBarVoicings lifts a PER-OCCURRENCE voicing straight from each bar's tab:
-// for every chord slot in barFill[bi] it aggregates the notes played in that
-// chord's beat window (from barFillDurs) on the best guitar/bass track and, if
-// the fingering genuinely spells the named chord, emits it. Unlike
-// inferChordShapes (one voicing per chord NAME, whole song), this is faithful to
-// what the score plays at that spot. A nil element = fall back to the library /
-// file diagram. Multi-chord bars with no per-chord durations can't be split, so
-// each such slot stays nil.
+// inferBarVoicings lifts PER-OCCURRENCE voicings straight from each bar's tab:
+// for every chord slot in barFill[bi] it aggregates, on EACH guitar track, the
+// notes played in that chord's beat window (from barFillDurs) and keeps the
+// fingerings that genuinely spell the named chord, in score order. Tracks
+// playing the same frets on the same tuning share one entry. When no guitar
+// spells the chord, the first other stringed part that does (keys GP gives a
+// guitar tuning; bass excluded) stands in alone. Unlike inferChordShapes (one
+// voicing per chord NAME, whole song), this is faithful to what the score plays
+// at that spot. An empty slot = fall back to the library / file diagram.
+// Multi-chord bars with no per-chord durations can't be split, so each such
+// slot stays empty.
 func inferBarVoicings(
 	tracks, masterBars []*etree.Element,
 	barFor func(*etree.Element, int) *etree.Element,
@@ -286,27 +290,28 @@ func inferBarVoicings(
 	notes map[string]*etree.Element,
 	barFill map[int][]string,
 	barFillDurs map[int][]float64,
-) map[int][]*Chord {
-	type cand struct {
+) map[int][][]TrackVoicing {
+	type part struct {
 		pos    int
+		name   string
 		tuning []int
 	}
-	var cands []cand
+	var guitars, others []part
 	for pos, tr := range tracks {
 		tuning := trackTuning(tr)
 		name := text(tr.SelectElement("Name"))
 		ref := attr(tr.SelectElement("Instrument"), "ref")
-		if len(tuning) < 4 || isMetaTrack(name) || trackIsPercussion(tr) {
+		if len(tuning) < 4 || isMetaTrack(name) || trackIsPercussion(tr) || isBassTrack(name, ref) {
 			continue
 		}
-		c := cand{pos, tuning}
-		if isGuitarOrBass(name, ref) && !isBassTrack(name, ref) {
-			cands = append([]cand{c}, cands...) // guitars first
+		if isGuitarOrBass(name, ref) {
+			guitars = append(guitars, part{pos, name, tuning})
 		} else {
-			cands = append(cands, c)
+			others = append(others, part{pos, name, tuning})
 		}
 	}
-	out := map[int][]*Chord{}
+	sameFret := func(a, b *int) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
+	out := map[int][][]TrackVoicing{}
 	for bi, mb := range masterBars {
 		seq := barFill[bi]
 		if len(seq) == 0 {
@@ -322,7 +327,7 @@ func inferBarVoicings(
 				acc += durs[j]
 			}
 		}
-		voic := make([]*Chord, len(seq))
+		voic := make([][]TrackVoicing, len(seq))
 		any := false
 		for j, nm := range seq {
 			if nm == "" {
@@ -337,14 +342,32 @@ func inferBarVoicings(
 			} else if len(seq) > 1 {
 				continue // ambiguous multi-chord bar without durations: fall back
 			}
-			for _, cd := range cands {
-				frets := voicingFromBeats(voiceBeats(barFor(mb, cd.pos)), cd.tuning, notes, duration, start, end)
-				if frets == nil || !voicingMatches(nm, frets, cd.tuning) {
+		next:
+			for _, g := range guitars {
+				frets := voicingFromBeats(voiceBeats(barFor(mb, g.pos)), g.tuning, notes, duration, start, end)
+				if frets == nil || !voicingMatches(nm, frets, g.tuning) {
 					continue
 				}
-				voic[j] = &Chord{Frets: powerChordTones(nm, frets, cd.tuning), BaseFret: 0}
+				frets = powerChordTones(nm, frets, g.tuning)
 				any = true
-				break
+				for k, v := range voic[j] {
+					if slices.Equal(v.Tuning, g.tuning) && slices.EqualFunc(v.Frets, frets, sameFret) {
+						voic[j][k].Tracks = append(voic[j][k].Tracks, g.name)
+						continue next
+					}
+				}
+				voic[j] = append(voic[j], TrackVoicing{Tracks: []string{g.name}, Frets: frets, Tuning: g.tuning})
+			}
+			for _, p := range others {
+				if len(voic[j]) > 0 {
+					break
+				}
+				frets := voicingFromBeats(voiceBeats(barFor(mb, p.pos)), p.tuning, notes, duration, start, end)
+				if frets == nil || !voicingMatches(nm, frets, p.tuning) {
+					continue
+				}
+				voic[j] = []TrackVoicing{{Tracks: []string{p.name}, Frets: powerChordTones(nm, frets, p.tuning), Tuning: p.tuning}}
+				any = true
 			}
 		}
 		if any {
@@ -470,7 +493,6 @@ var chordTemplates = []struct {
 	{"sus2", []int{0, 2, 7}},
 	{"5", []int{0, 7}}, // power chord (needs a strong bass anchor)
 }
-
 
 // matchChord names the DOMINANT harmony of the bar: it looks for the best
 // plain major/minor triad first (several tracks play different parts, so the

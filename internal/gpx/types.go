@@ -87,12 +87,23 @@ type Bar struct {
 	InfChords []string  `json:"inf_chords,omitempty"`
 	InfDurs   []float64 `json:"inf_durs,omitempty"`
 	Sig       string    `json:"sig,omitempty"` // time signature ("3/4", "2/4"); empty = 4/4
-	// Per-chord-occurrence voicing lifted from THIS bar's tab (parallel to
-	// Chords / InfChords). A nil element means the tab held no clear voicing for
-	// that occurrence — the UI falls back to the file/library diagram. Omitted
+	// Per-chord-occurrence voicings lifted from THIS bar's tab, one list per
+	// entry of Chords / InfChords: every guitar track whose fingering spells the
+	// chord, in score order. A null/empty list means no guitar held a clear
+	// voicing there — the UI falls back to the file/library diagram. Omitted
 	// entirely when no occurrence in the bar yielded a tab voicing.
-	Voicings    []*Chord `json:"voicings,omitempty"`
-	InfVoicings []*Chord `json:"inf_voicings,omitempty"`
+	TrackVoicings    [][]TrackVoicing `json:"track_voicings,omitempty"`
+	InfTrackVoicings [][]TrackVoicing `json:"inf_track_voicings,omitempty"`
+}
+
+// TrackVoicing is one fingering lifted from the tab, with the guitar track(s)
+// playing it and their tuning (the diagram reads its intervals against it).
+// Tracks playing identical frets on the same tuning share one entry.
+type TrackVoicing struct {
+	Tracks   []string `json:"tracks"`
+	Frets    []*int   `json:"frets"`
+	BaseFret int      `json:"base_fret"`
+	Tuning   []int    `json:"tuning"`
 }
 
 // chordDurs converts per-chord onsets (bar-relative beats) and the total bar
