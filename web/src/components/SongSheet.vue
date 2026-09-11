@@ -5,6 +5,7 @@ import SongNote from './SongNote.vue'
 import VideoPanel from './VideoPanel.vue'
 import Knob from './Knob.vue'
 import TabView from './TabView.vue'
+import TabTrackStrip from './TabTrackStrip.vue'
 import SyncEditor from './SyncEditor.vue'
 import WaveSeek from './WaveSeek.vue'
 import TransportBar from './transport/TransportBar.vue'
@@ -23,6 +24,7 @@ import { useChordTiles } from '../chordTiles.js'
 import { chordShape, transposeSong } from '../chordlib.js'
 import { tuningLabel } from '../tuning.js'
 import { usePlayer, player, keyOf, playSong } from '../player.js'
+import { SECTION_PALETTE } from '../playback/utils.js'
 import { auth } from '../auth.js'
 import {
   putAnnotation, deleteAnnotation, putChordOverride, deleteChordOverride, fetchTab, getPublicTab,
@@ -244,10 +246,6 @@ const chordEntries = computed(() => {
 })
 const overriddenSet = computed(() => new Set(view.value.chord_overrides || []))
 
-// Colour key for the tab legend: what each --deg-N paints, as the interval it
-// marks in the chord under the note (b3 shares 3's colour, b7 shares 7's).
-const DEG_KEY = ['R', '2', '3', '4', '5', '6', '7']
-
 // Diatonic chords (I..VII) of the song key, for the scale strip at the top.
 const scaleChords = computed(() => diatonicChords(meta.value.key))
 
@@ -422,7 +420,7 @@ const {
   onLoadTrack, removeTrack, markSection, clearMarker, setMarker,
   theoTime, fmtTime,
   audioPos, seekAudio, seekIndex, getBuffer, ensureBuffers, beatsPerBar, seekPeaks,
-  sectionMarks, sectionColors, loopRange, loopFromRange, loopFromBars, jumpTo,
+  sectionMarks, loopRange, loopFromRange, loopFromBars, jumpTo,
   hasMidi, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
   midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
   setMidiVolume, setMidiPan, setMidiOctave, setMidiProgram, gmInstruments, refreshMidiChannels, moveMidiChannel,
@@ -511,14 +509,25 @@ const chordsByBar = computed(() => (view.value.sections || []).flatMap((sec, si)
       return { name, frac, color: chordColor(name), bar: sec.start_bar + bi, voicings: cell.voicings[i] || null }
     })
   })))
-// section name per play-order bar (empty except on a section's first bar), for
-// the structure tags the tab draws above bars (Intro / Verse / Chorus / Solo…).
-const sectionsByBar = computed(() => flatBars.value.map((b) => b.section || ''))
-// same per-bar section names resolved to their color (for the tab's tags)
-const sectionColorByBar = computed(() => flatBars.value.map((b) => (b.section ? sectionColors.value[b.section] || '' : '')))
+// section name per bar (empty except on a section's first bar), for the
+// structure tags the tab draws above bars (Intro / Verse / Chorus / Solo...),
+// from the sheet's own view like chordsByBar: the player may hold another song
+const sectionsByBar = computed(() => (view.value.sections || []).flatMap((sec) =>
+  (sec.bars || []).map((_, bi) => (bi === 0 ? sec.name || '' : ''))))
+// same per-bar section names resolved to their colour, handed out in order of
+// first appearance like the player's section marks
+const sectionColorByBar = computed(() => {
+  const colors = {}
+  let n = 0
+  return (view.value.sections || []).flatMap((sec) => {
+    const key = sec.name || ('#' + sec.start_bar)
+    if (!(key in colors)) colors[key] = SECTION_PALETTE[n++ % SECTION_PALETTE.length]
+    return (sec.bars || []).map((_, bi) => (bi === 0 && sec.name ? colors[key] : ''))
+  })
+})
 // loop region as play-order bar indices (the tab shades that span); null = none
 const loopIdxRange = computed(() => {
-  if (!hasLoop.value) return null
+  if (!isCurrent.value || !hasLoop.value) return null // the loop is the player's song's
   const fb = flatBars.value
   let a = -1, b = -1
   fb.forEach((bar, i) => {
@@ -541,17 +550,25 @@ async function toggleTab() {
     } catch (e) { tabErr.value = String(e?.message || e) } finally { tabLoading.value = false }
   }
 }
+// Tab button tooltip: why it is disabled under transposition, else its name.
+const tabToggleTitle = computed(() => (transposeNow.value !== 0
+  ? 'Indisponible sous transposition : la transposition déplace les accords et la lecture, pas les cases de la tablature — elles resteraient dans la tonalité du fichier. Remets la transposition à 0 pour y revenir.'
+  : 'Tablature'))
 function toggleTabTrack(i) {
   const sel = tabSelected.value
   tabSelected.value = sel.includes(i) ? sel.filter((x) => x !== i) : [...sel, i].sort((a, b) => a - b)
 }
-// Click anywhere in a tab bar -> seek to that exact spot (bar + fraction).
+// Click anywhere in a tab bar -> seek to that exact spot (bar + fraction). A song
+// that isn't the player's is read-only: seeking would move the song playing.
 function onTabSeek(barIdx, frac = 0) {
+  if (!isCurrent.value) return
   const fb = flatBars.value
   if (barIdx >= 0 && barIdx < fb.length) seekIndex(barIdx + frac)
 }
-// Drag across tab bars -> set the loop region (play-order indices).
+// Drag across tab bars -> set the loop region (play-order indices); read-only
+// likewise when the song isn't the player's.
 function onTabLoop(a, b) {
+  if (!isCurrent.value) return
   loopFromBars(a, b)
   loopEnabled.value = true
 }
@@ -1077,8 +1094,7 @@ function tokenizeRow(row) {
     </label>
     <span v-if="meta.has_tab" class="segtoggle seg-view" title="View">
       <button :class="{ on: !tabMode }" @click="tabMode && toggleTab()">♪ Chords</button>
-      <button :class="{ on: tabMode }" :disabled="transposeNow !== 0"
-        :title="transposeNow !== 0 ? 'Indisponible sous transposition : la transposition déplace les accords et la lecture, pas les cases de la tablature — elles resteraient dans la tonalité du fichier. Remets la transposition à 0 pour y revenir.' : 'Tablature'"
+      <button :class="{ on: tabMode }" :disabled="transposeNow !== 0" :title="tabToggleTitle"
         @click="!tabMode && transposeNow === 0 && toggleTab()">
         <svg class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <line x1="3" y1="7" x2="21" y2="7" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="17" x2="21" y2="17" />
@@ -1206,34 +1222,9 @@ function tokenizeRow(row) {
 
     <!-- rows docked ABOVE the bar (column-reverse): tab track picker + metronome -->
     <template #strips>
-    <div class="secstrip" v-if="tabMode && tabData && tabData.tracks">
-    <span class="muted small">Tracks</span>
-    <button
-      v-for="(t, i) in tabData.tracks" :key="i"
-      class="tag" :class="{ on: tabSelected.includes(i) }"
-      :style="{ '--c': tabColor(i) }"
-      @click="toggleTabTrack(i)" :title="t.isBass ? 'Bass' : 'Guitar'"
-    ><i class="dot" /> {{ t.name }}</button>
-    <span v-if="tuningNotice" class="tabwarn" :title="'Les cases de cette tablature supposent un accordage ' + tuningNotice + ', pas le standard.'">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
-        <line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
-      </svg>accordage {{ tuningNotice }}
-    </span>
-    <span v-if="tabLoading" class="muted small">loading…</span>
-    <span v-if="tabErr" class="muted small taberr">{{ tabErr }}</span>
-    <!-- how to read the tab, pushed to the right of the track tags: first the
-         colour key (what each degree of the chord is painted), then the symbol
-         key (struck / held / muted) -->
-    <span class="tablegend muted small">
-      <span class="degkey" title="Colour of a note = what it plays against the chord under it">
-        <b v-for="(d, di) in DEG_KEY" :key="di" class="lgd" :style="{ '--c': 'var(--deg-' + di + ')' }">{{ d }}</b>
-      </span>
-      <span><b class="lgf">3</b> played</span>
-      <span><b class="lgf tied">3</b> tied</span>
-      <span><b class="lgf dead">x</b> dead</span>
-    </span>
-  </div>
+    <TabTrackStrip v-if="tabMode && tabData && tabData.tracks"
+      :tracks="tabData.tracks" :selected="tabSelected" :color-of="tabColor"
+      :tuning-notice="tuningNotice" :loading="tabLoading" :error="tabErr" @toggle="toggleTabTrack" />
     <div class="secstrip metrorow" v-if="metronome">
       <span class="mrlabel muted small">Metronome</span>
       <MetronomeSettings v-model:vol="metroVol" :clicks="clicks" @cycle="cycleClick" />
@@ -1455,7 +1446,20 @@ function tokenizeRow(row) {
       <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="6 4 20 12 6 20 6 4" /></svg>
       Play this song
     </button>
+    <!-- read the tab without playing: the same view toggle the transport carries -->
+    <span v-if="meta.has_tab" class="segtoggle seg-view" title="View">
+      <button :class="{ on: !tabMode }" @click="tabMode && toggleTab()">♪ Chords</button>
+      <button :class="{ on: tabMode }" :disabled="transposeNow !== 0" :title="tabToggleTitle"
+        @click="!tabMode && transposeNow === 0 && toggleTab()">
+        <svg class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="3" y1="7" x2="21" y2="7" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="17" x2="21" y2="17" />
+          <circle cx="9" cy="7" r="1.7" fill="currentColor" stroke="none" /><circle cx="15" cy="12" r="1.7" fill="currentColor" stroke="none" />
+        </svg> Tab</button>
+    </span>
   </div>
+  <TabTrackStrip v-if="hasSong && !isCurrent && tabMode && tabData && tabData.tracks" class="readstrip"
+    :tracks="tabData.tracks" :selected="tabSelected" :color-of="tabColor"
+    :tuning-notice="tuningNotice" :loading="tabLoading" :error="tabErr" @toggle="toggleTabTrack" />
 
   <TabView v-if="tabMode && tabTracks.length"
     :tracks="tabTracks" :chords-by-bar="chordsByBar" :lyrics="(tabData && tabData.lyrics) || []"
@@ -1699,30 +1703,6 @@ function tokenizeRow(row) {
 .cfgpanel .stem .ovr-hint svg { width: 11px; height: 11px; vertical-align: -1.5px; }
 /* small monochrome inline icon inside a text button (Tab / Sync / trash…) */
 .bicon { width: 14px; height: 14px; vertical-align: -2.5px; }
-.secstrip .tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; font-size: 12px;
-  border: 1px solid var(--border); border-radius: 12px; cursor: pointer; background: var(--card); color: var(--muted); }
-.secstrip .tag.on { color: var(--fg); border-color: var(--c); background: color-mix(in srgb, var(--c) 14%, var(--card)); }
-.secstrip .tag .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); opacity: 0.5; }
-.secstrip .tag.on .dot { opacity: 1; }
-.secstrip .taberr { color: #e2555a; }
-/* tab reading key: right-aligned in the strip, one chip per symbol */
-.secstrip .tablegend { display: inline-flex; align-items: center; gap: 12px; margin-left: auto; }
-.secstrip .tablegend > span { display: inline-flex; align-items: center; gap: 5px; }
-/* the chips mirror the staff: a filled degree-coloured circle with the fret
-   inside (the sample uses degree I's colour) */
-.secstrip .tablegend .lgf { font-style: normal; width: 18px; height: 18px; border-radius: 50%;
-  display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; line-height: 1;
-  background: var(--deg-0); color: var(--dot-ink); font-variant-numeric: tabular-nums; }
-/* colour key: one small dot per degree colour, labelled with its interval */
-.secstrip .tablegend .degkey { display: inline-flex; align-items: center; gap: 3px; }
-.secstrip .tablegend .lgd { width: 16px; height: 16px; border-radius: 50%; font-style: normal;
-  display: inline-grid; place-items: center; font-size: 9px; font-weight: 700; line-height: 1;
-  background: var(--c); color: var(--dot-ink); }
-/* not struck: hollow ring, like the staff */
-.secstrip .tablegend .lgf.tied { background: color-mix(in srgb, var(--deg-0) 20%, var(--bg));
-  border: 2px solid var(--deg-0); color: var(--deg-0); }
-.secstrip .tablegend .lgf.dead { background: color-mix(in srgb, var(--muted) 20%, var(--bg));
-  border: 2px solid var(--muted); color: var(--muted); }
 
 .barchords {
   display: grid;
@@ -1930,24 +1910,6 @@ h3.fold.open .caret { transform: rotate(90deg); }
   border-color: var(--accent);
 }
 
-/* Caveats about what the tab does NOT tell you (non-standard tuning, frets not
-   following a transposition). Deliberately NOT a pill: the track toggles right
-   next to these are pills, and a bordered chip there reads as one more track to
-   click. Icon + tinted text instead, which reads as a warning and nothing else. */
-.secstrip .tabwarn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-  color: #b45309;
-}
-.secstrip .tabwarn svg { width: 13px; height: 13px; flex: none; }
-:root[data-theme="dark"] .secstrip .tabwarn { color: #fbbf24; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .secstrip .tabwarn { color: #fbbf24; }
-}
 
 /* Transposition stepper, deliberately shaped like the tempo one it sits next to
    — same 24px square buttons, same tabular readout — so the pair reads as one
@@ -2027,16 +1989,19 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .playbar .temposec { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .playbar .temposec .tempotabs { flex-wrap: nowrap; min-width: 0; overflow-x: auto; }
 .playbar .temposec .ttab { flex: none; }
-/* segmented MIDI|Track and Chords|Tab toggle */
-.playbar .segtoggle { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
-.playbar .segtoggle button { border: none; border-radius: 0; padding: 5px 11px; color: var(--muted); background: transparent; }
-.playbar .segtoggle button + button { border-left: 1px solid var(--border); }
-.playbar .segtoggle button.on { background: var(--accent); color: #1a1a1a; font-weight: 600; }
-.playbar .segtoggle button:disabled { color: var(--muted); opacity: 0.4; cursor: not-allowed; }
+/* segmented MIDI|Track and Chords|Tab toggle (the view toggle also sits in the
+   "Play this song" bar, to read the tab without playing) */
+.playbar .segtoggle, .playthis-bar .segtoggle { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+.playbar .segtoggle button, .playthis-bar .segtoggle button { border: none; border-radius: 0; padding: 5px 11px; color: var(--muted); background: transparent; }
+.playbar .segtoggle button + button, .playthis-bar .segtoggle button + button { border-left: 1px solid var(--border); }
+.playbar .segtoggle button.on, .playthis-bar .segtoggle button.on { background: var(--accent); color: #1a1a1a; font-weight: 600; }
+.playbar .segtoggle button:disabled, .playthis-bar .segtoggle button:disabled { color: var(--muted); opacity: 0.4; cursor: not-allowed; }
 /* active segment tinted by what it selects (source / view) */
 .playbar .seg-src button.on { background: var(--modec, var(--accent)); color: #14161a; }
-.playbar .seg-view button.on { background: var(--viewc, var(--accent)); color: #14161a; }
-.playbar .segtoggle button:not(.on):not(:disabled):hover { background: var(--border); }
+.playbar .seg-view button.on, .playthis-bar .seg-view button.on { background: var(--viewc, var(--accent)); color: #14161a; }
+.playbar .segtoggle button:not(.on):not(:disabled):hover, .playthis-bar .segtoggle button:not(.on):not(:disabled):hover { background: var(--border); }
+/* the track picker under the "Play this song" bar: a card of its own, not docked */
+.readstrip { border: 1px solid var(--border); border-radius: 8px; margin: -4px 0 12px; }
 .playbar .help { margin-left: 2px; }
 .playbar label { display: flex; align-items: center; gap: 5px; }
 .playbar .hint { font-size: 11px; opacity: 0.7; }

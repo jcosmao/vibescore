@@ -45,7 +45,10 @@ aligned above the lyrics — all colored by scale degree.
     chord and the file draws no diagram for it), falling back to the file/library
     shape when the tab holds no clear chord there; hovering a chord in
     **tablature mode** shows the same diagram;
-  - **tablature mode**: each note is a filled circle colored by what it plays
+  - **tablature mode** (also from the song page before playing it, next to
+    "Play this song": read-only until the song is played, so clicking the tab
+    never moves the song currently in the player): each note is a filled
+    circle colored by what it plays
     **against the chord under it** — root, third, fifth, seventh — using the
     same per-degree palette as the chords, with the **root in red** as the
     landmark (a bar with no chord repeats the previous one, as on the sheet).
