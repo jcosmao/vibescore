@@ -1836,7 +1836,7 @@ function tokenizeRow(row) {
 .chord-float .annot-text { color: var(--fg); font-size: 12px; margin-bottom: 4px; max-width: 220px; white-space: pre-wrap; }
 .chord-float .pop-deg { text-align: center; font-size: 13px; font-weight: 800; letter-spacing: .04em; color: var(--fg); margin-bottom: 3px; }
 .chord-float .pop-diagrams { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 90vw; }
-.chord-float .pop-tracks { text-align: center; font-size: 10px; color: var(--muted); max-width: 144px; margin-top: 2px; }
+.chord-float .pop-tracks { text-align: center; font-size: 10px; color: var(--muted); max-width: 152px; margin-top: 2px; }
 .chord-float .pop-edit {
   display: block; width: 100%; margin-top: 6px;
   font-size: 11px; padding: 3px 6px; border-radius: 6px;
