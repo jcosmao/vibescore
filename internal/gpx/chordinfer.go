@@ -2,6 +2,7 @@ package gpx
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/beevik/etree"
@@ -222,13 +223,22 @@ func inferChordShapes(
 	return out
 }
 
-// voicingFromBeats unions the tab notes of `beats` whose bar-relative onset (in
-// quarter-note beats, walked from `duration`) falls in the window [start,end)
-// into a per-string voicing: the duration-heaviest fret per string. Returns nil
-// if fewer than 3 strings ring (no clear chord in that window).
-func voicingFromBeats(beats []*etree.Element, tuning []int, notes map[string]*etree.Element,
+// voicingFromBeats lifts chord `name`'s voicing from the tab notes of `beats`
+// whose bar-relative onset (in quarter-note beats, walked from `duration`) falls
+// in the window [start,end). It prefers a fingering actually struck at once: of
+// the stacks (2+ notes on one beat) that spell the chord, the one sounding the
+// longest in total, more strings breaking ties, earliest first. A riff
+// alternating dyads (Communication Breakdown's R+5 / 5+b7) must not merge into
+// a shape nobody plays. When no stack spells it (an arpeggio walks the strings
+// one by one while the hand holds the position), the per-string union stands
+// in: the duration-heaviest fret per string, 3+ strings ringing. Returns nil
+// when neither spells the chord.
+func voicingFromBeats(name string, beats []*etree.Element, tuning []int, notes map[string]*etree.Element,
 	duration func(string) float64, start, end float64) []*int {
 	held := make(map[int]map[int]float64, len(tuning))
+	var stackKeys []string // first-struck order, so ties resolve the same way every run
+	stacks := map[string][]*int{}
+	stackDur := map[string]float64{}
 	onset := 0.0
 	for _, b := range beats {
 		if b == nil {
@@ -240,6 +250,8 @@ func voicingFromBeats(beats []*etree.Element, tuning []int, notes map[string]*et
 		if at < start || at >= end {
 			continue
 		}
+		stack := make([]*int, len(tuning))
+		n := 0
 		for _, nid := range fields(findtext(b, "Notes")) {
 			nn := notes[nid]
 			if nn == nil {
@@ -251,8 +263,47 @@ func voicingFromBeats(beats []*etree.Element, tuning []int, notes map[string]*et
 					held[note.String] = map[int]float64{}
 				}
 				held[note.String][note.Fret] += d
+				f := note.Fret
+				stack[note.String] = &f
+				n++
 			}
 		}
+		if n < 2 {
+			continue
+		}
+		var key strings.Builder
+		for _, f := range stack {
+			if f == nil {
+				key.WriteString("x,")
+			} else {
+				key.WriteString(strconv.Itoa(*f) + ",")
+			}
+		}
+		k := key.String()
+		if _, seen := stacks[k]; !seen {
+			stackKeys = append(stackKeys, k)
+			stacks[k] = stack
+		}
+		stackDur[k] += d
+	}
+	var best []*int
+	bestDur, bestStrings := 0.0, 0
+	for _, k := range stackKeys {
+		if !voicingMatches(name, stacks[k], tuning) {
+			continue
+		}
+		ringing := 0
+		for _, f := range stacks[k] {
+			if f != nil {
+				ringing++
+			}
+		}
+		if d := stackDur[k]; d > bestDur || (d == bestDur && ringing > bestStrings) {
+			best, bestDur, bestStrings = stacks[k], d, ringing
+		}
+	}
+	if best != nil {
+		return best
 	}
 	if len(held) < 3 {
 		return nil
@@ -267,6 +318,9 @@ func voicingFromBeats(beats []*etree.Element, tuning []int, notes map[string]*et
 		}
 		v := best
 		frets[s] = &v
+	}
+	if !voicingMatches(name, frets, tuning) {
+		return nil
 	}
 	return frets
 }
@@ -344,8 +398,8 @@ func inferBarVoicings(
 			}
 		next:
 			for _, g := range guitars {
-				frets := voicingFromBeats(voiceBeats(barFor(mb, g.pos)), g.tuning, notes, duration, start, end)
-				if frets == nil || !voicingMatches(nm, frets, g.tuning) {
+				frets := voicingFromBeats(nm, voiceBeats(barFor(mb, g.pos)), g.tuning, notes, duration, start, end)
+				if frets == nil {
 					continue
 				}
 				any = true
@@ -361,8 +415,8 @@ func inferBarVoicings(
 				if len(voic[j]) > 0 {
 					break
 				}
-				frets := voicingFromBeats(voiceBeats(barFor(mb, p.pos)), p.tuning, notes, duration, start, end)
-				if frets == nil || !voicingMatches(nm, frets, p.tuning) {
+				frets := voicingFromBeats(nm, voiceBeats(barFor(mb, p.pos)), p.tuning, notes, duration, start, end)
+				if frets == nil {
 					continue
 				}
 				voic[j] = []TrackVoicing{{Tracks: []string{p.name}, Frets: frets, Tuning: p.tuning}}

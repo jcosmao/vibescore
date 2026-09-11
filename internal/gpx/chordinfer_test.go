@@ -26,48 +26,62 @@ var (
 	bassTuning  = []int{28, 33, 38, 43}
 )
 
+type tabBeat struct {
+	dur   float64 // quarter notes
+	frets []int   // per string, -1 = not played; nil = rest
+}
+
 type tabPart struct {
 	name, ref string
 	tuning    []int
-	frets     []int // per string, -1 = not played
+	beats     []tabBeat
 }
 
-// barVoicings runs inferBarVoicings on a one-bar score where each part holds
-// its frets for the whole bar under a single chord.
+// whole holds one fingering for the whole 4/4 bar.
+func whole(frets ...int) []tabBeat { return []tabBeat{{4, frets}} }
+
+// eighth strikes one fingering for an eighth note.
+func eighth(frets ...int) tabBeat { return tabBeat{0.5, frets} }
+
+// barVoicings runs inferBarVoicings on a one-bar score holding a single chord.
 func barVoicings(t *testing.T, chord string, parts []tabPart) []TrackVoicing {
 	t.Helper()
 	var tracksXML, notesXML strings.Builder
-	var beats []*etree.Element
+	bars := make([]*etree.Element, len(parts))
+	beatsOf := map[*etree.Element][]*etree.Element{}
 	nid := 0
-	for _, p := range parts {
+	for i, p := range parts {
 		pitches := make([]string, len(p.tuning))
-		for i, v := range p.tuning {
-			pitches[i] = strconv.Itoa(v)
+		for j, v := range p.tuning {
+			pitches[j] = strconv.Itoa(v)
 		}
 		fmt.Fprintf(&tracksXML, `<Track><Name>%s</Name><Instrument ref="%s"/><Property name="Tuning"><Pitches>%s</Pitches></Property></Track>`,
 			p.name, p.ref, strings.Join(pitches, " "))
-		var ids []string
-		for s, f := range p.frets {
-			if f < 0 {
-				continue
+		bars[i] = etree.NewElement("Bar")
+		for _, tb := range p.beats {
+			var ids []string
+			for s, f := range tb.frets {
+				if f < 0 {
+					continue
+				}
+				fmt.Fprintf(&notesXML, `<Note id="%d"><Property name="String"><String>%d</String></Property><Property name="Fret"><Fret>%d</Fret></Property></Note>`, nid, s, f)
+				ids = append(ids, strconv.Itoa(nid))
+				nid++
 			}
-			fmt.Fprintf(&notesXML, `<Note id="%d"><Property name="String"><String>%d</String></Property><Property name="Fret"><Fret>%d</Fret></Property></Note>`, nid, s, f)
-			ids = append(ids, strconv.Itoa(nid))
-			nid++
+			b := etree.NewElement("Beat")
+			b.CreateElement("Rhythm").CreateAttr("ref", strconv.FormatFloat(tb.dur, 'f', -1, 64))
+			b.CreateElement("Notes").SetText(strings.Join(ids, " "))
+			beatsOf[bars[i]] = append(beatsOf[bars[i]], b)
 		}
-		b := etree.NewElement("Beat")
-		b.CreateElement("Rhythm").CreateAttr("ref", "whole")
-		b.CreateElement("Notes").SetText(strings.Join(ids, " "))
-		beats = append(beats, b)
 	}
 	root, err := parseRoot([]byte("<GPIF><Tracks>" + tracksXML.String() + "</Tracks><Notes>" + notesXML.String() + "</Notes></GPIF>"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := inferBarVoicings(childList(root, "Tracks"), []*etree.Element{etree.NewElement("MasterBar")},
-		func(_ *etree.Element, pos int) *etree.Element { return beats[pos] },
-		func(b *etree.Element) []*etree.Element { return []*etree.Element{b} },
-		func(string) float64 { return 4 },
+		func(_ *etree.Element, pos int) *etree.Element { return bars[pos] },
+		func(bar *etree.Element) []*etree.Element { return beatsOf[bar] },
+		func(ref string) float64 { d, _ := strconv.ParseFloat(ref, 64); return d },
 		indexByID(root, "Notes"),
 		map[int][]string{0: {chord}}, map[int][]float64{0: {4}})
 	if len(got[0]) != 1 {
@@ -76,37 +90,69 @@ func barVoicings(t *testing.T, chord string, parts []tabPart) []TrackVoicing {
 	return got[0][0]
 }
 
-func TestInferBarVoicingsListsEveryGuitar(t *testing.T) {
-	got := barVoicings(t, "A", []tabPart{
-		{"Rhythm Guitar", "e-gtr6", stdTuning, []int{-1, 0, 2, 2, 2, 0}},
-		{"Lead Guitar", "e-gtr6", stdTuning, []int{5, 7, 7, 6, 5, 5}},
-		{"Guitar 3", "e-gtr6", stdTuning, []int{-1, 0, 2, 2, 2, 0}},         // same as Rhythm: merged
-		{"Drop D Guitar", "e-gtr6", dropDTuning, []int{-1, 0, 2, 2, 2, 0}},  // same frets, other tuning: apart
-		{"Solo Guitar", "e-gtr6", stdTuning, []int{-1, -1, -1, -1, -1, 5}},  // single note: no chord
-		{"Bass Guitar", "e-bass4", bassTuning, []int{5, 4, 2, -1}},          // spells A, but a bass
-		{"Electric Piano", "s-gtr6", stdTuning, []int{-1, -1, 7, 6, 5, -1}}, // spells A, but guitars already do
-	})
-	want := []TrackVoicing{
-		{Tracks: []string{"Rhythm Guitar", "Guitar 3"}, Frets: fretsOf(-1, 0, 2, 2, 2, 0), Tuning: stdTuning},
-		{Tracks: []string{"Lead Guitar"}, Frets: fretsOf(5, 7, 7, 6, 5, 5), Tuning: stdTuning},
-		{Tracks: []string{"Drop D Guitar"}, Frets: fretsOf(-1, 0, 2, 2, 2, 0), Tuning: dropDTuning},
-	}
+func checkVoicings(t *testing.T, got, want []TrackVoicing) {
+	t.Helper()
 	if indent(got) != indent(want) {
 		t.Errorf("got %s\nwant %s", indent(got), indent(want))
 	}
 }
 
+func TestInferBarVoicingsListsEveryGuitar(t *testing.T) {
+	got := barVoicings(t, "A", []tabPart{
+		{"Rhythm Guitar", "e-gtr6", stdTuning, whole(-1, 0, 2, 2, 2, 0)},
+		{"Lead Guitar", "e-gtr6", stdTuning, whole(5, 7, 7, 6, 5, 5)},
+		{"Guitar 3", "e-gtr6", stdTuning, whole(-1, 0, 2, 2, 2, 0)},         // same as Rhythm: merged
+		{"Drop D Guitar", "e-gtr6", dropDTuning, whole(-1, 0, 2, 2, 2, 0)},  // same frets, other tuning: apart
+		{"Solo Guitar", "e-gtr6", stdTuning, whole(-1, -1, -1, -1, -1, 5)},  // single note: no chord
+		{"Bass Guitar", "e-bass4", bassTuning, whole(5, 4, 2, -1)},          // spells A, but a bass
+		{"Electric Piano", "s-gtr6", stdTuning, whole(-1, -1, 7, 6, 5, -1)}, // spells A, but guitars already do
+	})
+	checkVoicings(t, got, []TrackVoicing{
+		{Tracks: []string{"Rhythm Guitar", "Guitar 3"}, Frets: fretsOf(-1, 0, 2, 2, 2, 0), Tuning: stdTuning},
+		{Tracks: []string{"Lead Guitar"}, Frets: fretsOf(5, 7, 7, 6, 5, 5), Tuning: stdTuning},
+		{Tracks: []string{"Drop D Guitar"}, Frets: fretsOf(-1, 0, 2, 2, 2, 0), Tuning: dropDTuning},
+	})
+}
+
 func TestInferBarVoicingsFallsBackToOneNonGuitarTrack(t *testing.T) {
 	got := barVoicings(t, "A", []tabPart{
-		{"Rhythm Guitar", "e-gtr6", stdTuning, []int{-1, 0, -1, -1, -1, -1}}, // no chord
-		{"Bass Guitar", "e-bass4", bassTuning, []int{5, 4, 2, -1}},           // never used
-		{"Electric Piano", "s-gtr6", stdTuning, []int{-1, -1, 7, 6, 5, -1}},
-		{"Synth", "s-gtr6", stdTuning, []int{5, 7, 7, 6, 5, 5}}, // first match already taken
+		{"Rhythm Guitar", "e-gtr6", stdTuning, whole(-1, 0, -1, -1, -1, -1)}, // no chord
+		{"Bass Guitar", "e-bass4", bassTuning, whole(5, 4, 2, -1)},           // never used
+		{"Electric Piano", "s-gtr6", stdTuning, whole(-1, -1, 7, 6, 5, -1)},
+		{"Synth", "s-gtr6", stdTuning, whole(5, 7, 7, 6, 5, 5)}, // first match already taken
 	})
-	want := []TrackVoicing{
+	checkVoicings(t, got, []TrackVoicing{
 		{Tracks: []string{"Electric Piano"}, Frets: fretsOf(-1, -1, 7, 6, 5, -1), Tuning: stdTuning},
-	}
-	if indent(got) != indent(want) {
-		t.Errorf("got %s\nwant %s", indent(got), indent(want))
-	}
+	})
+}
+
+func TestInferBarVoicingsKeepsAShapeActuallyStruck(t *testing.T) {
+	// Communication Breakdown chorus: R+5 / R+6 dyads, then 5+b7 on the last
+	// off-beat. No beat sounds the root with the b7, so the per-string union
+	// 5-7-5 was never played; the rhythm's A7 stab really is struck at once.
+	r5 := eighth(5, 7, -1, -1, -1, -1)
+	r6 := eighth(5, 9, -1, -1, -1, -1)
+	b7 := eighth(-1, 7, 5, -1, -1, -1)
+	got := barVoicings(t, "A5", []tabPart{
+		{"Lead Guitar", "e-gtr6", stdTuning, []tabBeat{r5, r5, r6, r5, r5, r5, r6, b7}},
+		{"Rhythm Guitar", "e-gtr6", stdTuning, []tabBeat{{3.5, nil}, eighth(5, 7, 5, 6, 5, 5)}},
+	})
+	checkVoicings(t, got, []TrackVoicing{
+		{Tracks: []string{"Lead Guitar"}, Frets: fretsOf(5, 7, -1, -1, -1, -1), Tuning: stdTuning},
+		{Tracks: []string{"Rhythm Guitar"}, Frets: fretsOf(5, 7, 5, 6, 5, 5), Tuning: stdTuning},
+	})
+}
+
+func TestInferBarVoicingsUnionsAnArpeggio(t *testing.T) {
+	// note by note, no stack spells Amaj7: the held position is the union
+	got := barVoicings(t, "Amaj7", []tabPart{
+		{"Guitar", "e-gtr6", stdTuning, []tabBeat{
+			{0.8, []int{-1, 0, -1, -1, -1, -1}}, {0.8, []int{-1, -1, 2, -1, -1, -1}},
+			{0.8, []int{-1, -1, -1, 1, -1, -1}}, {0.8, []int{-1, -1, -1, -1, 2, -1}},
+			{0.8, []int{-1, -1, -1, -1, -1, 0}},
+		}},
+	})
+	checkVoicings(t, got, []TrackVoicing{
+		{Tracks: []string{"Guitar"}, Frets: fretsOf(-1, 0, 2, 1, 2, 0), Tuning: stdTuning},
+	})
 }
