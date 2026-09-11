@@ -215,7 +215,7 @@ func inferChordShapes(
 			if !voicingMatches(nm, frets, cd.tuning) {
 				continue
 			}
-			out[nm] = Chord{Frets: powerChordTones(nm, frets, cd.tuning), BaseFret: 0}
+			out[nm] = Chord{Frets: frets, BaseFret: 0}
 			break
 		}
 	}
@@ -348,7 +348,6 @@ func inferBarVoicings(
 				if frets == nil || !voicingMatches(nm, frets, g.tuning) {
 					continue
 				}
-				frets = powerChordTones(nm, frets, g.tuning)
 				any = true
 				for k, v := range voic[j] {
 					if slices.Equal(v.Tuning, g.tuning) && slices.EqualFunc(v.Frets, frets, sameFret) {
@@ -366,7 +365,7 @@ func inferBarVoicings(
 				if frets == nil || !voicingMatches(nm, frets, p.tuning) {
 					continue
 				}
-				voic[j] = []TrackVoicing{{Tracks: []string{p.name}, Frets: powerChordTones(nm, frets, p.tuning), Tuning: p.tuning}}
+				voic[j] = []TrackVoicing{{Tracks: []string{p.name}, Frets: frets, Tuning: p.tuning}}
 				any = true
 			}
 		}
@@ -417,27 +416,6 @@ func voicingMatches(name string, frets []*int, tuning []int) bool {
 		return true
 	}
 	return pcs[root] // unknown quality: at least the root must sound
-}
-
-// powerChordTones trims a lifted "5" voicing to the strings playing its root or
-// fifth: the per-string union of a bar also catches the riff's passing tones
-// (Communication Breakdown's last-eighth b7), which a power chord diagram must
-// not show. Other chord names keep every string.
-func powerChordTones(name string, frets []*int, tuning []int) []*int {
-	root, _, ok := parseTriadName(name)
-	if !ok || name[len(rootRe.FindString(name)):] != "5" {
-		return frets
-	}
-	out := make([]*int, len(frets))
-	for s, f := range frets {
-		if f == nil {
-			continue
-		}
-		if iv := ((tuning[s]+*f-root)%12 + 12) % 12; iv == 0 || iv == 7 {
-			out[s] = f
-		}
-	}
-	return out
 }
 
 // parseTriadName extracts a chord name's root pitch class and minor-ness

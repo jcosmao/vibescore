@@ -43,9 +43,7 @@ aligned above the lyrics — all colored by scale degree.
     several play different shapes, labelled with their track names, and a
     keys part standing in when no guitar spells the chord), falling back to
     the file/library
-    shape when the tab holds no clear chord there (a power chord keeps only
-    its root and fifth strings, so a riff's passing tones stay off the
-    diagram); hovering a chord in
+    shape when the tab holds no clear chord there; hovering a chord in
     **tablature mode** shows the same diagram;
   - **tablature mode**: each note is a filled circle colored by what it plays
     **against the chord under it** — root, third, fifth, seventh — using the
