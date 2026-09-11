@@ -14,8 +14,17 @@ defineProps({
 const emit = defineEmits(['toggle'])
 
 // Colour key for the tab legend: what each --deg-N paints, as the interval it
-// marks in the chord under the note (b3 shares 3's colour, b7 shares 7's).
-const DEG_KEY = ['R', '2', '3', '4', '5', '6', '7']
+// marks in the chord under the note (b3 shares 3's colour, b7 shares 7's), named
+// on hover with the intervals that share the colour (see SEMI_TO_DEG in music.js).
+const DEG_KEY = [
+  { label: 'R', name: 'Root / tonic' },
+  { label: '2', name: 'Second (b2, 2)' },
+  { label: '3', name: 'Third (minor b3, major 3)' },
+  { label: '4', name: 'Fourth (4, #4)' },
+  { label: '5', name: 'Fifth' },
+  { label: '6', name: 'Sixth (b6, 6)' },
+  { label: '7', name: 'Seventh (b7, 7)' },
+]
 </script>
 
 <template>
@@ -40,7 +49,7 @@ const DEG_KEY = ['R', '2', '3', '4', '5', '6', '7']
          key (struck / held / muted) -->
     <span class="tablegend muted small">
       <span class="degkey" title="Colour of a note = what it plays against the chord under it">
-        <b v-for="(d, di) in DEG_KEY" :key="di" class="lgd" :style="{ '--c': 'var(--deg-' + di + ')' }">{{ d }}</b>
+        <b v-for="(d, di) in DEG_KEY" :key="di" class="lgd" :style="{ '--c': 'var(--deg-' + di + ')' }" :title="d.name">{{ d.label }}</b>
       </span>
       <span><b class="lgf">3</b> played</span>
       <span><b class="lgf tied">3</b> tied</span>
