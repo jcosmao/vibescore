@@ -138,8 +138,9 @@ function showChordPop(ev, bar, chord, voicings) {
     diagrams, hasFrets: diagrams.some((d) => d.frets),
     deg: degree(chord), editName: chord, bar,
     // per-bar voicing override edits that bar's annotation — only in the grid
-    // (a real bar), on a saved untransposed song, never in the public view
-    canEdit: bar != null && props.songId != null && !props.song.transpose && !props.publicToken,
+    // (its bar editor isn't rendered in tab mode), on a saved untransposed song,
+    // never in the public view
+    canEdit: !tabMode.value && bar != null && props.songId != null && !props.song.transpose && !props.publicToken,
   }
 }
 function hideChordPop() { keepChordPop(); popHideTimer = setTimeout(() => { chordPop.value = null }, 160) }
@@ -163,8 +164,9 @@ function editChordFromPop() {
   })
 }
 // Tab mode: hovering a chord name shows the same diagram popover, using the
-// per-occurrence tab voicings carried on the chordsByBar entry.
-function onTabChordEnter(ev, c) { showChordPop(ev, null, c.name, c.voicings) }
+// bar number and per-occurrence tab voicings carried on the chordsByBar entry,
+// so a bar's annotation diagram wins there too, as in the grid.
+function onTabChordEnter(ev, c) { showChordPop(ev, c.bar, c.name, c.voicings) }
 
 function startEdit(bar) {
   openBar.value = bar
@@ -494,20 +496,21 @@ const diagTuning = computed(() => {
   const t = ((tabData.value && tabData.value.tracks) || []).find((x) => (x.tuning || []).length === 6)
   return t ? t.tuning : [40, 45, 50, 55, 59, 64]
 })
-// Chord name(s) per play-order bar (index matches the tab's bar.idx), each with
-// its onset fraction within the bar so TabView places it above the right beat.
-const chordsByBar = computed(() => flatBars.value.map((b) => {
-  const durs = b.durs || []
-  const total = durs.reduce((s, d) => s + d, 0)
-  const voic = b.voicings || []
-  let acc = 0
-  return (b.chords || []).map((name, i) => {
-    const frac = total > 0 && durs[i] != null ? acc / total
-      : (b.chords.length > 1 ? i / b.chords.length : 0)
-    if (durs[i] != null) acc += durs[i]
-    return { name, frac, color: chordColor(name), voicings: voic[i] || null }
-  })
-}))
+// Chord name(s) per bar (index matches the tab's bar.idx), each with its onset
+// fraction within the bar so TabView places it above the right beat, plus its
+// bar number and tab voicings for the hover diagram. Built from the grid's own
+// cells, not the player's flatBars: the player may hold another song (or an
+// older copy of this one), and the tab must show exactly what the grid shows.
+const chordsByBar = computed(() => (view.value.sections || []).flatMap((sec, si) =>
+  sectionCells.value[si].map((cell, bi) => {
+    const total = cell.weights.reduce((s, w) => s + w, 0)
+    let acc = 0
+    return cell.chords.map((name, i) => {
+      const frac = total > 0 ? acc / total : 0
+      acc += cell.weights[i]
+      return { name, frac, color: chordColor(name), bar: sec.start_bar + bi, voicings: cell.voicings[i] || null }
+    })
+  })))
 // section name per play-order bar (empty except on a section's first bar), for
 // the structure tags the tab draws above bars (Intro / Verse / Chorus / Solo…).
 const sectionsByBar = computed(() => flatBars.value.map((b) => b.section || ''))
