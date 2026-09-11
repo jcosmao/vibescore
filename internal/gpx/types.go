@@ -88,9 +88,9 @@ type Bar struct {
 	InfDurs   []float64 `json:"inf_durs,omitempty"`
 	Sig       string    `json:"sig,omitempty"` // time signature ("3/4", "2/4"); empty = 4/4
 	// Per-chord-occurrence voicings lifted from THIS bar's tab, one list per
-	// entry of Chords / InfChords: every guitar track whose fingering spells the
-	// chord, in score order. A null/empty list means no guitar held a clear
-	// voicing there — the UI falls back to the file/library diagram. Omitted
+	// entry of Chords / InfChords: the chord every guitar track strikes there,
+	// most notes first (the tab's track order). A null/empty list means no track
+	// struck one — the UI falls back to the file/library diagram. Omitted
 	// entirely when no occurrence in the bar yielded a tab voicing.
 	TrackVoicings    [][]TrackVoicing `json:"track_voicings,omitempty"`
 	InfTrackVoicings [][]TrackVoicing `json:"inf_track_voicings,omitempty"`

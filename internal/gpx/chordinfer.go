@@ -225,14 +225,16 @@ func inferChordShapes(
 
 // voicingFromBeats lifts chord `name`'s voicing from the tab notes of `beats`
 // whose bar-relative onset (in quarter-note beats, walked from `duration`) falls
-// in the window [start,end). It prefers a fingering actually struck at once: of
-// the stacks (2+ notes on one beat) that spell the chord, the one sounding the
-// longest in total, more strings breaking ties, earliest first. A riff
-// alternating dyads (Communication Breakdown's R+5 / 5+b7) must not merge into
-// a shape nobody plays. When no stack spells it (an arpeggio walks the strings
-// one by one while the hand holds the position), the per-string union stands
-// in: the duration-heaviest fret per string, 3+ strings ringing. Returns nil
-// when neither spells the chord.
+// in the window [start,end). It returns a fingering actually struck at once: a
+// stack of 2+ notes on one beat is a chord. Stacks that spell `name` come
+// first, then any other (Communication Breakdown's rhythm stabs 5+b7+3 on B5,
+// no root); within a tier the one sounding the longest in total wins, more
+// strings then earliest breaking ties. A riff alternating dyads (R+5 / 5+b7)
+// must not merge into a shape nobody plays. Only when nothing is struck
+// together (an arpeggio walks the strings one by one while the hand holds the
+// position) does the per-string union stand in: the duration-heaviest fret per
+// string, 3+ strings ringing, and it must spell the chord. Returns nil
+// otherwise.
 func voicingFromBeats(name string, beats []*etree.Element, tuning []int, notes map[string]*etree.Element,
 	duration func(string) float64, start, end float64) []*int {
 	held := make(map[int]map[int]float64, len(tuning))
@@ -287,19 +289,19 @@ func voicingFromBeats(name string, beats []*etree.Element, tuning []int, notes m
 		stackDur[k] += d
 	}
 	var best []*int
-	bestDur, bestStrings := 0.0, 0
+	bestSpells, bestDur, bestStrings := false, 0.0, 0
 	for _, k := range stackKeys {
-		if !voicingMatches(name, stacks[k], tuning) {
-			continue
-		}
+		spells := voicingMatches(name, stacks[k], tuning)
 		ringing := 0
 		for _, f := range stacks[k] {
 			if f != nil {
 				ringing++
 			}
 		}
-		if d := stackDur[k]; d > bestDur || (d == bestDur && ringing > bestStrings) {
-			best, bestDur, bestStrings = stacks[k], d, ringing
+		d := stackDur[k]
+		if best == nil || (spells && !bestSpells) ||
+			(spells == bestSpells && (d > bestDur || (d == bestDur && ringing > bestStrings))) {
+			best, bestSpells, bestDur, bestStrings = stacks[k], spells, d, ringing
 		}
 	}
 	if best != nil {
@@ -326,16 +328,16 @@ func voicingFromBeats(name string, beats []*etree.Element, tuning []int, notes m
 }
 
 // inferBarVoicings lifts PER-OCCURRENCE voicings straight from each bar's tab:
-// for every chord slot in barFill[bi] it aggregates, on EACH guitar track, the
-// notes played in that chord's beat window (from barFillDurs) and keeps the
-// fingerings that genuinely spell the named chord, in score order. Tracks
-// playing the same frets on the same tuning share one entry. When no guitar
-// spells the chord, the first other stringed part that does (keys GP gives a
-// guitar tuning; bass excluded) stands in alone. Unlike inferChordShapes (one
-// voicing per chord NAME, whole song), this is faithful to what the score plays
-// at that spot. An empty slot = fall back to the library / file diagram.
-// Multi-chord bars with no per-chord durations can't be split, so each such
-// slot stays empty.
+// for every chord slot in barFill[bi] it reads, on EACH guitar track, the notes
+// played in that chord's beat window (from barFillDurs) and keeps the chord
+// each one strikes there (see voicingFromBeats), most notes first like the
+// tab's track picker (score order on ties). Tracks playing the same frets on
+// the same tuning share one entry. When no guitar yields one, the first other
+// stringed part (keys GP gives a guitar tuning; bass excluded) stands in alone,
+// one spelling the chord before one that merely strikes a stack. Unlike inferChordShapes (one voicing per chord NAME, whole song),
+// this is faithful to what the score plays at that spot. An empty slot = fall
+// back to the library / file diagram. Multi-chord bars with no per-chord
+// durations can't be split, so each such slot stays empty.
 func inferBarVoicings(
 	tracks, masterBars []*etree.Element,
 	barFor func(*etree.Element, int) *etree.Element,
@@ -349,6 +351,7 @@ func inferBarVoicings(
 		pos    int
 		name   string
 		tuning []int
+		notes  int
 	}
 	var guitars, others []part
 	for pos, tr := range tracks {
@@ -358,12 +361,28 @@ func inferBarVoicings(
 		if len(tuning) < 4 || isMetaTrack(name) || trackIsPercussion(tr) || isBassTrack(name, ref) {
 			continue
 		}
-		if isGuitarOrBass(name, ref) {
-			guitars = append(guitars, part{pos, name, tuning})
-		} else {
-			others = append(others, part{pos, name, tuning})
+		p := part{pos: pos, name: name, tuning: tuning}
+		if !isGuitarOrBass(name, ref) {
+			others = append(others, p)
+			continue
 		}
+		for _, mb := range masterBars {
+			for _, b := range voiceBeats(barFor(mb, pos)) {
+				if b == nil {
+					continue
+				}
+				for _, nid := range fields(findtext(b, "Notes")) {
+					if nn := notes[nid]; nn != nil {
+						if _, ok := parseTabNote(nn); ok {
+							p.notes++
+						}
+					}
+				}
+			}
+		}
+		guitars = append(guitars, p)
 	}
+	slices.SortStableFunc(guitars, func(a, b part) int { return b.notes - a.notes })
 	sameFret := func(a, b *int) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
 	out := map[int][][]TrackVoicing{}
 	for bi, mb := range masterBars {
@@ -411,16 +430,20 @@ func inferBarVoicings(
 				}
 				voic[j] = append(voic[j], TrackVoicing{Tracks: []string{g.name}, Frets: frets, Tuning: g.tuning})
 			}
-			for _, p := range others {
-				if len(voic[j]) > 0 {
-					break
+			// stand-in: a part spelling the chord before one merely striking a stack
+			// (Heroes' backing vocals harmonise G+B ahead of the piano's full G)
+			for _, spelled := range []bool{true, false} {
+				for _, p := range others {
+					if len(voic[j]) > 0 {
+						break
+					}
+					frets := voicingFromBeats(nm, voiceBeats(barFor(mb, p.pos)), p.tuning, notes, duration, start, end)
+					if frets == nil || voicingMatches(nm, frets, p.tuning) != spelled {
+						continue
+					}
+					voic[j] = []TrackVoicing{{Tracks: []string{p.name}, Frets: frets, Tuning: p.tuning}}
+					any = true
 				}
-				frets := voicingFromBeats(nm, voiceBeats(barFor(mb, p.pos)), p.tuning, notes, duration, start, end)
-				if frets == nil {
-					continue
-				}
-				voic[j] = []TrackVoicing{{Tracks: []string{p.name}, Frets: frets, Tuning: p.tuning}}
-				any = true
 			}
 		}
 		if any {

@@ -107,9 +107,10 @@ func TestInferBarVoicingsListsEveryGuitar(t *testing.T) {
 		{"Bass Guitar", "e-bass4", bassTuning, whole(5, 4, 2, -1)},          // spells A, but a bass
 		{"Electric Piano", "s-gtr6", stdTuning, whole(-1, -1, 7, 6, 5, -1)}, // spells A, but guitars already do
 	})
+	// most notes first, like the tab's track picker: the 6-string Lead leads
 	checkVoicings(t, got, []TrackVoicing{
-		{Tracks: []string{"Rhythm Guitar", "Guitar 3"}, Frets: fretsOf(-1, 0, 2, 2, 2, 0), Tuning: stdTuning},
 		{Tracks: []string{"Lead Guitar"}, Frets: fretsOf(5, 7, 7, 6, 5, 5), Tuning: stdTuning},
+		{Tracks: []string{"Rhythm Guitar", "Guitar 3"}, Frets: fretsOf(-1, 0, 2, 2, 2, 0), Tuning: stdTuning},
 		{Tracks: []string{"Drop D Guitar"}, Frets: fretsOf(-1, 0, 2, 2, 2, 0), Tuning: dropDTuning},
 	})
 }
@@ -118,6 +119,7 @@ func TestInferBarVoicingsFallsBackToOneNonGuitarTrack(t *testing.T) {
 	got := barVoicings(t, "A", []tabPart{
 		{"Rhythm Guitar", "e-gtr6", stdTuning, whole(-1, 0, -1, -1, -1, -1)}, // no chord
 		{"Bass Guitar", "e-bass4", bassTuning, whole(5, 4, 2, -1)},           // never used
+		{"Backing Vocal", "s-gtr6", stdTuning, whole(-1, -1, 5, 4, -1, -1)},  // struck, but G+B: a spelled part wins
 		{"Electric Piano", "s-gtr6", stdTuning, whole(-1, -1, 7, 6, 5, -1)},
 		{"Synth", "s-gtr6", stdTuning, whole(5, 7, 7, 6, 5, 5)}, // first match already taken
 	})
@@ -140,6 +142,24 @@ func TestInferBarVoicingsKeepsAShapeActuallyStruck(t *testing.T) {
 	checkVoicings(t, got, []TrackVoicing{
 		{Tracks: []string{"Lead Guitar"}, Frets: fretsOf(5, 7, -1, -1, -1, -1), Tuning: stdTuning},
 		{Tracks: []string{"Rhythm Guitar"}, Frets: fretsOf(5, 7, 5, 6, 5, 5), Tuning: stdTuning},
+	})
+}
+
+func TestInferBarVoicingsShowsAStruckChordMissingTones(t *testing.T) {
+	// Communication Breakdown chorus on B5: the rhythm stabs 5+b7+3 with no
+	// root, still a chord it really strikes; so is a bare 5+b7 dyad. A stack
+	// that spells B5 still wins over one that doesn't (the lead's own dyad).
+	r5 := eighth(7, 9, -1, -1, -1, -1)
+	got := barVoicings(t, "B5", []tabPart{
+		{"Lead Guitar", "e-gtr6", stdTuning, []tabBeat{r5, r5, r5, r5, r5, r5, r5, eighth(-1, 9, 7, -1, -1, -1)}},
+		{"Rhythm Guitar", "e-gtr6", stdTuning, []tabBeat{{3.5, nil}, eighth(-1, 9, 7, 8, -1, -1)}},
+		{"Solo Guitar", "e-gtr6", stdTuning, []tabBeat{{3.5, nil}, eighth(-1, 9, 7, -1, -1, -1)}},
+		{"Melody Guitar", "e-gtr6", stdTuning, []tabBeat{{3.5, nil}, eighth(-1, -1, -1, -1, 7, -1)}}, // one note: no chord
+	})
+	checkVoicings(t, got, []TrackVoicing{
+		{Tracks: []string{"Lead Guitar"}, Frets: fretsOf(7, 9, -1, -1, -1, -1), Tuning: stdTuning},
+		{Tracks: []string{"Rhythm Guitar"}, Frets: fretsOf(-1, 9, 7, 8, -1, -1), Tuning: stdTuning},
+		{Tracks: []string{"Solo Guitar"}, Frets: fretsOf(-1, 9, 7, -1, -1, -1), Tuning: stdTuning},
 	})
 }
 
