@@ -178,6 +178,9 @@ function onTabVoicingEnter(ev, v) {
   const r = ev.currentTarget.getBoundingClientRect()
   chordPop.value = {
     x: r.left + r.width / 2, y: r.top - 6, color: chordColor(v.name), text: '',
+    // the hovered note's own reading ("G#4 · b3 of Em"), which the native title
+    // carries on single notes and this popover takes over inside a stack
+    note: v.note,
     diagrams: [{ name: v.name || 'Voicing', frets: v.frets, base_fret: 0, tuning: v.tuning }],
     hasFrets: true, deg: degree(v.name), editName: v.name, bar: v.bar, canEdit: false,
   }
@@ -1617,6 +1620,7 @@ function tokenizeRow(row) {
       @mouseenter="keepChordPop" @mouseleave="hideChordPop">
       <div class="annot-text" v-if="chordPop.text">{{ chordPop.text }}</div>
       <div class="pop-deg" v-if="chordPop.deg">{{ chordPop.deg }}</div>
+      <div class="pop-note" v-if="chordPop.note">{{ chordPop.note }}</div>
       <!-- one diagram per distinct guitar voicing, each on its own track's tuning;
            track names only once there is more than one to tell apart -->
       <div class="pop-diagrams">
@@ -1831,6 +1835,8 @@ function tokenizeRow(row) {
 }
 .chord-float .annot-text { color: var(--fg); font-size: 12px; margin-bottom: 4px; max-width: 220px; white-space: pre-wrap; }
 .chord-float .pop-deg { text-align: center; font-size: 13px; font-weight: 800; letter-spacing: .04em; color: var(--fg); margin-bottom: 3px; }
+/* the hovered note's pitch + interval, above the stack's diagram */
+.chord-float .pop-note { text-align: center; font-size: 11px; color: var(--muted); margin-bottom: 3px; }
 .chord-float .pop-diagrams { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 90vw; }
 .chord-float .pop-tracks { text-align: center; font-size: 10px; color: var(--muted); max-width: 152px; margin-top: 2px; }
 .chord-float .pop-edit {

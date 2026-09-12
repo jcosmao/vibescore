@@ -117,9 +117,15 @@ function beatVoicing(bar, layer, beat) {
   for (const n of notes) if (!n.dead) frets[n.string] = n.fret
   return { name: chordAt(bar.idx, beat.start / bar.len), frets, tuning: tun, bar: bar.idx }
 }
-function onNoteEnter(ev, bar, layer, beat) {
+// Two or more fretted notes on one beat: the notes that make up a shape, and so
+// the notes whose reading moves from the native title into the popover.
+function isStack(layer, beat) {
+  const tun = layer.tuning || []
+  return (beat.notes || []).filter((n) => !n.dead && n.string < tun.length).length >= 2
+}
+function onNoteEnter(ev, bar, layer, beat, n) {
   const v = beatVoicing(bar, layer, beat)
-  if (v) emit('voicing-enter', ev, v)
+  if (v) emit('voicing-enter', ev, { ...v, note: noteTitle(bar, layer, beat, n) })
 }
 // A note's colour is its interval above the root of the chord under it — root,
 // third, fifth, seventh — painted with the app's degree palette (the same
@@ -585,8 +591,8 @@ const vLyricfit = {
                   :data-bstart="beat.start"
                   :style="{ left: beatLeft(bar, beat) + '%', top: stringTop(n.string) + '%',
                             '--dc': noteDegColor(bar, layer, beat, n) }"
-                  :title="noteTitle(bar, layer, beat, n)"
-                  @mouseenter="onNoteEnter($event, bar, layer, beat)" @mouseleave="emit('chord-leave')"
+                  :title="isStack(layer, beat) ? null : noteTitle(bar, layer, beat, n)"
+                  @mouseenter="onNoteEnter($event, bar, layer, beat, n)" @mouseleave="emit('chord-leave')"
                 >{{ fretLabel(n) }}</span>
               </template>
             </template>
