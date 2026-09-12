@@ -32,8 +32,9 @@ const props = defineProps({
   loopRange: { type: Object, default: null }, // { a, b } play-order bar indices, inclusive
 })
 // seek:(barIdx, frac) · loop:(idxA, idxB) · chord-enter/leave: hover a chord
-// name to show its diagram (the parent owns the teleported popover)
-const emit = defineEmits(['seek', 'loop', 'chord-enter', 'chord-leave'])
+// name to show its diagram (the parent owns the teleported popover) ·
+// voicing-enter: hover a note of a stack to show the shape actually played there
+const emit = defineEmits(['seek', 'loop', 'chord-enter', 'chord-leave', 'voicing-enter'])
 
 const staffStrings = computed(() =>
   props.tracks.reduce((m, t) => Math.max(m, t.tuning.length), 0) || 6)
@@ -102,6 +103,23 @@ function chordAt(barIdx, frac) {
     else break
   }
   return name
+}
+// The fingering actually played on one beat: a bar's chord name is only the
+// grid's label, but the tab may hold several shapes under it (a bar with two
+// voicings, or a chord the grid never names). Notes on this beat, laid out low
+// string first like a diagram's frets; strings nobody plays are muted. Under two
+// fretted notes there is no shape to draw, so single notes return null.
+function beatVoicing(bar, layer, beat) {
+  const tun = layer.tuning || []
+  const notes = (beat.notes || []).filter((n) => n.string < tun.length)
+  if (notes.filter((n) => !n.dead).length < 2) return null
+  const frets = Array.from({ length: tun.length }, () => null)
+  for (const n of notes) if (!n.dead) frets[n.string] = n.fret
+  return { name: chordAt(bar.idx, beat.start / bar.len), frets, tuning: tun, bar: bar.idx }
+}
+function onNoteEnter(ev, bar, layer, beat) {
+  const v = beatVoicing(bar, layer, beat)
+  if (v) emit('voicing-enter', ev, v)
 }
 // A note's colour is its interval above the root of the chord under it — root,
 // third, fifth, seventh — painted with the app's degree palette (the same
@@ -568,6 +586,7 @@ const vLyricfit = {
                   :style="{ left: beatLeft(bar, beat) + '%', top: stringTop(n.string) + '%',
                             '--dc': noteDegColor(bar, layer, beat, n) }"
                   :title="noteTitle(bar, layer, beat, n)"
+                  @mouseenter="onNoteEnter($event, bar, layer, beat)" @mouseleave="emit('chord-leave')"
                 >{{ fretLabel(n) }}</span>
               </template>
             </template>

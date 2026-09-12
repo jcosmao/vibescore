@@ -54,7 +54,10 @@ aligned above the lyrics — all colored by scale degree.
     landmark (a bar with no chord repeats the previous one, as on the sheet).
     Notes that are not struck read as hollow rings: a **tied** (held) note in
     its colour, a **muted** note as a grey `x`. Hovering a note names the pitch
-    it sounds and what it is in that chord (`G#4 · b3 of Em`), the strip above
+    it sounds and what it is in that chord (`G#4 · b3 of Em`) and, when 2+
+    notes are struck together there, pops the **diagram of that exact stack** —
+    read off the tab, not off the bar's chord name, so a bar holding several
+    voicings shows each one under its own notes. The strip above
     carries the colour key (`R 2 3 4 5 6 7`), and the playhead line passes
     behind the dots;
   - the **rhythm lane** under the staff spells the written value of every beat:

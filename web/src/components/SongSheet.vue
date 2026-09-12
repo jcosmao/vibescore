@@ -169,6 +169,19 @@ function editChordFromPop() {
 // bar number and per-occurrence tab voicings carried on the chordsByBar entry,
 // so a bar's annotation diagram wins there too, as in the grid.
 function onTabChordEnter(ev, c) { showChordPop(ev, c.bar, c.name, c.voicings) }
+// Tab mode: hovering a note of a stack shows the shape played right there, read
+// off the tab itself. No annotation/dictionary fallback and no edit button —
+// this is the score's own fingering at that beat, not the bar's named chord, so
+// a bar holding two voicings of one chord shows each of them under its notes.
+function onTabVoicingEnter(ev, v) {
+  keepChordPop()
+  const r = ev.currentTarget.getBoundingClientRect()
+  chordPop.value = {
+    x: r.left + r.width / 2, y: r.top - 6, color: chordColor(v.name), text: '',
+    diagrams: [{ name: v.name || 'Voicing', frets: v.frets, base_fret: 0, tuning: v.tuning }],
+    hasFrets: true, deg: degree(v.name), editName: v.name, bar: v.bar, canEdit: false,
+  }
+}
 
 function startEdit(bar) {
   openBar.value = bar
@@ -1467,7 +1480,7 @@ function tokenizeRow(row) {
     :settle-idx="tabSettleIdx" :pos-fn="posHere"
     :loop-range="loopIdxRange"
     :playing="playingHere" :autoscroll="autoscroll" @seek="onTabSeek" @loop="onTabLoop"
-    @chord-enter="onTabChordEnter" @chord-leave="hideChordPop" />
+    @chord-enter="onTabChordEnter" @voicing-enter="onTabVoicingEnter" @chord-leave="hideChordPop" />
 
   <template v-if="!tabMode">
   <!-- sheet-current: the playback clock's autoscroll (scrollToBar) only targets
