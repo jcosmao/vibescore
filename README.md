@@ -12,6 +12,14 @@ aligned above the lyrics — all colored by scale degree.
   user-assigned tags (e.g. acoustic, chant — filtered with AND semantics) —
   with facets, sorting, pagination, and a "Starred" (favourites) tab — the
   default tab when the app opens.
+- **Pattern library**: scores filed under `_patterns/<type>/` in the collection
+  (e.g. `_patterns/drum/`, `_patterns/bass/`) are indexed as **patterns** rather
+  than songs — same list, same search, tagged and filterable by their type. The
+  **Create** page loops them over its grid.
+- **Public read-only sharing**: a writer publishes a single song as an
+  unguessable `/share/<token>` link — the chart, the tab and playback, nothing
+  writable and no path to any other song. Created/rotated/revoked from the song
+  page; details and trust model in [`PUBLIC_SHARE.md`](PUBLIC_SHARE.md).
 - **Multi-user practice state**: identity comes from the SSO proxy headers.
   Each user (read-only included) keeps their OWN starred list and per-song
   practice overlays — MIDI mix + FX, backing-track volumes/mutes/offsets,
@@ -58,9 +66,11 @@ aligned above the lyrics — all colored by scale degree.
     notes are struck together there, pops the **diagram of that exact stack** —
     read off the tab, not off the bar's chord name, so a bar holding several
     voicings shows each one under its own notes; inside such a stack the note's
-    reading moves into that popover, above the diagram. The strip above
-    carries the colour key (`R 2 3 4 5 6 7`), and the playhead line passes
-    behind the dots;
+    reading moves into that popover, above the diagram. The strip above the
+    staff picks which tracks are overlaid (one pill per track, coloured like its
+    notes), warns about a **non-standard tuning**, and carries the colour key
+    (`R 2 3 4 5 6 7` — each one naming its interval on hover, `b3` sharing `3`'s
+    colour). The playhead line passes behind the dots;
   - the **rhythm lane** under the staff spells the written value of every beat:
     stems with beams or flags for eighths, sixteenths and thirty-seconds, an
     augmentation dot for dotted values, a hollow head for half and whole notes,
@@ -80,9 +90,23 @@ aligned above the lyrics — all colored by scale degree.
   color-coded section labels for one-click jumps, shift-drag range looping and
   a large bar/timecode readout), and karaoke lyric highlighting that follows
   the bars. The transport is tinted by the active source (MIDI/track) and view
-  (chords/tab); in tab mode a section strip sits right above it.
+  (chords/tab); in tab mode a section strip sits right above it. A
+  **transposition stepper** sits beside the tempo (tab mode is unavailable while
+  it is non-zero: transposing moves the chords and the playback, not the tab's
+  frets, which would stay in the file's key).
+- **App-wide player and playlist**: the audio engine is an app-level singleton,
+  so playback survives navigation — the song keeps playing while you search,
+  open another chart or edit the grid. A persistent **player bar** appears
+  whenever the queue is non-empty, and the **playlist** popover (reachable from
+  both that bar and the song transport) lists the queue with drag-reorder,
+  remove and click-to-play: a title click plays the song *and* opens its sheet,
+  the ▶ button plays it in the background without leaving the page.
 - **In-browser MIDI synth** (SpessaSynth): upload **.sf2 / .sf3 / .dls** sound
-  banks (SFZ isn't supported by the synth — convert to sf2 with Polyphone).
+  banks (SFZ isn't supported by the synth — convert to sf2 with Polyphone). An
+  uploaded `.sf2` can be **compressed to `.sf3` on the server** (Vorbis samples,
+  quality chosen at upload): the SoundFont rewriting is ours in Go, only the
+  sample encoding is delegated to `ffmpeg` — without `ffmpeg` on `PATH` the
+  upload is simply kept uncompressed.
   Fonts are typed **GM** (a full General-MIDI set — eligible as the one global
   default that renders every song) or **specific** (a subset: one voice/
   instrument — override-only, never the default); the type auto-detects from the
@@ -94,7 +118,9 @@ aligned above the lyrics — all colored by scale degree.
   (hall/plate/spring), patched into that channel's audio path only, each pedal
   toggleable with its own knobs. A row's whole sound (instrument + pedalboard)
   can be saved as a **named preset**, stored server-side and reusable on every
-  song.
+  song. The synth reports its **boot stages**, soundfont download progress and
+  engine errors in the transport bar, with a watchdog that names the stuck stage
+  rather than hanging silently.
 - **Per-channel MP3 overrides**: bind an existing backing stem to any MIDI mixer
   channel (e.g. the voice) — the synth channel mutes and the stem plays mixed
   into MIDI playback, kept in sync on one clock (pitch-preserving under tempo
@@ -118,10 +144,25 @@ aligned above the lyrics — all colored by scale degree.
   there rather than running into the file's tail. Wheel zooms, clicking the
   labels/ruler seeks. Edits stay a draft until **Save** applies them to the
   song.
+- **Create**: author a chord grid of your own — pick a key and a **church mode**
+  (Major/Ionian, Dorian, Phrygian, Lydian, Mixolydian, Minor/Aeolian, Locrian),
+  drop in its diatonic chords, and play the structure over a **bourdon drone**
+  with stackable **drum and bass pattern overlays** taken from the pattern
+  library. Drone and overlays each get their own mixer strip (instrument +
+  pedalboard, like the song mixer), the grid shows the full cycle including the
+  silence bars, and structures are kept in the browser (localStorage).
 - **Per-song, without touching the source file**: favourite, per-bar
   annotations (text + custom diagram), fingering overrides, display
   **transposition** (±11) that MIDI playback *and* the backing audio follow
   (SoundTouch pitch-shift, tempo preserved), markdown note.
+- **MIDI generation**: a song with no `.mid` beside it is rendered on demand
+  through **MuseScore** (`--mscore`, headless) and cached; Play generates it
+  when it turns out to be missing. Without a MuseScore binary the feature is
+  simply off.
+- **Mobile**: the tab scrolls horizontally, the playing bar drops to the
+  essentials, the audio graph and buffer are sized for phone-class devices, the
+  audio context starts on the first gesture and the screen is held awake during
+  playback.
 - **Download** the original source file.
 - **Light / dark theme**, persisted.
 - **Extensible formats**: container decoding (BCFZ / BCFS / zip / raw gpif) and
@@ -129,7 +170,12 @@ aligned above the lyrics — all colored by scale degree.
 
 ## Install
 
-Requires **Go ≥ 1.21** and **Node ≥ 18**.
+Requires **Go ≥ 1.26** (the patch level is pinned in `go.mod`, see the comment
+there) and **Node ≥ 18** (CI builds on the current LTS).
+
+Optional, feature by feature: **MuseScore** for `.gp*` → `.mid` generation
+(`--mscore`) and **ffmpeg** for `.sf2` → `.sf3` soundfont compression. Both are
+detected at startup and their feature is simply off when missing.
 
 ```sh
 # 1. Build the frontend (embedded into the server binary)
@@ -145,12 +191,39 @@ make serve ROOT=~/path/to/GuitarPro DB=vibescore.db
 > The server needs `--root`: the database stores only a **relative** path and
 > reconstructs the absolute path from `--root` (so the database is portable).
 
+### Server flags
+
+Every flag below also reads an environment variable of the same name in caps
+with underscores where noted; `--help` lists them all.
+
+| Flag | Default | What it does |
+| --- | --- | --- |
+| `--db` | `vibescore.db` | SQLite index database |
+| `--root` | — | collection root (also enables `POST /api/reindex`) |
+| `--addr` | `:8080` | listen address |
+| `--backing` | `<db dir>/backing` | uploaded backing stems |
+| `--soundfont-dir` (`SOUNDFONT_DIR`) | `<db dir>/soundfonts` | uploaded `.sf2`/`.sf3` banks |
+| `--uploads-dir` (`UPLOADS_DIR`) | `<root>/_uploads` | where UI-uploaded scores land when the root is read-only |
+| `--mscore` (`MSCORE`) | — | MuseScore binary for `.mid` generation (empty disables it) |
+| `--max-upload` (`MAX_UPLOAD`) | `2G` | max request body size — raise it for large soundfonts |
+| `--dev` | off | permissive CORS for the Vite dev server |
+
+Identity comes from a trusted SSO proxy in front of the app; the header names
+and the group→role mapping are configurable:
+`--auth-user-header` (`Remote-User`), `--auth-name-header` (`Remote-Name`),
+`--auth-groups-header` (`Remote-Groups`), `--auth-ro-group` / `--auth-rw-group`
+/ `--auth-admin-group` (comma-separated, each also an env var) and
+`--auth-logout-url` for the link the UI redirects to.
+
 ### Docker
 
-A multi-stage `Dockerfile` builds the SPA and a static server binary (no cgo)
-into a small Alpine image.
+`Dockerfile` is multi-stage: it builds the SPA and a static, cgo-free server
+binary, then copies it into a **prebuilt base image** (`Dockerfile.base`:
+Debian slim + a headless MuseScore under xvfb + `ffmpeg`), so an app rebuild
+never re-downloads MuseScore. Build the base once, then the app:
 
 ```sh
+docker build -f Dockerfile.base -t jcosmao/vibescore-base .   # rarely
 docker build -t vibescore .
 
 docker run -p 8080:8080 \
@@ -160,7 +233,10 @@ docker run -p 8080:8080 \
 ```
 
 - Mount the collection at `/music` (read-only is fine).
-- The `/data` volume holds the index database and uploaded backing tracks.
+- The `/data` volume holds the index database, the uploaded backing stems and
+  the uploaded soundfonts.
+- `make docker` / `make docker-base` / `make docker-all` wrap the same builds
+  and pushes.
 - First run: the index is empty — click **Réindexer** in the UI (or
   `POST /api/reindex`) to scan the collection.
 
