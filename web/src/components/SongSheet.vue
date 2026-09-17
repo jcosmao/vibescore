@@ -28,7 +28,7 @@ import { SECTION_PALETTE } from '../playback/utils.js'
 import { auth } from '../auth.js'
 import {
   putAnnotation, deleteAnnotation, putChordOverride, deleteChordOverride, fetchTab, getPublicTab,
-  requestPromote, cancelPromote, sfProgress,
+  requestPromote, cancelPromote, sfProgress, publishSong, setTrackPublished,
 } from '../api.js'
 
 // Renders the converted song JSON like reference/viewer.html: a chord-diagram
@@ -788,6 +788,36 @@ async function togglePromoteRequest() {
 // admin: users with a pending request on this song (chips linking to the preview)
 const pendingReqs = computed(() => (props.song && props.song.pref_requests) || [])
 
+// --- draft setup / publish ------------------------------------------------- //
+// A freshly uploaded stem is a draft: only its uploader and admins see it. One
+// "publier" makes every draft of the song visible AND promotes the admin's own
+// mix/sync/volumes/transpose as the song defaults.
+const draftTracks = computed(() => tracks.value.filter((t) => !t.published))
+const publishing = ref(false)
+async function publishSetup() {
+  const n = draftTracks.value.length
+  const what = n ? n + ' piste(s) en brouillon deviennent visibles par tous, et ton' : 'Ton'
+  if (!confirm(what + ' setup (mix, sync, volumes, transpose) devient le défaut du morceau. Publier ?')) return
+  publishing.value = true
+  try {
+    await publishSong(props.songId)
+    emit('changed')
+  } catch (e) {
+    alert(String(e?.message || e))
+  } finally {
+    publishing.value = false
+  }
+}
+// admin: pull one published stem back out of everyone's view.
+async function unpublishTrack(tid) {
+  try {
+    await setTrackPublished(props.songId, tid, false)
+    emit('changed')
+  } catch (e) {
+    alert(String(e?.message || e))
+  }
+}
+
 // inline name editing + drag-reorder of stems (local UI state)
 const editingTid = ref(null)
 const dragIdx = ref(null)
@@ -1254,6 +1284,9 @@ function tokenizeRow(row) {
     <div class="col-title">MIDI backing
       <button v-if="adm" class="dp-open" @click="defaultsOpen = true"
         title="Admin: see every user's saved mix/sync/volumes and promote one as the song default">defaults…</button>
+      <button v-if="adm" class="dp-open pub" :disabled="publishing" @click="publishSetup"
+        title="Publier ce setup: les pistes en brouillon deviennent visibles par tous et TON mix/sync/volumes/transpose devient le défaut du morceau">
+        ⇧ publier<span v-if="draftTracks.length"> ({{ draftTracks.length }})</span></button>
       <template v-if="adm">
         <RouterLink v-for="u in pendingReqs" :key="u" class="dp-req" :to="{ path: '/song/' + songId, query: { as: u } }"
           :title="u + ' propose son setup comme défaut — clique pour l\'écouter'">🎧 {{ u }}</RouterLink>
@@ -1378,6 +1411,9 @@ function tokenizeRow(row) {
     <div class="col-title">Backing tracks
       <button v-if="adm" class="dp-open" @click="defaultsOpen = true"
         title="Admin: see every user's saved mix/sync/volumes and promote one as the song default">defaults…</button>
+      <button v-if="adm" class="dp-open pub" :disabled="publishing" @click="publishSetup"
+        title="Publier ce setup: les pistes en brouillon deviennent visibles par tous et TON mix/sync/volumes/transpose devient le défaut du morceau">
+        ⇧ publier<span v-if="draftTracks.length"> ({{ draftTracks.length }})</span></button>
       <template v-if="adm">
         <RouterLink v-for="u in pendingReqs" :key="u" class="dp-req" :to="{ path: '/song/' + songId, query: { as: u } }"
           :title="u + ' propose son setup comme défaut — clique pour l\'écouter'">🎧 {{ u }}</RouterLink>
@@ -1405,6 +1441,9 @@ function tokenizeRow(row) {
           @click="startEditStem(t.id)" :title="canEditTrack(t) ? 'Click to rename' : (t.added_by ? 'Uploaded by ' + t.added_by : trackName[t.id])">{{ trackName[t.id] || 'Track' }}<span v-if="isOverrideTid(t.id)" class="ovr-hint" title="Also replaces a MIDI channel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="1.5" /><line x1="9" y1="5" x2="9" y2="13" /><line x1="15" y1="5" x2="15" y2="13" /></svg></span></span>
         <input class="stem-vol" type="range" min="0" max="1" step="0.01" :value="trackVol[t.id]" @input="setTrackVolume(t.id, Number($event.target.value))" :title="Math.round((trackVol[t.id] ?? 1) * 100) + '%'" />
         <span class="muted small vpct">{{ Math.round((trackVol[t.id] ?? 1) * 100) }}%</span>
+        <button class="draft" :class="{ on: !t.published, ph: t.published && !adm }"
+          :disabled="!adm || !t.published" @click="unpublishTrack(t.id)"
+          :title="t.published ? 'Repasser cette piste en brouillon (invisible pour les autres)' : 'Brouillon: visible seulement par toi et les admins jusqu\'à la publication'">{{ t.published ? (adm ? 'publiée' : '') : 'brouillon' }}</button>
         <button class="del" @click="removeTrack(t.id)" :disabled="!canEditTrack(t)" :title="canEditTrack(t) ? 'Remove this track' : 'Only the uploader can remove this'">×</button>
       </div>
     </div>
@@ -1715,6 +1754,16 @@ function tokenizeRow(row) {
 .metrorow .beat.m0 { opacity: 0.4; }
 .metrorow .beat.m1 { color: var(--fg); border-color: var(--fg); }
 .metrorow .beat.m2 { color: var(--accent); border-color: var(--accent); font-weight: 700; }
+/* draft/published marker on a stem row; always present (even blank) so the
+   grid columns stay aligned from row to row */
+.cfgpanel .stem .draft { font-size: 9px; text-transform: uppercase; letter-spacing: 0.04em;
+  padding: 1px 3px; border-radius: 6px; border: 1px solid var(--border); color: var(--muted);
+  background: var(--card); white-space: nowrap; overflow: hidden; }
+.cfgpanel .stem .draft.on { border-color: var(--accent); color: var(--accent); }
+.cfgpanel .stem .draft.ph { visibility: hidden; }
+.cfgpanel .stem .draft:disabled { cursor: default; }
+.dp-open.pub { border-color: var(--accent); color: var(--accent); }
+
 /* hint that a backing stem is also bound as a MIDI channel override */
 .cfgpanel .stem .ovr-hint { margin-left: 5px; font-size: 10px; opacity: 0.85; }
 .cfgpanel .stem .ovr-hint svg { width: 11px; height: 11px; vertical-align: -1.5px; }
@@ -2081,7 +2130,7 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .cfgpanel .mixer { display: flex; flex-direction: column; gap: 4px; max-width: 520px; }
 .cfgpanel .stem {
   display: grid; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 6px;
-  grid-template-columns: 18px 24px 24px 36px 110px 1fr 38px 22px;
+  grid-template-columns: 18px 24px 24px 36px 110px 1fr 38px 62px 22px;
 }
 .cfgpanel .stem.master { background: color-mix(in srgb, var(--accent) 9%, transparent); padding-bottom: 4px; }
 .cfgpanel .stem.drop { outline: 1px dashed var(--accent); outline-offset: -1px; }

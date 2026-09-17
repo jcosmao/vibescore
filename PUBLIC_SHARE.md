@@ -20,7 +20,9 @@ tab, and play it back; nobody can edit anything or reach any other song.
     stays read-only with respect to the song. Creating the share pre-generates
     it in the background, so a visitor normally hits the cached file.
   - `GET /api/public/song/:token/backing/:tid/audio` — a backing stem, only if
-    it belongs to that song.
+    it belongs to that song **and is published**: a stem still in draft is
+    absent from the shared song document and 404s here, so a share link never
+    exposes a setup being worked on.
   - `GET /api/public/soundfont` and `GET /api/public/soundfont/file/:name` — the
     global soundfont needed to render MIDI in the browser.
 - **SPA route**: `/share/:token` renders the song read-only (the `SongSheet`

@@ -97,7 +97,7 @@ func (s *Server) publicSong(c echo.Context) error {
 	if row.MidiMix != "" {
 		midiMix = json.RawMessage(row.MidiMix)
 	}
-	tracks, _ := s.st.BackingTracks(row.ID)
+	tracks := publishedOnly(s.st.BackingTracks(row.ID))
 	videos, _ := s.st.Videos(row.ID)
 	return c.JSON(http.StatusOK, songEnvelope{
 		Song: song, Starred: row.Starred, Transpose: row.Transpose,
@@ -106,6 +106,18 @@ func (s *Server) publicSong(c echo.Context) error {
 		Category: row.Category, PatternType: row.PatternType, MidiMix: midiMix,
 		HasMidi: fileExists(s.midiPath(row.ID)), Public: true, Videos: videos,
 	})
+}
+
+// publishedOnly drops the song's draft tracks: a share link never exposes a setup
+// still being worked on.
+func publishedOnly(tracks []store.BackingTrack, _ error) []store.BackingTrack {
+	out := make([]store.BackingTrack, 0, len(tracks))
+	for _, t := range tracks {
+		if t.Published {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // publicTab serves the tablature for a shared song.
@@ -147,7 +159,7 @@ func (s *Server) publicBackingAudio(c echo.Context) error {
 		return err
 	}
 	t, err := s.st.GetBackingTrack(tid)
-	if err != nil || t.Filename == "" || t.SongID != row.ID {
+	if err != nil || t.Filename == "" || t.SongID != row.ID || !t.Published {
 		return echo.NewHTTPError(http.StatusNotFound, "no backing track")
 	}
 	return c.File(filepath.Join(s.backingDir, t.Filename))

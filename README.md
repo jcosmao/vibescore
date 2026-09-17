@@ -39,6 +39,16 @@ aligned above the lyrics — all colored by scale degree.
   settings** (`/song/:id?as=<user>`, admin-only preview with an
   accept/reject banner) and one-click promotes mix/FX, sync, stem volumes
   and transpose as the shared default.
+- **Draft setup, published in one click**: a freshly uploaded backing stem is a
+  **brouillon** — only its uploader and the admins see it (it is absent from
+  everyone else's mixer, from its audio URL and from the public share link), so
+  a song can be set up in the open without half-finished stems reaching the
+  band. The mixer panels carry a **⇧ publier** button (admin): it makes every
+  draft stem of the song visible AND promotes the admin's own mix/FX, sync,
+  stem volumes and transpose as the song's shared defaults, in one action.
+  Other users' personal overrides are left untouched. A published stem can be
+  sent back to draft from its row ("publiée"). Stems that predate this feature
+  were already live, so they stay published.
 - **Key detection** inferred from the chords actually played (diatonic
   coverage: IV–V vamps, minor keys), not the file's notated signature.
 - **Song view**:

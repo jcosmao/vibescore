@@ -230,6 +230,19 @@ export function rejectPrefRequest(songId, user) {
   return call('/api/admin/pref-requests/reject', 'reject failed', jsonOpts({ song_id: Number(songId), user }))
 }
 
+// --- draft setup / publish ------------------------------------------------- //
+// admin: make the song's whole setup live — every draft backing track becomes
+// visible to everyone, and the caller's own mix/sync/volumes/transpose become
+// the shared defaults. Returns { published_tracks, promoted }.
+export function publishSong(id) {
+  return getJSON(songUrl(id) + '/publish', 'publish failed', jsonOpts({}))
+}
+// admin: publish one track on its own, or send a published one back to draft.
+export async function setTrackPublished(id, tid, published) {
+  await call(songUrl(id) + '/backing/tracks/' + encodeURIComponent(tid), 'publish failed',
+    jsonOpts({ published }, 'PATCH'))
+}
+
 // Replace a song's tag set (writers only). Returns the normalised tags.
 export function setSongTags(id, tags) {
   return getJSON(songUrl(id) + '/tags', 'tags failed', jsonOpts({ tags }, 'PUT'))

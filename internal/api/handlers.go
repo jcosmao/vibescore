@@ -174,6 +174,7 @@ func (s *Server) Register(e *echo.Echo) {
 		"/api/songs/:id/prefs/:kind/default": true, // admin: promote a user's prefs to song default
 		"/api/admin/pref-requests/accept":    true,
 		"/api/admin/pref-requests/reject":    true,
+		"/api/songs/:id/publish":             true, // admin: make the song's draft setup live
 	}, map[string]bool{
 		// read-only callers may trigger MIDI generation so they can play a song
 		// (it only writes the derived .mid, like a cache).
@@ -220,6 +221,7 @@ func (s *Server) Register(e *echo.Echo) {
 	g.GET("/admin/pref-requests", s.getPrefRequests)
 	g.POST("/admin/pref-requests/accept", s.postAcceptPrefRequest)
 	g.POST("/admin/pref-requests/reject", s.postRejectPrefRequest)
+	g.POST("/songs/:id/publish", s.postPublishSong) // admin: publish the draft setup
 	g.POST("/songs/:id/transpose", s.postTranspose)
 	g.POST("/songs/:id/note", s.postNote)
 	g.PUT("/songs/:id/tags", s.putSongTags)
@@ -401,6 +403,9 @@ type songEnvelope struct {
 	MyPrefRequest bool     `json:"my_pref_request,omitempty"`
 	PrefRequests  []string `json:"pref_requests,omitempty"`
 	PreviewUser   string   `json:"preview_user,omitempty"`
+	// DraftTracks counts the unpublished backing tracks the caller can see, so
+	// the UI can offer "publish this setup".
+	DraftTracks int `json:"draft_tracks,omitempty"`
 }
 
 // backingOverlay is the per-user 'backing' pref: per-track playback state.
@@ -492,7 +497,18 @@ func (s *Server) getSong(c echo.Context) error {
 	}
 	sg := []store.Song{row}
 	_ = s.st.AttachStarred(ident.owner(), sg) // starred stays the CALLER's even in preview
-	tracks, _ := s.st.BackingTracks(id)
+	all, _ := s.st.BackingTracks(id)
+	tracks := make([]store.BackingTrack, 0, len(all))
+	drafts := 0
+	for _, t := range all {
+		if !s.canSeeTrack(c, t) {
+			continue
+		}
+		if !t.Published {
+			drafts++
+		}
+		tracks = append(tracks, t)
+	}
 	applyBackingOverlay(tracks, userPrefs["backing"])
 	videos, _ := s.st.Videos(id)
 	reqUsers, _ := s.st.PrefRequestUsers(id)
@@ -512,6 +528,7 @@ func (s *Server) getSong(c echo.Context) error {
 		Category: row.Category, PatternType: row.PatternType, MidiMix: midiMix,
 		HasMidi: fileExists(s.midiPath(id)), ShareToken: row.ShareToken, Videos: videos,
 		Prefs: prefs, MyPrefRequest: myReq, PrefRequests: reqUsers, PreviewUser: previewUser,
+		DraftTracks: drafts,
 	})
 }
 
@@ -640,6 +657,13 @@ func (s *Server) addBackingTrack(c echo.Context) error {
 // ownsTrack reports whether the caller may modify/delete a backing track. Admins
 // (and the disabled-auth single user) may touch any track; an RW user may only
 // touch tracks they uploaded themselves.
+// canSeeTrack reports whether the caller may see a backing track at all. A
+// draft (unpublished) track is visible only to its uploader and to admins,
+// which is exactly ownsTrack's rule.
+func (s *Server) canSeeTrack(c echo.Context, t store.BackingTrack) bool {
+	return t.Published || s.ownsTrack(c, t)
+}
+
 func (s *Server) ownsTrack(c echo.Context, t store.BackingTrack) bool {
 	id := identityFromCtx(c)
 	if !s.auth.Enabled() || s.auth.canAdmin(id.Role) {
@@ -670,6 +694,8 @@ func (s *Server) updateBackingTrack(c echo.Context) error {
 		// the track as that channel's override.
 		MidiChannel json.RawMessage `json:"midi_channel"`
 		Offset      *float64        `json:"offset"`
+		// published: admin-only, publishes one track or sends it back to draft.
+		Published *bool `json:"published"`
 	}
 	if err := c.Bind(&body); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
@@ -681,6 +707,14 @@ func (s *Server) updateBackingTrack(c echo.Context) error {
 		}
 		if !s.ownsTrack(c, cur) {
 			return echo.NewHTTPError(http.StatusForbidden, "not your track")
+		}
+	}
+	if body.Published != nil {
+		if !s.auth.canAdmin(ident.Role) {
+			return echo.NewHTTPError(http.StatusForbidden, "admin access required")
+		}
+		if err := s.st.SetBackingTrackPublished(tid, *body.Published); err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 		}
 	}
 	if body.Name != nil {
@@ -796,7 +830,7 @@ func (s *Server) getBackingTrackAudio(c echo.Context) error {
 		return err
 	}
 	t, err := s.st.GetBackingTrack(tid)
-	if err != nil || t.Filename == "" {
+	if err != nil || t.Filename == "" || !s.canSeeTrack(c, t) {
 		return echo.NewHTTPError(http.StatusNotFound, "no backing track")
 	}
 	return c.File(filepath.Join(s.backingDir, t.Filename))
@@ -1791,6 +1825,36 @@ func (s *Server) postRejectPrefRequest(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	return c.NoContent(http.StatusNoContent)
+}
+
+// postPublishSong (admin, route table) makes an in-progress song setup live in
+// one shot: every draft backing track of the song becomes visible to everyone,
+// and the caller's own playback overlays (mix, sync, stem volumes, transpose)
+// become the shared defaults. Other users' personal overrides are left alone.
+func (s *Server) postPublishSong(c echo.Context) error {
+	id, err := idParam(c)
+	if err != nil {
+		return err
+	}
+	if _, gerr := s.st.Get(id); gerr != nil {
+		return echo.NewHTTPError(http.StatusNotFound, "song not found")
+	}
+	n, err := s.st.PublishBackingTracks(id)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	promoted := []string{}
+	for _, kind := range promoteSetupKinds {
+		perr := s.promoteKind(id, identityFromCtx(c).owner(), kind)
+		if perr == errNoPrefVersion {
+			continue // nothing of this kind saved — leave the current default
+		}
+		if perr != nil {
+			return perr
+		}
+		promoted = append(promoted, kind)
+	}
+	return c.JSON(http.StatusOK, map[string]any{"published_tracks": n, "promoted": promoted})
 }
 
 // postMidiMix stores the per-song MIDI mixer state (master + per-channel) as JSON.

@@ -118,7 +118,8 @@ CREATE TABLE IF NOT EXISTS backing_tracks (
   sort     INTEGER NOT NULL DEFAULT 0,
   added_by TEXT NOT NULL DEFAULT '',
   midi_channel INTEGER,
-  offset   REAL NOT NULL DEFAULT 0
+  offset   REAL NOT NULL DEFAULT 0,
+  published INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_backing_song ON backing_tracks(song_id);
 CREATE TABLE IF NOT EXISTS videos (
@@ -251,6 +252,15 @@ func Open(path string) (*Store, error) {
 	// being a standalone whole-song stem. offset nudges the MP3 vs the MIDI clock.
 	_, _ = db.Exec(`ALTER TABLE backing_tracks ADD COLUMN midi_channel INTEGER`)
 	_, _ = db.Exec(`ALTER TABLE backing_tracks ADD COLUMN offset REAL NOT NULL DEFAULT 0`)
+	// Draft/published state: a track is only visible to everyone once published.
+	// The ALTER succeeds exactly once, on the database that predates the column;
+	// its tracks were already live for everyone, so publish them all there.
+	if _, err := db.Exec(`ALTER TABLE backing_tracks ADD COLUMN published INTEGER NOT NULL DEFAULT 0`); err == nil {
+		if _, err := db.Exec(`UPDATE backing_tracks SET published = 1`); err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
 	// Seed the multi-track table from the legacy single backing column, so songs
 	// indexed before multi-track support keep their existing backing as track 1.
 	_, _ = db.Exec(`INSERT INTO backing_tracks (song_id, name, filename, volume, muted, sort)
@@ -529,7 +539,7 @@ type SearchParams struct {
 
 const selectCols = `id, rel_path, filename, title, artist, album, tempo_bpm,
                     time_signatures, "key", bars, 0 AS starred, transpose, note, backing, backing_sync, format, category, pattern_type, midi_mix, COALESCE(share_token, ''), mtime, size,
-                    (SELECT COUNT(*) FROM backing_tracks bt WHERE bt.song_id = songs.id) AS backing_count`
+                    (SELECT COUNT(*) FROM backing_tracks bt WHERE bt.song_id = songs.id AND bt.published = 1) AS backing_count`
 
 func scanSong(rows *sql.Rows) (Song, error) {
 	var s Song
@@ -1161,12 +1171,15 @@ type BackingTrack struct {
 	// that MIDI channel during MIDI playback instead of being a standalone stem.
 	MidiChannel *int    `json:"midi_channel"`
 	Offset      float64 `json:"offset"` // seconds to nudge the MP3 vs the MIDI clock
+	// Published reports whether the track is visible to everyone. A fresh upload
+	// is a draft: only its uploader and admins see it until the song is published.
+	Published bool `json:"published"`
 }
 
 // scanBackingTrack scans a row into t, mapping a NULL midi_channel to nil.
 func scanBackingTrack(sc interface{ Scan(...any) error }, t *BackingTrack) error {
 	var ch sql.NullInt64
-	if err := sc.Scan(&t.ID, &t.SongID, &t.Name, &t.Filename, &t.Volume, &t.Muted, &t.Sort, &t.AddedBy, &ch, &t.Offset); err != nil {
+	if err := sc.Scan(&t.ID, &t.SongID, &t.Name, &t.Filename, &t.Volume, &t.Muted, &t.Sort, &t.AddedBy, &ch, &t.Offset, &t.Published); err != nil {
 		return err
 	}
 	if ch.Valid {
@@ -1176,7 +1189,7 @@ func scanBackingTrack(sc interface{ Scan(...any) error }, t *BackingTrack) error
 	return nil
 }
 
-const backingCols = `id, song_id, name, filename, volume, muted, sort, added_by, midi_channel, offset`
+const backingCols = `id, song_id, name, filename, volume, muted, sort, added_by, midi_channel, offset, published`
 
 // BackingTracks returns a song's backing tracks ordered by sort then id.
 func (s *Store) BackingTracks(songID int64) ([]BackingTrack, error) {
@@ -1271,6 +1284,23 @@ func (s *Store) ReorderBackingTracks(songID int64, ids []int64) error {
 // DeleteBackingTrack removes a track row by id.
 func (s *Store) DeleteBackingTrack(id int64) error {
 	return s.exec(`DELETE FROM backing_tracks WHERE id = ?`, id)
+}
+
+// PublishBackingTracks makes every draft track of a song visible to everyone
+// and returns how many it flipped.
+func (s *Store) PublishBackingTracks(songID int64) (int64, error) {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	res, err := s.db.Exec(`UPDATE backing_tracks SET published = 1 WHERE song_id = ? AND published = 0`, songID)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// SetBackingTrackPublished publishes a single track or sends it back to draft.
+func (s *Store) SetBackingTrackPublished(id int64, published bool) error {
+	return s.exec(`UPDATE backing_tracks SET published = ? WHERE id = ?`, published, id)
 }
 
 // Video is a per-song recorded clip (memo: the player playing the song). Stored
