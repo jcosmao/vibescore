@@ -252,7 +252,7 @@ docker run -p 8080:8080 \
 - `make docker` / `make docker-base` / `make docker-all` wrap the same builds
   and pushes (Docker Hub, `jcosmao/vibescore`).
 - **CI publishes the app image too**: `.forgejo/workflows/docker.yml` builds it
-  on every push to master and pushes `<instance>/<owner>/vibescore` with
+  on every push to master and pushes `git.cosmao.info/<owner>/vibescore` with
   two tags, `latest` and the short commit SHA. The runner has no Docker daemon,
   so the build runs under **kaniko**: the job's container is the kaniko
   executor and it pulls the source itself as a git context (no
@@ -263,17 +263,18 @@ docker run -p 8080:8080 \
   NAT hairpin. Both workflows need one repo secret, `REGISTRY_TOKEN`: a Forgejo
   access token with `read:repository` (git context) and `write:package`
   (registry).
-- **Cluster DNS prerequisite**: the registry answers the push with a token
-  realm built from Forgejo's own `ROOT_URL` (`https://git.cosmao.info/v2/token`),
-  so the public hostname must resolve to something reachable from inside the
-  cluster or the push times out where the clone did not. Fixed once in CoreDNS,
-  either `rewrite name git.cosmao.info <ingress-service>.<ns>.svc.cluster.local`
-  or a `hosts` block pinning the ingress ClusterIP. TLS still verifies: the SNI
-  is unchanged.
+- The registry answers the push with a token realm built from Forgejo's own
+  `ROOT_URL` (`https://git.cosmao.info/v2/token`), which the cluster cannot
+  route back to itself, so the push would time out where the clone did not. The
+  job resolves the ingress service in-cluster (`INGRESS_SVCS`, Traefik by
+  default) and maps the public name onto it in its own `/etc/hosts`; TLS still
+  verifies, the SNI is unchanged. Moving the instance, or moving Traefik to
+  another namespace, means editing `PUBLIC_HOST` / `INGRESS_SVCS` at the top of
+  both workflows.
 - The base image has its own **manual** workflow,
   `.forgejo/workflows/docker-base.yml` (run it from the Actions tab, inputs: MuseScore
   version tag + AppImage URL). It pushes
-  `<instance>/<owner>/musescore:<version>`. The app workflow FROMs the
+  `git.cosmao.info/<owner>/musescore:<version>`. The app workflow FROMs the
   Docker Hub base by default; switch its `BASE_IMAGE` env to that tag once it
   has been pushed.
 - First run: the index is empty — click **Réindexer** in the UI (or

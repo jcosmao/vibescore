@@ -42,6 +42,10 @@ jobs:
           # kaniko reads these for the git context
           GIT_USERNAME: ${{ github.repository_owner }}
           GIT_PASSWORD: ${{ secrets.REGISTRY_TOKEN }}
+          # public name of the instance, and the in-cluster ingress services to
+          # try when mapping it (first one that answers wins)
+          PUBLIC_HOST: git.cosmao.info
+          INGRESS_SVCS: traefik.traefik.svc.cluster.local traefik.kube-system.svc.cluster.local
         run: |
           set -eu
           # act_runner sets GITHUB_SERVER_URL to the URL the RUNNER reaches the
@@ -57,20 +61,43 @@ jobs:
           host="${host%/}"
           echo "instance: scheme=$scheme host=$host"
           export GIT_PULL_METHOD="$scheme"
-          insecure=""
-          if [ "$scheme" = "http" ]; then
-            insecure="--insecure --skip-tls-verify"
+
+          # The registry answers a push with a token realm built from Forgejo's
+          # public ROOT_URL (https://<public host>/v2/token), and the cluster
+          # cannot route its own public IP back in (NAT hairpin) - the clone
+          # above works only because it goes through the internal service. So
+          # point the public name at the ingress from inside this container:
+          # TLS still verifies, the SNI is unchanged.
+          fallback=""
+          for svc in $INGRESS_SVCS; do
+            out=$(nslookup "$svc" 2>/dev/null) || continue
+            ip=$(echo "$out" | awk '/^Name:/{f=1} f && /Address/ {print $NF; exit}')
+            [ -n "$ip" ] || continue
+            [ -n "$fallback" ] || fallback="$ip"
+            echo "$ip $PUBLIC_HOST" >> /etc/hosts
+            # busybox wget may be built without TLS, so a failed probe is not
+            # proof the ingress is wrong: it only downgrades this candidate.
+            if wget -q --no-check-certificate -O /dev/null "https://$PUBLIC_HOST/api/v1/version" 2>/dev/null; then
+              echo "ingress: $svc ($ip) answers for $PUBLIC_HOST"
+              fallback=""
+              break
+            fi
+            sed -i "/ $PUBLIC_HOST\$/d" /etc/hosts
+          done
+          if [ -n "$fallback" ]; then
+            echo "ingress: no candidate answered the probe, mapping $PUBLIC_HOST to $fallback anyway"
+            echo "$fallback $PUBLIC_HOST" >> /etc/hosts
           fi
 
           mkdir -p /kaniko/.docker
           auth=$(printf '%s:%s' "$REGISTRY_USER" "$REGISTRY_TOKEN" | base64 | tr -d '\n')
-          printf '{"auths":{"%s":{"auth":"%s"}}}' "$host" "$auth" > /kaniko/.docker/config.json
+          printf '{"auths":{"%s":{"auth":"%s"}}}' "$PUBLIC_HOST" "$auth" > /kaniko/.docker/config.json
 
           short=$(echo "$GITHUB_SHA" | cut -c1-7)
-          /kaniko/executor $insecure \
+          /kaniko/executor \
             --context "git://$host/$GITHUB_REPOSITORY.git#$GITHUB_REF#$GITHUB_SHA" \
             --dockerfile Dockerfile \
             --build-arg "BASE_IMAGE=$BASE_IMAGE" \
             --build-arg "BUILD_STAMP=$short $(date -u +%Y-%m-%dT%H:%M)" \
-            --destination "$host/$GITHUB_REPOSITORY:latest" \
-            --destination "$host/$GITHUB_REPOSITORY:$short"
+            --destination "$PUBLIC_HOST/$GITHUB_REPOSITORY:latest" \
+            --destination "$PUBLIC_HOST/$GITHUB_REPOSITORY:$short"
