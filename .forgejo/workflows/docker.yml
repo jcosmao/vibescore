@@ -82,7 +82,10 @@ jobs:
               fallback=""
               break
             fi
-            sed -i "/ $PUBLIC_HOST\$/d" /etc/hosts
+            # /etc/hosts is a bind mount: sed -i cannot rename over it, so
+            # rewrite it in place instead.
+            grep -v " $PUBLIC_HOST$" /etc/hosts > /tmp/hosts || true
+            cat /tmp/hosts > /etc/hosts
           done
           if [ -n "$fallback" ]; then
             echo "ingress: no candidate answered the probe, mapping $PUBLIC_HOST to $fallback anyway"
