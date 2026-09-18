@@ -22,8 +22,11 @@ aligned above the lyrics — all colored by scale degree.
   page; details and trust model in [`PUBLIC_SHARE.md`](PUBLIC_SHARE.md).
 - **Multi-user practice state**: identity comes from the SSO proxy headers.
   Each user (read-only included) keeps their OWN starred list and per-song
-  practice overlays — MIDI mix + FX, backing-track volumes/mutes/offsets,
-  backing sync, transpose — layered over the song's shared defaults. Admins
+  practice overlays — MIDI mix + FX, backing-track volumes/mutes/solos/offsets,
+  backing sync, transpose — layered over the song's shared defaults. **Levels
+  stay personal for good**: per-channel and per-stem volume, mute and solo are
+  never promoted as a shared default, not even by an admin publishing a setup.
+  Admins
   get a "defaults…" picker on the song page listing every user's saved
   version per kind, and can promote one as the shared default (what everyone
   without an override gets). Library content (files, tags, notes, stems,
@@ -37,15 +40,16 @@ aligned above the lyrics — all colored by scale degree.
   the song mixer panel); an admin sees pending requests (Config page and 🎧
   chips on the song panels), **listens to the song with the requester's
   settings** (`/song/:id?as=<user>`, admin-only preview with an
-  accept/reject banner) and one-click promotes mix/FX, sync, stem volumes
-  and transpose as the shared default.
+  accept/reject banner) and one-click promotes mix/FX, sync, stem offsets
+  and transpose as the shared default (levels excepted).
 - **Draft setup, published in one click**: a freshly uploaded backing stem is a
   **brouillon** — only its uploader and the admins see it (it is absent from
   everyone else's mixer, from its audio URL and from the public share link), so
   a song can be set up in the open without half-finished stems reaching the
   band. The mixer panels carry a **⇧ publier** button (admin): it makes every
   draft stem of the song visible AND promotes the admin's own mix/FX, sync,
-  stem volumes and transpose as the song's shared defaults, in one action.
+  stem offsets and transpose as the song's shared defaults, in one action
+  (levels stay the admin's own).
   Other users' personal overrides are left untouched. A published stem can be
   sent back to draft from its row ("publiée"). Stems that predate this feature
   were already live, so they stay published.

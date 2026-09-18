@@ -162,7 +162,7 @@ export function createBacking(pb) {
   const trackName = reactive({})
   const trackVol = reactive({})   // linear gain 0..1
   const trackMuted = reactive({})
-  const trackSolo = reactive({})  // per-stem solo (session-local, not persisted)
+  const trackSolo = reactive({})  // per-stem solo (personal, persisted in the user's overlay)
   const trackLevels = ref({})     // tid -> output level 0..1, for the VU meters
   const trackAnalysers = new Map() // tid -> AnalyserNode
   const trackLevelBufs = new Map() // tid -> Float32Array
@@ -204,21 +204,24 @@ export function createBacking(pb) {
     if (pb.masterGain) pb.masterGain.gain.value = masterMuted.value ? 0 : Math.max(0, masterVol.value)
   }
   const persistTimers = {}
-  function persistTrack(tid) {
+  // withName is only set by a rename: the name is library structure (writer +
+  // owner gated), the levels are personal, so a reader tweaking their own mix
+  // must not send a name and get a 403 for the whole patch.
+  function persistTrack(tid, withName) {
     if (pb.pubTok) return // shared read-only view: live tweaks, never persisted
     clearTimeout(persistTimers[tid])
     persistTimers[tid] = setTimeout(() => {
-      updateBackingTrack(pb.props.songId, tid, {
-        name: trackName[tid], volume: trackVol[tid], muted: trackMuted[tid],
-      }).catch(() => {})
+      const patch = { volume: trackVol[tid], muted: trackMuted[tid], solo: !!trackSolo[tid] }
+      if (withName) patch.name = trackName[tid]
+      updateBackingTrack(pb.props.songId, tid, patch).catch(() => {})
     }, 400)
   }
   function setTrackVolume(tid, v) { trackVol[tid] = v; applyTrackAudio(tid); persistTrack(tid) }
   function toggleTrackMuted(tid) { trackMuted[tid] = !trackMuted[tid]; applyTrackAudio(tid); persistTrack(tid) }
-  // solo is session-local (not persisted); toggling re-applies every stem since
-  // solo on one channel silences the others.
-  function toggleTrackSolo(tid) { trackSolo[tid] = !trackSolo[tid]; applyAllTrackAudio() }
-  function renameTrack(tid, name) { trackName[tid] = name; persistTrack(tid) }
+  // solo is personal state like volume/mute; toggling re-applies every stem
+  // since solo on one channel silences the others.
+  function toggleTrackSolo(tid) { trackSolo[tid] = !trackSolo[tid]; applyAllTrackAudio(); persistTrack(tid) }
+  function renameTrack(tid, name) { trackName[tid] = name; persistTrack(tid, true) }
 
   const posIdxF = ref(0) // live fractional bar index (for the position readout)
   const posAudio = ref(0) // live audio time
@@ -319,6 +322,7 @@ export function createBacking(pb) {
       if (trackName[t.id] == null) trackName[t.id] = t.name
       if (trackVol[t.id] == null) trackVol[t.id] = t.volume
       if (trackMuted[t.id] == null) trackMuted[t.id] = t.muted
+      if (trackSolo[t.id] == null) trackSolo[t.id] = !!t.solo
       // seed the override binding ONCE from server data; local state owns it after
       // (so an unbind isn't re-seeded from a stale prop before the next full reload).
       if (!pb.seededOverride.has(t.id)) {
@@ -352,6 +356,7 @@ export function createBacking(pb) {
       trackName[t.id] = t.name
       trackVol[t.id] = t.volume
       trackMuted[t.id] = t.muted
+      trackSolo[t.id] = !!t.solo
     }
     pb.offset.value = 0
     pb.trackBpm.value = 120

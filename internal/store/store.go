@@ -1174,6 +1174,9 @@ type BackingTrack struct {
 	// Published reports whether the track is visible to everyone. A fresh upload
 	// is a draft: only its uploader and admins see it until the song is published.
 	Published bool `json:"published"`
+	// Solo is personal-only: it has no column, it comes from the caller's
+	// 'backing' overlay and never becomes a shared default.
+	Solo bool `json:"solo"`
 }
 
 // scanBackingTrack scans a row into t, mapping a NULL midi_channel to nil.

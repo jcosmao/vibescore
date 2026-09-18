@@ -206,3 +206,53 @@ func TestSetTrackPublishedIsAdminOnly(t *testing.T) {
 		t.Error("track still published after the admin sent it back to draft")
 	}
 }
+
+// Levels are personal: an admin publishing their setup shares the sound design
+// and the stem offsets, but never their volume / mute / solo.
+func TestPublishKeepsLevelsPersonal(t *testing.T) {
+	s, songID := newAuthTestServer(t)
+	tid, err := s.st.AddBackingTrack(songID, "bass", "bass.mp3", "boss")
+	if err != nil {
+		t.Fatalf("AddBackingTrack: %v", err)
+	}
+	key := strconv.FormatInt(tid, 10)
+	if err := s.st.SetUserPref("boss", songID, "backing",
+		`{"`+key+`":{"volume":0.2,"muted":true,"solo":true,"offset":0.5}}`); err != nil {
+		t.Fatalf("SetUserPref: %v", err)
+	}
+	if err := s.st.SetUserMidiMix("boss", songID,
+		`{"master":{"gain":0.5},"ch":{"3":{"v":0.1,"m":1,"s":1,"pn":-0.4}}}`); err != nil {
+		t.Fatalf("SetUserMidiMix: %v", err)
+	}
+
+	rec := httptest.NewRecorder()
+	c := ctxAs(s, "boss", "admins", httptest.NewRequest(http.MethodPost, "/", nil), rec)
+	c.SetParamNames("id")
+	c.SetParamValues(strconv.FormatInt(songID, 10))
+	if err := s.postPublishSong(c); err != nil {
+		t.Fatalf("postPublishSong: %v", err)
+	}
+
+	tr, err := s.st.GetBackingTrack(tid)
+	if err != nil {
+		t.Fatalf("GetBackingTrack: %v", err)
+	}
+	if tr.Volume != 1 || tr.Muted {
+		t.Errorf("track default volume/muted = %v/%v, want the untouched 1/false", tr.Volume, tr.Muted)
+	}
+	if tr.Offset != 0.5 {
+		t.Errorf("track default offset = %v, want the promoted 0.5", tr.Offset)
+	}
+	row, err := s.st.Get(songID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	for _, k := range []string{`"v"`, `"m"`, `"s"`} {
+		if strings.Contains(row.MidiMix, k) {
+			t.Errorf("song midi_mix %q still carries %s", row.MidiMix, k)
+		}
+	}
+	if !strings.Contains(row.MidiMix, `"pn":-0.4`) || !strings.Contains(row.MidiMix, `"gain":0.5`) {
+		t.Errorf("song midi_mix = %q, want the sound design kept", row.MidiMix)
+	}
+}

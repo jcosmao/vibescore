@@ -232,8 +232,9 @@ export function rejectPrefRequest(songId, user) {
 
 // --- draft setup / publish ------------------------------------------------- //
 // admin: make the song's whole setup live — every draft backing track becomes
-// visible to everyone, and the caller's own mix/sync/volumes/transpose become
-// the shared defaults. Returns { published_tracks, promoted }.
+// visible to everyone, and the caller's own mix/sync/transpose become the shared
+// defaults. Levels (volume/mute/solo, MIDI and stems) stay personal and are never
+// promoted. Returns { published_tracks, promoted }.
 export function publishSong(id) {
   return getJSON(songUrl(id) + '/publish', 'publish failed', jsonOpts({}))
 }

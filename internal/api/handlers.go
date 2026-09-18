@@ -412,11 +412,12 @@ type songEnvelope struct {
 type backingOverlay map[string]struct {
 	Volume *float64 `json:"volume,omitempty"`
 	Muted  *bool    `json:"muted,omitempty"`
+	Solo   *bool    `json:"solo,omitempty"`
 	Offset *float64 `json:"offset,omitempty"`
 }
 
 // applyBackingOverlay merges a user's 'backing' pref into the shared track
-// rows (volume / muted / offset are personal; everything else is library).
+// rows (volume / muted / solo / offset are personal; everything else is library).
 func applyBackingOverlay(tracks []store.BackingTrack, raw string) {
 	if raw == "" {
 		return
@@ -435,6 +436,9 @@ func applyBackingOverlay(tracks []store.BackingTrack, raw string) {
 		}
 		if o.Muted != nil {
 			tracks[i].Muted = *o.Muted
+		}
+		if o.Solo != nil {
+			tracks[i].Solo = *o.Solo
 		}
 		if o.Offset != nil {
 			tracks[i].Offset = *o.Offset
@@ -673,7 +677,7 @@ func (s *Server) ownsTrack(c echo.Context, t store.BackingTrack) bool {
 }
 
 // updateBackingTrack updates a track. Split personality: volume / muted /
-// offset are PERSONAL playback state and land in the caller's 'backing'
+// solo / offset are PERSONAL playback state and land in the caller's 'backing'
 // overlay (any authenticated reader); name and the MIDI-channel binding are
 // library structure and stay writer-gated (the route sits in roPaths, so the
 // role must be re-checked here).
@@ -690,6 +694,7 @@ func (s *Server) updateBackingTrack(c echo.Context) error {
 		Name   *string  `json:"name"`
 		Volume *float64 `json:"volume"`
 		Muted  *bool    `json:"muted"`
+		Solo   *bool    `json:"solo"`
 		// midi_channel: absent = leave as-is, null = unbind override, int = bind
 		// the track as that channel's override.
 		MidiChannel json.RawMessage `json:"midi_channel"`
@@ -735,8 +740,8 @@ func (s *Server) updateBackingTrack(c echo.Context) error {
 			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 		}
 	}
-	if body.Volume != nil || body.Muted != nil || body.Offset != nil {
-		if err := s.mergeBackingPref(ident.owner(), cur.SongID, tid, body.Volume, body.Muted, body.Offset); err != nil {
+	if body.Volume != nil || body.Muted != nil || body.Solo != nil || body.Offset != nil {
+		if err := s.mergeBackingPref(ident.owner(), cur.SongID, tid, body.Volume, body.Muted, body.Solo, body.Offset); err != nil {
 			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 		}
 	}
@@ -745,7 +750,7 @@ func (s *Server) updateBackingTrack(c echo.Context) error {
 
 // mergeBackingPref read-modify-writes one track's entry inside the user's
 // 'backing' overlay blob.
-func (s *Server) mergeBackingPref(user string, songID, tid int64, vol *float64, muted *bool, offset *float64) error {
+func (s *Server) mergeBackingPref(user string, songID, tid int64, vol *float64, muted, solo *bool, offset *float64) error {
 	raw, _, err := s.st.UserPref(user, songID, "backing")
 	if err != nil {
 		return err
@@ -763,6 +768,9 @@ func (s *Server) mergeBackingPref(user string, songID, tid int64, vol *float64, 
 	}
 	if muted != nil {
 		ov[key]["muted"] = *muted
+	}
+	if solo != nil {
+		ov[key]["solo"] = *solo
 	}
 	if offset != nil {
 		ov[key]["offset"] = *offset
@@ -1667,7 +1675,7 @@ func (s *Server) promoteKind(id int64, user, kind string) error {
 	}
 	switch kind {
 	case "midi_mix":
-		err = s.st.SetMidiMix(id, raw)
+		err = s.st.SetMidiMix(id, stripPersonalMix(raw))
 	case "sync":
 		err = s.st.SetBackingSync(id, raw)
 	case "transpose":
@@ -1700,20 +1708,12 @@ func (s *Server) promoteKind(id int64, user, kind string) error {
 			if gerr != nil || cur.SongID != id {
 				continue // track gone or foreign — skip, don't fail the promote
 			}
-			vol, muted, off := cur.Volume, cur.Muted, cur.Offset
-			if o.Volume != nil {
-				vol = *o.Volume
+			// volume / muted / solo stay personal, even on a promote: only the
+			// sync offset is library structure.
+			if o.Offset == nil {
+				continue
 			}
-			if o.Muted != nil {
-				muted = *o.Muted
-			}
-			if o.Offset != nil {
-				off = *o.Offset
-			}
-			if uerr := s.st.UpdateBackingTrack(tid, cur.Name, vol, muted); uerr != nil {
-				return echo.NewHTTPError(http.StatusInternalServerError, uerr.Error())
-			}
-			if uerr := s.st.SetBackingTrackOffset(tid, off); uerr != nil {
+			if uerr := s.st.SetBackingTrackOffset(tid, *o.Offset); uerr != nil {
 				return echo.NewHTTPError(http.StatusInternalServerError, uerr.Error())
 			}
 		}
@@ -1722,6 +1722,36 @@ func (s *Server) promoteKind(id int64, user, kind string) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	return nil
+}
+
+// stripPersonalMix drops the per-channel volume / mute / solo keys from a MIDI
+// mixer blob before it becomes the shared song default: the sound design
+// (patches, pedals, pan, octave, order, master fx) is the admin's to share,
+// the levels stay each listener's own.
+func stripPersonalMix(raw string) string {
+	var mix map[string]json.RawMessage
+	if json.Unmarshal([]byte(raw), &mix) != nil {
+		return raw
+	}
+	var ch map[string]map[string]json.RawMessage
+	if len(mix["ch"]) == 0 || json.Unmarshal(mix["ch"], &ch) != nil {
+		return raw
+	}
+	for _, c := range ch {
+		delete(c, "v")
+		delete(c, "m")
+		delete(c, "s")
+	}
+	b, err := json.Marshal(ch)
+	if err != nil {
+		return raw
+	}
+	mix["ch"] = b
+	out, err := json.Marshal(mix)
+	if err != nil {
+		return raw
+	}
+	return string(out)
 }
 
 // --- "promote my setup as default" request workflow ------------------------ //
@@ -1829,8 +1859,9 @@ func (s *Server) postRejectPrefRequest(c echo.Context) error {
 
 // postPublishSong (admin, route table) makes an in-progress song setup live in
 // one shot: every draft backing track of the song becomes visible to everyone,
-// and the caller's own playback overlays (mix, sync, stem volumes, transpose)
-// become the shared defaults. Other users' personal overrides are left alone.
+// and the caller's own playback overlays (mix, sync, stem offsets, transpose)
+// become the shared defaults. Levels — MIDI and stem volume / mute / solo — stay
+// personal even here. Other users' personal overrides are left alone.
 func (s *Server) postPublishSong(c echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
