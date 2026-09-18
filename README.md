@@ -263,6 +263,13 @@ docker run -p 8080:8080 \
   NAT hairpin. Both workflows need one repo secret, `REGISTRY_TOKEN`: a Forgejo
   access token with `read:repository` (git context) and `write:package`
   (registry).
+- **Cluster DNS prerequisite**: the registry answers the push with a token
+  realm built from Forgejo's own `ROOT_URL` (`https://git.cosmao.info/v2/token`),
+  so the public hostname must resolve to something reachable from inside the
+  cluster or the push times out where the clone did not. Fixed once in CoreDNS,
+  either `rewrite name git.cosmao.info <ingress-service>.<ns>.svc.cluster.local`
+  or a `hosts` block pinning the ingress ClusterIP. TLS still verifies: the SNI
+  is unchanged.
 - The base image has its own **manual** workflow,
   `.forgejo/workflows/docker-base.yml` (run it from the Actions tab, inputs: MuseScore
   version tag + AppImage URL). It pushes
