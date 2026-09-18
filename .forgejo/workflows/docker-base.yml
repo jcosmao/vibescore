@@ -22,9 +22,6 @@ permissions:
   contents: read
   packages: write
 
-env:
-  REGISTRY: git.cosmao.info
-
 jobs:
   base:
     runs-on: docker
@@ -34,26 +31,35 @@ jobs:
       run:
         shell: sh
     steps:
-      - name: registry credentials
+      - name: build + push
         env:
           REGISTRY_USER: ${{ github.repository_owner }}
           REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
-        run: |
-          set -eu
-          mkdir -p /kaniko/.docker
-          auth=$(printf '%s:%s' "$REGISTRY_USER" "$REGISTRY_TOKEN" | base64 | tr -d '\n')
-          printf '{"auths":{"%s":{"auth":"%s"}}}' "$REGISTRY" "$auth" > /kaniko/.docker/config.json
-      - name: build + push
-        env:
           GIT_USERNAME: ${{ github.repository_owner }}
           GIT_PASSWORD: ${{ secrets.REGISTRY_TOKEN }}
-          IMAGE: ${{ github.repository_owner }}/musescore
           MUSESCORE_TAG: ${{ inputs.tag }}
           MUSESCORE_URL: ${{ inputs.url }}
         run: |
           set -eu
-          /kaniko/executor \
-            --context "git://$REGISTRY/${{ github.repository }}.git#$GITHUB_REF#$GITHUB_SHA" \
+          # see docker.yml: the instance host/scheme come from the runner's own
+          # server URL, not from the public hostname.
+          server="${GITHUB_SERVER_URL}"
+          scheme="${server%%://*}"
+          host="${server#*://}"
+          host="${host%/}"
+          echo "instance: scheme=$scheme host=$host"
+          export GIT_PULL_METHOD="$scheme"
+          insecure=""
+          if [ "$scheme" = "http" ]; then
+            insecure="--insecure --skip-tls-verify"
+          fi
+
+          mkdir -p /kaniko/.docker
+          auth=$(printf '%s:%s' "$REGISTRY_USER" "$REGISTRY_TOKEN" | base64 | tr -d '\n')
+          printf '{"auths":{"%s":{"auth":"%s"}}}' "$host" "$auth" > /kaniko/.docker/config.json
+
+          /kaniko/executor $insecure \
+            --context "git://$host/$GITHUB_REPOSITORY.git#$GITHUB_REF#$GITHUB_SHA" \
             --dockerfile Dockerfile.base \
             --build-arg "MUSESCORE_URL=$MUSESCORE_URL" \
-            --destination "$REGISTRY/$IMAGE:$MUSESCORE_TAG"
+            --destination "$host/$REGISTRY_USER/musescore:$MUSESCORE_TAG"

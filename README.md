@@ -252,17 +252,21 @@ docker run -p 8080:8080 \
 - `make docker` / `make docker-base` / `make docker-all` wrap the same builds
   and pushes (Docker Hub, `jcosmao/vibescore`).
 - **CI publishes the app image too**: `.forgejo/workflows/docker.yml` builds it
-  on every push to master and pushes `git.cosmao.info/<owner>/vibescore` with
+  on every push to master and pushes `<instance>/<owner>/vibescore` with
   two tags, `latest` and the short commit SHA. The runner has no Docker daemon,
   so the build runs under **kaniko**: the job's container is the kaniko
   executor and it pulls the source itself as a git context (no
   `actions/checkout`: that image carries no Node, so JS actions cannot run in
-  it). Both workflows need one repo secret, `REGISTRY_TOKEN`: a Forgejo access
-  token with `read:repository` (git context) and `write:package` (registry).
+  it). The instance host and scheme come from `GITHUB_SERVER_URL`, the address
+  the runner itself reaches Forgejo on: hardcoding the public hostname made
+  kaniko dial the public IP from inside the runner network and time out on the
+  NAT hairpin. Both workflows need one repo secret, `REGISTRY_TOKEN`: a Forgejo
+  access token with `read:repository` (git context) and `write:package`
+  (registry).
 - The base image has its own **manual** workflow,
   `.forgejo/workflows/docker-base.yml` (run it from the Actions tab, inputs: MuseScore
   version tag + AppImage URL). It pushes
-  `git.cosmao.info/<owner>/musescore:<version>`. The app workflow FROMs the
+  `<instance>/<owner>/musescore:<version>`. The app workflow FROMs the
   Docker Hub base by default; switch its `BASE_IMAGE` env to that tag once it
   has been pushed.
 - First run: the index is empty — click **Réindexer** in the UI (or

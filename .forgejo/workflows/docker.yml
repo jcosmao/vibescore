@@ -4,7 +4,7 @@
 #
 # The runner has no Docker daemon, so the build runs under kaniko: the job's
 # container IS the kaniko executor, which pulls the source itself as a git
-# context (no actions/checkout — kaniko's image carries no Node, so JS actions
+# context (no actions/checkout - kaniko's image carries no Node, so JS actions
 # cannot run in it).
 #
 # Repo secret required: REGISTRY_TOKEN, a Forgejo access token of the pushing
@@ -21,11 +21,9 @@ permissions:
   packages: write
 
 env:
-  REGISTRY: git.cosmao.info
   # Prebuilt MuseScore runtime base the app image FROMs. Docker Hub by default
-  # (public, always pullable); point this at
-  # git.cosmao.info/<owner>/musescore:<version> once docker-base.yml has pushed
-  # it there.
+  # (public, always pullable); point this at <instance>/<owner>/musescore:<ver>
+  # once docker-base.yml has pushed it there.
   BASE_IMAGE: jcosmao/musescore:4.7.3
 
 jobs:
@@ -37,28 +35,42 @@ jobs:
       run:
         shell: sh
     steps:
-      - name: registry credentials
+      - name: build + push
         env:
           REGISTRY_USER: ${{ github.repository_owner }}
           REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
-        run: |
-          set -eu
-          mkdir -p /kaniko/.docker
-          auth=$(printf '%s:%s' "$REGISTRY_USER" "$REGISTRY_TOKEN" | base64 | tr -d '\n')
-          printf '{"auths":{"%s":{"auth":"%s"}}}' "$REGISTRY" "$auth" > /kaniko/.docker/config.json
-      - name: build + push
-        env:
-          # kaniko reads these for the https git context
+          # kaniko reads these for the git context
           GIT_USERNAME: ${{ github.repository_owner }}
           GIT_PASSWORD: ${{ secrets.REGISTRY_TOKEN }}
-          IMAGE: ${{ github.repository }}
         run: |
           set -eu
+          # act_runner sets GITHUB_SERVER_URL to the URL the RUNNER reaches the
+          # instance on, which is often an internal http:// one. Hardcoding the
+          # public hostname made kaniko dial the public IP from inside the
+          # runner network and time out on the NAT hairpin, so the host and the
+          # scheme are derived from it: kaniko takes the scheme through
+          # GIT_PULL_METHOD and pushes to that same host, the registry being
+          # the same instance.
+          server="${GITHUB_SERVER_URL}"
+          scheme="${server%%://*}"
+          host="${server#*://}"
+          host="${host%/}"
+          echo "instance: scheme=$scheme host=$host"
+          export GIT_PULL_METHOD="$scheme"
+          insecure=""
+          if [ "$scheme" = "http" ]; then
+            insecure="--insecure --skip-tls-verify"
+          fi
+
+          mkdir -p /kaniko/.docker
+          auth=$(printf '%s:%s' "$REGISTRY_USER" "$REGISTRY_TOKEN" | base64 | tr -d '\n')
+          printf '{"auths":{"%s":{"auth":"%s"}}}' "$host" "$auth" > /kaniko/.docker/config.json
+
           short=$(echo "$GITHUB_SHA" | cut -c1-7)
-          /kaniko/executor \
-            --context "git://$REGISTRY/$IMAGE.git#$GITHUB_REF#$GITHUB_SHA" \
+          /kaniko/executor $insecure \
+            --context "git://$host/$GITHUB_REPOSITORY.git#$GITHUB_REF#$GITHUB_SHA" \
             --dockerfile Dockerfile \
             --build-arg "BASE_IMAGE=$BASE_IMAGE" \
             --build-arg "BUILD_STAMP=$short $(date -u +%Y-%m-%dT%H:%M)" \
-            --destination "$REGISTRY/$IMAGE:latest" \
-            --destination "$REGISTRY/$IMAGE:$short"
+            --destination "$host/$GITHUB_REPOSITORY:latest" \
+            --destination "$host/$GITHUB_REPOSITORY:$short"
