@@ -1,0 +1,64 @@
+# Build the app image and push it to the Forgejo container registry.
+# Runs on every push to master; the image is FROM the prebuilt MuseScore base
+# (see docker-base.yml, which is manual).
+#
+# The runner has no Docker daemon, so the build runs under kaniko: the job's
+# container IS the kaniko executor, which pulls the source itself as a git
+# context (no actions/checkout — kaniko's image carries no Node, so JS actions
+# cannot run in it).
+#
+# Repo secret required: REGISTRY_TOKEN, a Forgejo access token of the pushing
+# user with `read:repository` (git context) + `write:package` (registry).
+name: docker
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: git.cosmao.info
+  # Prebuilt MuseScore runtime base the app image FROMs. Docker Hub by default
+  # (public, always pullable); point this at
+  # git.cosmao.info/<owner>/musescore:<version> once docker-base.yml has pushed
+  # it there.
+  BASE_IMAGE: jcosmao/musescore:4.7.3
+
+jobs:
+  app:
+    runs-on: docker
+    container:
+      image: gcr.io/kaniko-project/executor:v1.24.0-debug
+    defaults:
+      run:
+        shell: sh
+    steps:
+      - name: registry credentials
+        env:
+          REGISTRY_USER: ${{ github.repository_owner }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          set -eu
+          mkdir -p /kaniko/.docker
+          auth=$(printf '%s:%s' "$REGISTRY_USER" "$REGISTRY_TOKEN" | base64 | tr -d '\n')
+          printf '{"auths":{"%s":{"auth":"%s"}}}' "$REGISTRY" "$auth" > /kaniko/.docker/config.json
+      - name: build + push
+        env:
+          # kaniko reads these for the https git context
+          GIT_USERNAME: ${{ github.repository_owner }}
+          GIT_PASSWORD: ${{ secrets.REGISTRY_TOKEN }}
+          IMAGE: ${{ github.repository }}
+        run: |
+          set -eu
+          short=$(echo "$GITHUB_SHA" | cut -c1-7)
+          /kaniko/executor \
+            --context "git://$REGISTRY/$IMAGE.git#$GITHUB_REF#$GITHUB_SHA" \
+            --dockerfile Dockerfile \
+            --build-arg "BASE_IMAGE=$BASE_IMAGE" \
+            --build-arg "BUILD_STAMP=$short $(date -u +%Y-%m-%dT%H:%M)" \
+            --destination "$REGISTRY/$IMAGE:latest" \
+            --destination "$REGISTRY/$IMAGE:$short"

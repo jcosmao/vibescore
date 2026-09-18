@@ -1,0 +1,59 @@
+# Manual build of the heavy runtime base (Debian + MuseScore + Qt libs).
+# Never automatic: it only changes on a MuseScore bump, and it takes far longer
+# than the app image. Run it from the Actions tab, then point the app workflow's
+# BASE_IMAGE at the tag it pushed.
+#
+# Same kaniko setup and same REGISTRY_TOKEN secret as docker.yml.
+name: docker-base
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: MuseScore version, used as the image tag
+        required: true
+        default: 4.7.3
+      url:
+        description: MuseScore AppImage URL to bake in
+        required: true
+        default: https://github.com/musescore/MuseScore/releases/download/v4.7.3/MuseScore-Studio-4.7.3.260608135-x86_64.AppImage
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: git.cosmao.info
+
+jobs:
+  base:
+    runs-on: docker
+    container:
+      image: gcr.io/kaniko-project/executor:v1.24.0-debug
+    defaults:
+      run:
+        shell: sh
+    steps:
+      - name: registry credentials
+        env:
+          REGISTRY_USER: ${{ github.repository_owner }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          set -eu
+          mkdir -p /kaniko/.docker
+          auth=$(printf '%s:%s' "$REGISTRY_USER" "$REGISTRY_TOKEN" | base64 | tr -d '\n')
+          printf '{"auths":{"%s":{"auth":"%s"}}}' "$REGISTRY" "$auth" > /kaniko/.docker/config.json
+      - name: build + push
+        env:
+          GIT_USERNAME: ${{ github.repository_owner }}
+          GIT_PASSWORD: ${{ secrets.REGISTRY_TOKEN }}
+          IMAGE: ${{ github.repository_owner }}/musescore
+          MUSESCORE_TAG: ${{ inputs.tag }}
+          MUSESCORE_URL: ${{ inputs.url }}
+        run: |
+          set -eu
+          /kaniko/executor \
+            --context "git://$REGISTRY/${{ github.repository }}.git#$GITHUB_REF#$GITHUB_SHA" \
+            --dockerfile Dockerfile.base \
+            --build-arg "MUSESCORE_URL=$MUSESCORE_URL" \
+            --destination "$REGISTRY/$IMAGE:$MUSESCORE_TAG"
