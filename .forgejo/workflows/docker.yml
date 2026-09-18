@@ -21,10 +21,10 @@ permissions:
   packages: write
 
 env:
-  # Prebuilt MuseScore runtime base the app image FROMs. Docker Hub by default
-  # (public, always pullable); point this at <instance>/<owner>/musescore:<ver>
-  # once docker-base.yml has pushed it there.
-  BASE_IMAGE: jcosmao/musescore:4.7.3
+  # Prebuilt MuseScore runtime base the app image FROMs, built by
+  # docker-base.yml and pulled from this instance's registry. The Docker Hub
+  # copy (jcosmao/musescore:4.7.3) is what `make docker` still uses locally.
+  BASE_IMAGE: git.cosmao.info/ju/musescore:4.7.3
 
 jobs:
   app:

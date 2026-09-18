@@ -274,9 +274,9 @@ docker run -p 8080:8080 \
 - The base image has its own **manual** workflow,
   `.forgejo/workflows/docker-base.yml` (run it from the Actions tab, inputs: MuseScore
   version tag + AppImage URL). It pushes
-  `git.cosmao.info/<owner>/musescore:<version>`. The app workflow FROMs the
-  Docker Hub base by default; switch its `BASE_IMAGE` env to that tag once it
-  has been pushed.
+  `git.cosmao.info/<owner>/musescore:<version>`, which is what the app
+  workflow's `BASE_IMAGE` points at; `make docker` still builds against the
+  Docker Hub copy locally.
 - First run: the index is empty — click **Réindexer** in the UI (or
   `POST /api/reindex`) to scan the collection.
 
