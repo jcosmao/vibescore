@@ -40,7 +40,7 @@ jobs:
           # public name of the instance, and the in-cluster ingress services to
           # try when mapping it (first one that answers wins)
           PUBLIC_HOST: git.cosmao.info
-          INGRESS_SVCS: traefik.traefik.svc.cluster.local traefik.kube-system.svc.cluster.local
+          INGRESS_SVCS: traefik.kube-system.svc.cluster.local traefik.traefik.svc.cluster.local
           MUSESCORE_TAG: ${{ inputs.tag }}
           MUSESCORE_URL: ${{ inputs.url }}
         run: |
@@ -59,30 +59,17 @@ jobs:
           # cannot route its own public IP back in (NAT hairpin) - the clone
           # above works only because it goes through the internal service. So
           # point the public name at the ingress from inside this container:
-          # TLS still verifies, the SNI is unchanged.
-          fallback=""
+          # TLS still verifies, kaniko sends the SNI and Traefik routes it.
+          # (Not probed with busybox wget: it sends no SNI, so Traefik answers
+          # it with a handshake failure even when the mapping is right.)
           for svc in $INGRESS_SVCS; do
             out=$(nslookup "$svc" 2>/dev/null) || continue
             ip=$(echo "$out" | awk '/^Name:/{f=1} f && /Address/ {print $NF; exit}')
             [ -n "$ip" ] || continue
-            [ -n "$fallback" ] || fallback="$ip"
             echo "$ip $PUBLIC_HOST" >> /etc/hosts
-            # busybox wget may be built without TLS, so a failed probe is not
-            # proof the ingress is wrong: it only downgrades this candidate.
-            if wget -q --no-check-certificate -O /dev/null "https://$PUBLIC_HOST/api/v1/version" 2>/dev/null; then
-              echo "ingress: $svc ($ip) answers for $PUBLIC_HOST"
-              fallback=""
-              break
-            fi
-            # /etc/hosts is a bind mount: sed -i cannot rename over it, so
-            # rewrite it in place instead.
-            grep -v " $PUBLIC_HOST$" /etc/hosts > /tmp/hosts || true
-            cat /tmp/hosts > /etc/hosts
+            echo "ingress: $PUBLIC_HOST -> $ip ($svc)"
+            break
           done
-          if [ -n "$fallback" ]; then
-            echo "ingress: no candidate answered the probe, mapping $PUBLIC_HOST to $fallback anyway"
-            echo "$fallback $PUBLIC_HOST" >> /etc/hosts
-          fi
 
           mkdir -p /kaniko/.docker
           auth=$(printf '%s:%s' "$REGISTRY_USER" "$REGISTRY_TOKEN" | base64 | tr -d '\n')
