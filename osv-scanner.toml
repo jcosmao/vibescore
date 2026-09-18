@@ -2,15 +2,17 @@
 #
 # Only for advisories with NO fixed version available. Anything with a fix gets
 # the upgrade instead — see the x/net and x/text bumps that came in with this
-# file.
+# file, and the x/crypto 0.54.0 -> 0.57.0 bump that cleared GO-2026-6303,
+# GO-2026-6354 and GO-2026-6355.
 
 [[IgnoredVulns]]
 id = "GO-2026-5932"
 ignoreUntil = 2026-11-01
 reason = """
-golang.org/x/crypto, no fixed version published as of 0.54.0 (the latest), so
-there is nothing to upgrade to. It reaches us only as an indirect dependency,
-and govulncheck — which unlike OSV-Scanner follows reachability — reports the
-package as required but not called by any of our code. Revisit at the date
-above, or sooner if a fixed release lands.
+golang.org/x/crypto/openpgp is unmaintained and unsafe by design: the advisory
+covers every version (introduced at 0, no fixed release), so there is nothing
+to upgrade to — 0.57.0 carries it too. It reaches us only as an indirect
+dependency, and govulncheck — which unlike OSV-Scanner follows reachability —
+reports the package as required but not called by any of our code. Revisit at
+the date above.
 """
