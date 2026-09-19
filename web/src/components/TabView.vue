@@ -707,10 +707,10 @@ const vLyricfit = {
    than the old lane so the shapes read without leaning on the legend every
    time; 34px tall clears the taller stems and leaves the bracket room at top. */
 .rhythm { position: relative; height: 34px; }
-.stem { position: absolute; bottom: 4px; width: 1.3px; height: 19px; background: var(--fg); transform: translateX(-50%); }
-.beam { position: absolute; height: 2px; background: var(--fg); border-radius: 1px; }
+.stem { position: absolute; bottom: 4px; width: 1px; height: 19px; background: var(--fg); transform: translateX(-50%); }
+.beam { position: absolute; height: 1px; background: var(--fg); border-radius: 1px; }
 /* a curved corner reads as a flag far better than the old rotated sliver did */
-.flag { position: absolute; width: 6px; height: 5px; border-radius: 0 0 0 5px; background: var(--fg); }
+.flag { position: absolute; width: 5px; height: 4px; border-radius: 0 0 0 4px; background: var(--fg); }
 /* half / whole note: hollow head at the foot of the stem (a whole has no stem) */
 .head { position: absolute; bottom: 0; width: 8px; height: 6px; border: 1px solid var(--fg);
   border-radius: 50%; transform: translateX(-50%); }

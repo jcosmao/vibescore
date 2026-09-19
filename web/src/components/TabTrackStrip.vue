@@ -5,7 +5,7 @@
 // strip's permanent chips and opened on demand so the row stays short. SongSheet
 // docks it above the transport when the song is the player's, and under the
 // "Play this song" bar when the song is only being read.
-import { ref } from 'vue'
+import { ref, nextTick } from 'vue'
 defineProps({
   tracks: { type: Array, required: true },
   selected: { type: Array, required: true }, // indices into tracks
@@ -29,9 +29,24 @@ const DEG_KEY = [
   { label: '7', name: 'Septieme (b7, 7)' },
 ]
 
-// which legend panel is open: '' | 'notes' | 'rhythm' — only one at a time
-const openPanel = ref('')
-function togglePanel(name) { openPanel.value = openPanel.value === name ? '' : name }
+// which legend panel is open: '' | 'notes' | 'rhythm' — only one at a time.
+// The panel itself is teleported to <body> (see template) because the strip
+// lives inside .transport, which has `overflow-y: auto` for its own (tall)
+// mixer panel — that clips any absolutely-positioned child that pokes out of
+// its box, including a legend opening upward. Teleporting escapes that; the
+// position is then computed by hand from the button row's own rect.
+const legendsEl = ref(null)
+const panelPos = ref({ right: 0, bottom: 0 })
+function updatePanelPos() {
+  if (!legendsEl.value) return
+  const r = legendsEl.value.getBoundingClientRect()
+  panelPos.value = { right: window.innerWidth - r.right, bottom: window.innerHeight - r.top + 8 }
+}
+function togglePanel(name) {
+  const next = openPanel.value === name ? '' : name
+  openPanel.value = next
+  if (next) nextTick(updatePanelPos)
+}
 </script>
 
 <template>
@@ -54,37 +69,44 @@ function togglePanel(name) { openPanel.value = openPanel.value === name ? '' : n
     <!-- how to read the tab, collapsed behind two buttons pushed to the right of
          the strip: colour/state of a note, and rhythm notation. Only one panel
          open at a time. -->
-    <span class="legends">
+    <span class="legends" ref="legendsEl">
       <button class="lgbtn" :class="{ open: openPanel === 'notes' }" @click="togglePanel('notes')">Notes <i class="chev">▾</i></button>
       <button class="lgbtn" :class="{ open: openPanel === 'rhythm' }" @click="togglePanel('rhythm')">♩ Rythme <i class="chev">▾</i></button>
-
-      <div v-if="openPanel === 'notes'" class="legendpanel">
-        <h4>Couleur = degre de l'accord</h4>
-        <div class="lgrow" v-for="(d, di) in DEG_KEY" :key="di">
-          <b class="lgd" :style="{ '--c': 'var(--deg-' + di + ')' }">{{ d.label }}</b><span>{{ d.name }}</span>
-        </div>
-        <div class="lgsep" />
-        <h4>Etat de la note</h4>
-        <div class="lgrow"><b class="lgf">3</b><span>jouee</span></div>
-        <div class="lgrow"><b class="lgf tied">3</b><span>tenue</span></div>
-        <div class="lgrow"><b class="lgf dead">x</b><span>morte</span></div>
-      </div>
-
-      <div v-if="openPanel === 'rhythm'" class="legendpanel">
-        <h4>Valeurs</h4>
-        <div class="lgrow"><i class="ric"><i class="head hollow" /></i><span>Ronde</span><b>4 temps</b></div>
-        <div class="lgrow"><i class="ric"><i class="stem" /><i class="head hollow" /></i><span>Blanche</span><b>2 temps</b></div>
-        <div class="lgrow"><i class="ric"><i class="stem" /><i class="head" /></i><span>Noire</span><b>1 temps</b></div>
-        <div class="lgrow"><i class="ric"><i class="stem" /><i class="head" /><i class="flag" style="bottom:9px" /></i><span>Croche</span><b>1/2 temps</b></div>
-        <div class="lgrow"><i class="ric"><i class="stem" /><i class="head" /><i class="flag" style="bottom:9px" /><i class="flag" style="bottom:4px" /></i><span>Double-croche</span><b>1/4 temps</b></div>
-        <div class="lgrow"><i class="ric"><i class="stem" /><i class="head" /><i class="augdot" /></i><span>Note pointee</span><b>x1.5</b></div>
-        <div class="lgrow"><i class="ric"><i class="beam3" /><i class="stem3" style="left:5px" /><i class="stem3" style="left:15px" /><i class="stem3" style="left:25px" /><b class="tup3">3</b></i><span>Triolet</span><b>3 / 2 temps</b></div>
-        <div class="lgsep" />
-        <h4>Silences</h4>
-        <div class="lgrow"><i class="ric"><b class="rglyph">𝄽</b></i><span>Silence (croche 𝄾, double 𝄿)</span></div>
-      </div>
     </span>
   </div>
+
+  <!-- Teleported to <body>: .transport (the fixed bar this strip docks into)
+       clips overflow for its own tall mixer panel, which was silently hiding
+       these when they opened upward. Positioned by hand from the button
+       row's rect (updatePanelPos), since a teleported node has no CSS link
+       back to its trigger. -->
+  <Teleport to="body">
+    <div v-if="openPanel === 'notes'" class="legendpanel" :style="{ right: panelPos.right + 'px', bottom: panelPos.bottom + 'px' }">
+      <h4>Couleur = degre de l'accord</h4>
+      <div class="lgrow" v-for="(d, di) in DEG_KEY" :key="di">
+        <b class="lgd" :style="{ '--c': 'var(--deg-' + di + ')' }">{{ d.label }}</b><span>{{ d.name }}</span>
+      </div>
+      <div class="lgsep" />
+      <h4>Etat de la note</h4>
+      <div class="lgrow"><b class="lgf">3</b><span>jouee</span></div>
+      <div class="lgrow"><b class="lgf tied">3</b><span>tenue</span></div>
+      <div class="lgrow"><b class="lgf dead">x</b><span>morte</span></div>
+    </div>
+
+    <div v-if="openPanel === 'rhythm'" class="legendpanel" :style="{ right: panelPos.right + 'px', bottom: panelPos.bottom + 'px' }">
+      <h4>Valeurs</h4>
+      <div class="lgrow"><i class="ric"><i class="head hollow" /></i><span>Ronde</span><b>4 temps</b></div>
+      <div class="lgrow"><i class="ric"><i class="stem" /><i class="head hollow" /></i><span>Blanche</span><b>2 temps</b></div>
+      <div class="lgrow"><i class="ric"><i class="stem" /><i class="head" /></i><span>Noire</span><b>1 temps</b></div>
+      <div class="lgrow"><i class="ric"><i class="stem" /><i class="head" /><i class="flag" style="bottom:9px" /></i><span>Croche</span><b>1/2 temps</b></div>
+      <div class="lgrow"><i class="ric"><i class="stem" /><i class="head" /><i class="flag" style="bottom:9px" /><i class="flag" style="bottom:4px" /></i><span>Double-croche</span><b>1/4 temps</b></div>
+      <div class="lgrow"><i class="ric"><i class="stem" /><i class="head" /><i class="augdot" /></i><span>Note pointee</span><b>x1.5</b></div>
+      <div class="lgrow"><i class="ric"><i class="beam3" /><i class="stem3" style="left:5px" /><i class="stem3" style="left:15px" /><i class="stem3" style="left:25px" /><b class="tup3">3</b></i><span>Triolet</span><b>3 / 2 temps</b></div>
+      <div class="lgsep" />
+      <h4>Silences</h4>
+      <div class="lgrow"><i class="ric"><b class="rglyph">𝄽</b></i><span>Silence (croche 𝄾, double 𝄿)</span></div>
+    </div>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -97,19 +119,19 @@ function togglePanel(name) { openPanel.value = openPanel.value === name ? '' : n
 .tag.on .dot { opacity: 1; }
 .taberr { color: #e2555a; }
 /* legend toggles: right-aligned in the strip, each opens its own panel below it */
-.legends { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; position: relative; }
+.legends { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 .lgbtn { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; font-size: 12px;
   border: 1px solid var(--border); border-radius: 12px; cursor: pointer; background: var(--card); color: var(--muted); }
 .lgbtn.open { color: var(--accent); border-color: var(--accent); }
 .lgbtn .chev { font-size: 9px; transition: transform 0.15s ease; }
 .lgbtn.open .chev { transform: rotate(180deg); }
-/* floating panel, anchored ABOVE the button row: the strip docks near the
-   transport bar at the bottom of the viewport, so opening downward pushed the
-   panel under it / off-screen and got clipped. */
-.legendpanel { position: absolute; bottom: calc(100% + 8px); right: 0; width: 260px; max-width: 80vw;
+/* Teleported to <body> (see template) so .transport's own overflow clip (it
+   needs overflow-y:auto for its tall mixer panel) can't hide this. `right`/
+   `bottom` come from the inline style, computed from the button row's rect. */
+.legendpanel { position: fixed; width: 260px; max-width: 80vw;
   max-height: 70vh; overflow-y: auto;
   background: var(--card); border: 1px solid var(--border); border-radius: 10px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); padding: 10px 12px; z-index: 20; text-align: left; }
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); padding: 10px 12px; z-index: 40; text-align: left; }
 .legendpanel h4 { margin: 0 0 6px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em;
   color: var(--muted); font-weight: 700; }
 .legendpanel .lgrow { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 12px; color: var(--fg); }
