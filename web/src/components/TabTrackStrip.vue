@@ -103,8 +103,11 @@ function togglePanel(name) { openPanel.value = openPanel.value === name ? '' : n
 .lgbtn.open { color: var(--accent); border-color: var(--accent); }
 .lgbtn .chev { font-size: 9px; transition: transform 0.15s ease; }
 .lgbtn.open .chev { transform: rotate(180deg); }
-/* floating panel, anchored under the button row */
-.legendpanel { position: absolute; top: calc(100% + 8px); right: 0; width: 260px; max-width: 80vw;
+/* floating panel, anchored ABOVE the button row: the strip docks near the
+   transport bar at the bottom of the viewport, so opening downward pushed the
+   panel under it / off-screen and got clipped. */
+.legendpanel { position: absolute; bottom: calc(100% + 8px); right: 0; width: 260px; max-width: 80vw;
+  max-height: 70vh; overflow-y: auto;
   background: var(--card); border: 1px solid var(--border); border-radius: 10px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); padding: 10px 12px; z-index: 20; text-align: left; }
 .legendpanel h4 { margin: 0 0 6px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em;

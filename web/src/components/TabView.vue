@@ -707,23 +707,23 @@ const vLyricfit = {
    than the old lane so the shapes read without leaning on the legend every
    time; 34px tall clears the taller stems and leaves the bracket room at top. */
 .rhythm { position: relative; height: 34px; }
-.stem { position: absolute; bottom: 4px; width: 2px; height: 20px; background: var(--fg); transform: translateX(-50%); }
-.beam { position: absolute; height: 3px; background: var(--fg); border-radius: 1px; }
+.stem { position: absolute; bottom: 4px; width: 1.3px; height: 19px; background: var(--fg); transform: translateX(-50%); }
+.beam { position: absolute; height: 2px; background: var(--fg); border-radius: 1px; }
 /* a curved corner reads as a flag far better than the old rotated sliver did */
-.flag { position: absolute; width: 9px; height: 7px; border-radius: 0 0 0 7px; background: var(--fg); }
+.flag { position: absolute; width: 6px; height: 5px; border-radius: 0 0 0 5px; background: var(--fg); }
 /* half / whole note: hollow head at the foot of the stem (a whole has no stem) */
-.head { position: absolute; bottom: 0; width: 9px; height: 7px; border: 1.5px solid var(--fg);
+.head { position: absolute; bottom: 0; width: 8px; height: 6px; border: 1px solid var(--fg);
   border-radius: 50%; transform: translateX(-50%); }
 /* augmentation dot, just right of the stem */
-.augdot { position: absolute; bottom: 4px; margin-left: 4px; width: 4px; height: 4px;
+.augdot { position: absolute; bottom: 4px; margin-left: 3px; width: 3px; height: 3px;
   border-radius: 50%; background: var(--fg); }
 /* rest: the value's own glyph, coloured apart from the stems so a silent beat
    doesn't just read as another faded note */
-.rest { position: absolute; bottom: -2px; font-size: 18px; line-height: 1; font-weight: 400;
+.rest { position: absolute; bottom: -2px; font-size: 16px; line-height: 1; font-weight: 400;
   color: var(--accent); transform: translateX(-50%); }
 /* triplet bracket: a short overline across the grouped notes, "3" centred above
    it; a lone triplet note (nothing to bracket) gets just the number */
-.tupbracket { position: absolute; top: 0; height: 8px; border-top: 1.5px solid var(--muted); }
+.tupbracket { position: absolute; top: 0; height: 8px; border-top: 1px solid var(--muted); }
 .tup { position: absolute; top: -2px; font-size: 10px; font-weight: 700; line-height: 1;
   color: var(--muted); background: var(--bg); padding: 0 2px; transform: translateX(-50%); }
 /* lyric lane spanning the whole line: onset-placed words, de-overlapped by
