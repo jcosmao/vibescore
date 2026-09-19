@@ -376,11 +376,13 @@ function drawGrid() {
       ctx.setLineDash([])
       ctx.globalAlpha = 1
       ctx.fillStyle = '#40c070'
+      ctx.globalAlpha = explicit ? 1 : 0.5
       ctx.font = '600 10px system-ui, sans-serif'
       ctx.fillText('START', xs + 4, h - 20)
-      if (explicit) {
-        ctx.beginPath(); ctx.moveTo(xs - 5, h); ctx.lineTo(xs + 5, h); ctx.lineTo(xs, h - 7); ctx.closePath(); ctx.fill()
-      }
+      // draggable flag: always drawn (dimmer while a ghost) so there's a
+      // visible handle to grab even before the marker is explicitly pinned.
+      ctx.beginPath(); ctx.moveTo(xs - 5, h); ctx.lineTo(xs + 5, h); ctx.lineTo(xs, h - 7); ctx.closePath(); ctx.fill()
+      ctx.globalAlpha = 1
     }
   }
   // playhead
