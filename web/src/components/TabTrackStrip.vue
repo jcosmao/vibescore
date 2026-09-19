@@ -35,12 +35,21 @@ const DEG_KEY = [
 // mixer panel — that clips any absolutely-positioned child that pokes out of
 // its box, including a legend opening upward. Teleporting escapes that; the
 // position is then computed by hand from the button row's own rect.
+const openPanel = ref('')
 const legendsEl = ref(null)
 const panelPos = ref({ right: 0, bottom: 0 })
+// Clamped so a narrow viewport (phone, or the button sitting near the left
+// edge) never pushes the 260px panel's left edge off-screen.
+const PANEL_W = 260
 function updatePanelPos() {
   if (!legendsEl.value) return
   const r = legendsEl.value.getBoundingClientRect()
-  panelPos.value = { right: window.innerWidth - r.right, bottom: window.innerHeight - r.top + 8 }
+  // clientWidth, not innerWidth: a position:fixed element's `right` is measured
+  // against the viewport MINUS the scrollbar, but innerWidth includes it — the
+  // gap (~15px) was enough to push the panel's left edge past the screen edge.
+  const vw = document.documentElement.clientWidth
+  const right = Math.max(8, Math.min(vw - r.right, vw - PANEL_W - 8))
+  panelPos.value = { right, bottom: window.innerHeight - r.top + 8 }
 }
 function togglePanel(name) {
   const next = openPanel.value === name ? '' : name
