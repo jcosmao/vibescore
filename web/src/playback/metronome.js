@@ -135,19 +135,18 @@ export function createMetronome(pb) {
   watch(countIn, (v) => localStorage.setItem('countIn', v ? '1' : '0'))
   let countTimer = null
   function cancelCountIn() { if (countTimer) { clearTimeout(countTimer); countTimer = null } }
-  // A closed hi-hat (highpass + bandpass noise burst, fast decay), identical on
-  // every counted beat — like a real count-in — scheduled at AudioContext time `when`.
+  // A short hand-clap (filtered noise burst with a fast decay), identical on every
+  // counted beat — like a real count-in — scheduled at AudioContext time `when`.
   function countStick(when) {
     const ctx = pb.actx
-    const dur = 0.05
+    const dur = 0.06
     const buf = ctx.createBuffer(1, Math.max(1, Math.floor(ctx.sampleRate * dur)), ctx.sampleRate)
     const d = buf.getChannelData(0)
-    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3)
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2)
     const src = ctx.createBufferSource(); src.buffer = buf
-    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 7000
-    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 10000; bp.Q.value = 0.7
-    const g = ctx.createGain(); g.gain.value = 0.3
-    src.connect(hp).connect(bp).connect(g).connect(pb.masterLimiter || ctx.destination)
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1500; bp.Q.value = 1.0
+    const g = ctx.createGain(); g.gain.value = 0.3 // softer than before
+    src.connect(bp).connect(g).connect(pb.masterLimiter || ctx.destination)
     src.start(when); src.stop(when + dur)
   }
   // Schedules a fixed 4-click count-in at the playback tempo, then calls done()
