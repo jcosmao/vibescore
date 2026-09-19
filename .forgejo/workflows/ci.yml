@@ -227,7 +227,9 @@ jobs:
     needs: [go, web, osv, trivy-fs, hadolint, app]
     runs-on: docker
     container:
-      image: bitnami/kubectl:1.31
+      # bitnami/kubectl dropped its versioned tags (only `latest` remains on
+      # the free tier now) - alpine/k8s still publishes pinned versions.
+      image: alpine/k8s:1.31.13
     steps:
       - name: rollout restart deploy/vibescore
         env:
