@@ -24,3 +24,4 @@ web/node_modules/
 # claude plugin understand-anything
 .understand-anything/
 docs/
+.superpowers/

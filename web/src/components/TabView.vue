@@ -253,11 +253,11 @@ function rhythm(bar) {
     if (g.tup !== 3) continue
     const x0 = stems[g.idx[0]].x
     const x1 = stems[g.idx[g.idx.length - 1]].x
-    tuplets.push({ x: (x0 + x1) / 2, n: 3 })
+    tuplets.push({ x0, x1, x: (x0 + x1) / 2, n: 3, bracket: g.idx.length >= 2 })
   }
   // triplets long enough to carry no beam (a triplet quarter or half) are never
-  // grouped, so they get their own number
-  stems.forEach((st) => { if (st.tup === 3 && st.beams === 0) tuplets.push({ x: st.x, n: 3 }) })
+  // grouped, so they get their own number and no bracket to draw
+  stems.forEach((st) => { if (st.tup === 3 && st.beams === 0) tuplets.push({ x0: st.x, x1: st.x, x: st.x, n: 3, bracket: false }) })
   return { stems, beams, tuplets }
 }
 
@@ -607,13 +607,15 @@ const vLyricfit = {
                 <i v-if="st.stem" class="stem" :style="{ left: st.x + '%' }" />
                 <i v-if="st.head" class="head" :style="{ left: st.x + '%' }" />
                 <i v-if="st.dot" class="augdot" :style="{ left: st.x + '%' }" />
-                <i v-for="f in st.flags" :key="'f' + f" class="flag" :style="{ left: st.x + '%', bottom: (3 + (f - 1) * 3) + 'px' }" />
+                <i v-for="f in st.flags" :key="'f' + f" class="flag" :style="{ left: st.x + '%', bottom: (4 + (f - 1) * 5) + 'px' }" />
               </template>
             </template>
             <i v-for="(bm, bi) in rhythmByBar[bar.idx].beams" :key="'b' + bi" class="beam"
-              :style="{ left: bm.x0 + '%', width: (bm.x1 - bm.x0) + '%', bottom: (3 + bm.l * 3) + 'px' }" />
-            <b v-for="(tp, ti) in rhythmByBar[bar.idx].tuplets" :key="'t' + ti" class="tup"
-              :style="{ left: tp.x + '%' }">{{ tp.n }}</b>
+              :style="{ left: bm.x0 + '%', width: (bm.x1 - bm.x0) + '%', bottom: (4 + bm.l * 5) + 'px' }" />
+            <template v-for="(tp, ti) in rhythmByBar[bar.idx].tuplets" :key="'t' + ti">
+              <i v-if="tp.bracket" class="tupbracket" :style="{ left: tp.x0 + '%', width: (tp.x1 - tp.x0) + '%' }" />
+              <b class="tup" :style="{ left: tp.x + '%' }">{{ tp.n }}</b>
+            </template>
           </div>
         </div>
       </div>
@@ -675,7 +677,7 @@ const vLyricfit = {
 /* Each note is a filled circle coloured by its scale degree (--dc), with the
    fret number inside. Fixed 20px round on every note: two-digit frets tighten
    the type (.wide) rather than stretching the dot into a pill. */
-.fret { position: absolute; transform: translate(-50%, -50%); width: 20px; height: 20px;
+.fret { position: absolute; transform: translate(-50%, -50%); width: 18px; height: 18px;
   border-radius: 50%; display: grid; place-items: center; z-index: 2;
   font-size: 12px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums;
   background: var(--dc, var(--muted)); color: var(--dot-ink);
@@ -701,23 +703,29 @@ const vLyricfit = {
   pointer-events: none; will-change: transform; z-index: 1; }
 /* Dedicated rhythm lane under the grid: stems hang down, beams join groups,
    and the written value of each beat is spelt out — dot, hollow head, rest
-   glyph, triplet number. 24px tall so the triplet number clears the stems. */
-.rhythm { position: relative; height: 24px; }
-.stem { position: absolute; bottom: 3px; width: 1px; height: 13px; background: var(--muted); transform: translateX(-50%); }
-.beam { position: absolute; height: 2px; background: var(--muted); }
-.flag { position: absolute; width: 5px; height: 1px; background: var(--muted); transform: rotate(20deg); transform-origin: left; }
+   glyph, triplet bracket+number. Bigger and higher-contrast (--fg, not --muted)
+   than the old lane so the shapes read without leaning on the legend every
+   time; 34px tall clears the taller stems and leaves the bracket room at top. */
+.rhythm { position: relative; height: 34px; }
+.stem { position: absolute; bottom: 4px; width: 2px; height: 20px; background: var(--fg); transform: translateX(-50%); }
+.beam { position: absolute; height: 3px; background: var(--fg); border-radius: 1px; }
+/* a curved corner reads as a flag far better than the old rotated sliver did */
+.flag { position: absolute; width: 9px; height: 7px; border-radius: 0 0 0 7px; background: var(--fg); }
 /* half / whole note: hollow head at the foot of the stem (a whole has no stem) */
-.head { position: absolute; bottom: 0; width: 7px; height: 6px; border: 1px solid var(--muted);
+.head { position: absolute; bottom: 0; width: 9px; height: 7px; border: 1.5px solid var(--fg);
   border-radius: 50%; transform: translateX(-50%); }
 /* augmentation dot, just right of the stem */
-.augdot { position: absolute; bottom: 3px; margin-left: 3px; width: 3px; height: 3px;
-  border-radius: 50%; background: var(--muted); }
-/* rest: the value's own glyph, in the same grey as the stems */
-.rest { position: absolute; bottom: -1px; font-size: 14px; line-height: 1; font-weight: 400;
-  color: var(--muted); transform: translateX(-50%); }
-/* "3" over a run of triplets */
-.tup { position: absolute; bottom: 16px; font-size: 9px; font-weight: 700; line-height: 1;
-  color: var(--muted); transform: translateX(-50%); }
+.augdot { position: absolute; bottom: 4px; margin-left: 4px; width: 4px; height: 4px;
+  border-radius: 50%; background: var(--fg); }
+/* rest: the value's own glyph, coloured apart from the stems so a silent beat
+   doesn't just read as another faded note */
+.rest { position: absolute; bottom: -2px; font-size: 18px; line-height: 1; font-weight: 400;
+  color: var(--accent); transform: translateX(-50%); }
+/* triplet bracket: a short overline across the grouped notes, "3" centred above
+   it; a lone triplet note (nothing to bracket) gets just the number */
+.tupbracket { position: absolute; top: 0; height: 8px; border-top: 1.5px solid var(--muted); }
+.tup { position: absolute; top: -2px; font-size: 10px; font-weight: 700; line-height: 1;
+  color: var(--muted); background: var(--bg); padding: 0 2px; transform: translateX(-50%); }
 /* lyric lane spanning the whole line: onset-placed words, de-overlapped by
    fitLyrics across bar boundaries (28px = the staff's string-label gutter) */
 .linelyrics { position: relative; height: 20px; margin: 3px 0 0 28px; overflow: hidden; }

@@ -82,16 +82,22 @@ aligned above the lyrics — all colored by scale degree.
     voicings shows each one under its own notes; inside such a stack the note's
     reading moves into that popover, above the diagram. The strip above the
     staff picks which tracks are overlaid (one pill per track, coloured like its
-    notes), warns about a **non-standard tuning**, and carries the colour key
-    (`R 2 3 4 5 6 7` — each one naming its interval on hover, `b3` sharing `3`'s
-    colour). The playhead line passes behind the dots;
-  - the **rhythm lane** under the staff spells the written value of every beat:
-    stems with beams or flags for eighths, sixteenths and thirty-seconds, an
-    augmentation dot for dotted values, a hollow head for half and whole notes,
-    a `3` over each triplet group, and the matching rest glyph where nothing is
-    struck. Guitar Pro gives only a duration, so the value, the dot and the
-    tuplet are derived from it (0.75 quarter = dotted eighth, a third of one =
-    triplet eighth);
+    notes) and warns about a **non-standard tuning**. Two collapsible legends
+    sit at the strip's right edge instead of a permanent row of chips: **Notes**
+    (the colour key — `T 2 3 4 5 6 7`, Tonique/Seconde/Tierce/Quarte/Quinte/
+    Sixte/Septieme, each naming the intervals it shares on hover, plus
+    jouée/tenue/morte for a note's state) and **Rythme** (see below); each opens
+    its own panel, only one at a time. The playhead line passes behind the dots;
+  - the **rhythm lane** under the staff spells the written value of every beat
+    in bigger, higher-contrast glyphs than the grid above it: stems with beams
+    or flags for eighths, sixteenths and thirty-seconds, an augmentation dot
+    for dotted values, a hollow head for half and whole notes, a bracketed `3`
+    over each triplet group (just the number for a lone triplet note with
+    nothing to bracket), and the matching rest glyph. Guitar Pro gives only a
+    duration, so the value, the dot and the tuplet are derived from it (0.75
+    quarter = dotted eighth, a third of one = triplet eighth). The **Rythme**
+    legend panel spells out ronde/blanche/noire/croche/double-croche/pointée/
+    triolet/silence against their glyphs;
   - the **chord diagrams** (scale strip, song chords, hover popover) use the
     same dots: each pressed fret is labelled by its interval in that chord
     (`R`, `3`, `5`, `b7`…) and colored to match, the open-string marker takes
