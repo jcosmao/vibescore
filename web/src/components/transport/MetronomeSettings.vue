@@ -8,7 +8,7 @@ defineEmits(['update:vol', 'cycle'])
 <template>
   <div class="metset">
     <label class="mvol" title="Metronome volume">
-      <input type="range" min="-40" max="12" step="1" :value="vol" @input="$emit('update:vol', Number($event.target.value))" />
+      <input type="range" min="-40" max="24" step="1" :value="vol" @input="$emit('update:vol', Number($event.target.value))" />
       <span class="db">{{ vol }} dB</span>
     </label>
     <span class="beatrow" title="Click a beat: off → click → accent">

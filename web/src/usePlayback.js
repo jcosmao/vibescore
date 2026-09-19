@@ -291,6 +291,11 @@ export function usePlayback({ props, view, meta, emit }) {
     pb.playing.value = false
     pb.startBar.value = first
     pb.currentBar.value = first
+    // stopBacking() only clears this when backing was actually engaged; a stale
+    // seek (bar click, ruler drag) made while already stopped survives otherwise
+    // and overrides the start marker on the next Play (see startBacking's
+    // pausedAt override) — restart must always drop it, not just on that path.
+    pb.pausedAt = 0
   }
   function pausePlayback() {
     pb.playEpoch++
