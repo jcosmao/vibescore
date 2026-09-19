@@ -426,6 +426,7 @@ const {
   songVol, setSongVol, songMuted, toggleSongMuted, seekSong,
   metroVol, clicks, cycleClick,
   hasBacking, tracks, backingStems, overrideCandidates, offset, posText, markers, buffersReady, loading,
+  start, setStart,
   bindOverride, unbindOverride, isOverrideTid,
   trackName, trackVol, trackMuted, setTrackVolume, toggleTrackMuted, renameTrack,
   trackSolo, toggleTrackSolo, trackLevels,
@@ -924,10 +925,11 @@ function gripDown(e) {
 // then persists it and re-anchors playback (bar grid, metronome, MIDI warp,
 // MP3 overrides).
 const syncEditOpen = ref(false)
-function onSyncSave({ markers: m, offset: o }) {
+function onSyncSave({ markers: m, offset: o, start: s }) {
   for (const k of Object.keys(markers)) if (m[k] == null) delete markers[k]
   for (const k of Object.keys(m)) markers[k] = m[k]
   offset.value = isFinite(o) ? +o.toFixed(3) : 0
+  setStart(s)
 }
 // offset is stored in seconds; expose it as a tidy ms text field.
 const offsetMs = computed({
@@ -1400,7 +1402,7 @@ function tokenizeRow(row) {
     <div class="muted small">Rendered in-browser from the server soundfont. First play downloads it (cached after). Instrument names appear after the first play.</div>
     <SyncEditor v-if="syncEditOpen && hasBacking"
       :tracks="backingStems" :get-buffer="getBuffer" :ensure-buffers="ensureBuffers"
-      :flat-bars="flatBars" :markers="markers" :offset="offset"
+      :flat-bars="flatBars" :markers="markers" :offset="offset" :start="start"
       :track-bpm="trackBpm" :beats-per-bar="beatsPerBar" :color-for="colorFor"
       :audio-pos="audioPos" :playing="playing" :editable="cw" :fmt-time="fmtTime"
       @seek="seekAudio" @save="onSyncSave" />
@@ -1485,7 +1487,7 @@ function tokenizeRow(row) {
     </div>
     <SyncEditor v-if="syncEditOpen"
       :tracks="backingStems" :get-buffer="getBuffer" :ensure-buffers="ensureBuffers"
-      :flat-bars="flatBars" :markers="markers" :offset="offset"
+      :flat-bars="flatBars" :markers="markers" :offset="offset" :start="start"
       :track-bpm="trackBpm" :beats-per-bar="beatsPerBar" :color-for="colorFor"
       :audio-pos="audioPos" :playing="playing" :editable="cw" :fmt-time="fmtTime"
       @seek="seekAudio" @save="onSyncSave" />

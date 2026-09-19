@@ -364,6 +364,7 @@ export function createBacking(pb) {
     masterMuted.value = false
     variants.value = []
     activeVariant.value = 'original'
+    pb.start.value = null
     const s = pb.props.song?.backing_sync
     if (s) {
       const syncData = typeof s === 'string' ? JSON.parse(s) : s
@@ -374,6 +375,7 @@ export function createBacking(pb) {
       if (Array.isArray(syncData.variants)) variants.value = syncData.variants
       if (typeof syncData.activeVariant === 'string') activeVariant.value = syncData.activeVariant
       for (const m of syncData.markers || []) pb.markers[m.bar] = m.time
+      if (typeof syncData.start === 'number') pb.start.value = syncData.start
     }
     // seed the playback speed from the active tab (no playback running yet)
     speed.value = (variantById(activeVariant.value) || { speed: 1 }).speed
@@ -434,11 +436,13 @@ export function createBacking(pb) {
   async function startBacking() {
     const epoch = ++pb.playEpoch // invalidate any other in-flight start
     const bar = pb.hasLoop.value ? pb.loopStart.value : pb.startBar.value
-    // "From the top" is where the GRID starts, not audio zero: bar 1 can be
-    // pinned later in the file by a start marker, and starting at 0 then played
-    // whatever runs before the music (count-in included) as if it were bar 1.
-    const topT = Math.max(0, pb.indexToTime(0))
-    let t0 = bar ? Math.max(0, pb.indexToTime(Math.max(0, pb.idxOfBar(bar)))) : topT
+    // "From the top" now means the explicit start marker when one is pinned,
+    // else the grid's own bar 1 (unchanged default). `first` catches both the
+    // "nothing selected" (bar falsy) and the "restart()/click landed on bar 1"
+    // cases — both mean the same thing here, so both honor the start marker.
+    const first = pb.flatBars.value[0] ? pb.flatBars.value[0].absBar : 0
+    const topT = pb.start.value != null ? Math.max(0, pb.start.value) : Math.max(0, pb.indexToTime(0))
+    let t0 = (bar && bar !== first) ? Math.max(0, pb.indexToTime(Math.max(0, pb.idxOfBar(bar)))) : topT
     // an explicit seek while stopped (ruler / transport click) wins over the
     // bar-quantized start — resume exactly where the user pointed.
     if (!pb.hasLoop.value && pb.pausedAt > 0) t0 = pb.pausedAt
@@ -540,7 +544,7 @@ export function createBacking(pb) {
   // persist sync (debounced)
   let syncTimer = null
   let gridResyncTimer = null
-  watch([pb.offset, pb.trackBpm, masterVol, masterMuted, variants, activeVariant, () => ({ ...pb.markers })], () => {
+  watch([pb.offset, pb.trackBpm, masterVol, masterMuted, variants, activeVariant, () => ({ ...pb.markers }), pb.start], () => {
     // a grid change (offset/tempo/markers) moves the audio↔bar mapping: re-anchor
     // any live MP3 overrides. Debounced: dragging a grid line in the sync editor
     // fires this per mousemove, and restarting the sources that often crackles.
@@ -557,6 +561,7 @@ export function createBacking(pb) {
         variants: variants.value,
         activeVariant: activeVariant.value,
         markers: Object.keys(pb.markers).map((b) => ({ bar: Number(b), time: pb.markers[b] })),
+        start: pb.start.value,
       }
       setBackingSync(pb.props.songId, data).catch(() => {})
     }, 600)

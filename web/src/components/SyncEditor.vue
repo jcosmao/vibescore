@@ -24,6 +24,7 @@ const props = defineProps({
   flatBars: { type: Array, required: true },      // [{absBar, section, chords, sig}]
   markers: { type: Object, required: true },      // absBar -> grid time (audio + offset)
   offset: { type: Number, required: true },
+  start: { type: Number, default: null }, // explicit playback-entry point (raw audio s); null = bar-1 default
   trackBpm: { type: Number, required: true },     // grid tempo (bar spacing between anchors)
   beatsPerBar: { type: Number, required: true },
   audioPos: { type: Number, default: 0 },          // playhead on the audio timeline
@@ -49,19 +50,26 @@ watch(() => props.tracks.map((t) => t.id).join(','), () => {
 // the parent (which owns persistence + playback re-sync), Cancel re-seeds.
 const draftMarkers = ref({})
 const draftOffset = ref(0)
+const draftStart = ref(null)
 const dirty = ref(false)
 function seedDraft() {
   draftMarkers.value = { ...props.markers }
   draftOffset.value = props.offset
+  draftStart.value = props.start
   dirty.value = false
 }
 // follow outside edits (⏺ buttons, offset field) as long as we have no draft
-watch(() => [JSON.stringify(props.markers), props.offset], () => { if (!dirty.value) seedDraft() }, { immediate: true })
+watch(() => [JSON.stringify(props.markers), props.offset, props.start], () => { if (!dirty.value) seedDraft() }, { immediate: true })
 function save() {
-  emit('save', { markers: { ...draftMarkers.value }, offset: draftOffset.value })
+  emit('save', { markers: { ...draftMarkers.value }, offset: draftOffset.value, start: draftStart.value })
   dirty.value = false
 }
 function cancel() { seedDraft(); drawGrid() }
+// null = ghost at the implicit bar-1 time (idxToTime(0)); dragging (even the
+// ghost) pins an explicit value. Raw AUDIO-domain seconds (unlike markers,
+// which are grid-domain = audio + offset) — matches how backing.js consumes
+// `pb.start` directly as a buffer offset.
+function effectiveStart() { return draftStart.value != null ? draftStart.value : idxToTime(0) }
 
 // Draft grid mapping — same piecewise-linear model as usePlayback's
 // indexToTime: markers are anchors in the GRID domain (audio time + offset),
@@ -350,6 +358,31 @@ function drawGrid() {
       }
     }
   }
+  // start marker: where playback begins (decoupled from the grid). Ghost
+  // (faint, dashed) at the implicit bar-1 time until dragged; solid once an
+  // explicit value is pinned. Its handle lives at the BOTTOM edge (bar-line
+  // handles are at the top, by BANDS) so the two draggable affordances don't
+  // overlap when the start marker sits exactly on bar 1.
+  {
+    const st = effectiveStart()
+    const xs = xOf(st)
+    if (xs >= -20 && xs <= w + 20) {
+      const explicit = draftStart.value != null
+      ctx.strokeStyle = '#40c070'
+      ctx.globalAlpha = explicit ? 0.95 : 0.35
+      ctx.lineWidth = 2
+      ctx.setLineDash(explicit ? [] : [4, 3])
+      ctx.beginPath(); ctx.moveTo(xs, 0); ctx.lineTo(xs, h); ctx.stroke()
+      ctx.setLineDash([])
+      ctx.globalAlpha = 1
+      ctx.fillStyle = '#40c070'
+      ctx.font = '600 10px system-ui, sans-serif'
+      ctx.fillText('START', xs + 4, h - 20)
+      if (explicit) {
+        ctx.beginPath(); ctx.moveTo(xs - 5, h); ctx.lineTo(xs + 5, h); ctx.lineTo(xs, h - 7); ctx.closePath(); ctx.fill()
+      }
+    }
+  }
   // playhead
   const px = xOf(props.audioPos)
   if (px >= 0 && px <= w) {
@@ -387,6 +420,12 @@ function barLineAt(x, maxD = 6) {
   }
   return best
 }
+// hit-test the start marker's handle: bottom band only (bar-line handles are
+// top-band), so the two never fight for the same click when they coincide.
+function startMarkerAt(x, y, maxD = 8) {
+  const h = wrap.value ? wrap.value.clientHeight : 0
+  return y > h - 18 && Math.abs(xOf(effectiveStart()) - x) <= maxD
+}
 // pin the bar nearest to audio-time t AT t: this is how the tempo map gains
 // per-bar resolution — click a transient, its bar's grid line snaps to it.
 function pinNearestBar(x) {
@@ -415,8 +454,11 @@ function evtY(e) { return e.clientY - wrap.value.getBoundingClientRect().top }
 function onDown(e) {
   if (!pps.value || e.button === 2) return // right button = contextmenu (remove)
   const x = evtX(e)
+  const y = evtY(e)
   e.preventDefault()
-  if (e.shiftKey && props.editable) {
+  if (props.editable && startMarkerAt(x, y)) {
+    drag = { mode: 'start', moved: false }
+  } else if (e.shiftKey && props.editable) {
     drag = { mode: 'offset', x0: x, off0: draftOffset.value, moved: false }
   } else {
     const i = props.editable ? barLineAt(x) : null
@@ -431,8 +473,9 @@ function onDown(e) {
 }
 function onMove(e) {
   if (!drag) { // hover feedback only
+    const onStart = props.editable && startMarkerAt(evtX(e), evtY(e))
     const i = barLineAt(evtX(e))
-    hoverCursor.value = props.editable && i != null ? 'col-resize' : 'crosshair'
+    hoverCursor.value = onStart || (props.editable && i != null) ? 'col-resize' : 'crosshair'
     return
   }
   const x = evtX(e)
@@ -454,6 +497,11 @@ function onMove(e) {
     draftOffset.value = +(drag.off0 - (x - drag.x0) / pps.value).toFixed(3)
     dirty.value = true
     drawGrid()
+  } else if (drag.mode === 'start') {
+    drag.moved = true
+    draftStart.value = Math.max(0, +tOf(x).toFixed(3))
+    dirty.value = true
+    drawGrid()
   }
 }
 function onUp(e) {
@@ -472,7 +520,9 @@ function onUp(e) {
 // right-click: remove the marker of the nearest bar line (if it has one)
 function onCtxMenu(e) {
   e.preventDefault()
-  if (props.editable) removeMarkerAt(evtX(e))
+  if (!props.editable) return
+  if (startMarkerAt(evtX(e), evtY(e))) { draftStart.value = null; dirty.value = true; drawGrid(); return }
+  removeMarkerAt(evtX(e))
 }
 function onWheel(e) {
   if (!pps.value) return
@@ -510,7 +560,7 @@ function tick() {
   }
   rafId = requestAnimationFrame(tick)
 }
-watch([draftMarkers, draftOffset, () => props.audioPos, () => props.flatBars], () => drawGrid())
+watch([draftMarkers, draftOffset, draftStart, () => props.audioPos, () => props.flatBars], () => drawGrid())
 
 let ro = null
 onMounted(async () => {
@@ -549,6 +599,8 @@ onUnmounted(() => {
           <span><i>right-click</i> remove that bar's marker</span>
           <span><i>drag a bar line</i> fine-adjust it (the first one included: it pins the song's start alone)</span>
           <span><i>drag the END line</i> pin where the song really ends</span>
+          <span><i>drag the START flag (bottom)</i> pin where playback begins</span>
+          <span><i>right-click the START flag</i> clear it (back to bar 1)</span>
           <span><i>shift-drag</i> slide the whole grid (offset)</span>
           <span><i>wheel</i> zoom · <i>drag</i> pan</span>
           <span><i>click labels / ruler</i> seek playback</span>

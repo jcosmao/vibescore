@@ -487,6 +487,7 @@ export function usePlayback({ props, view, meta, emit }) {
     hasBacking: pb.hasBacking, tracks: pb.tracks, backingStems: pb.backingStems,
     overrideCandidates: pb.overrideCandidates, offset: pb.offset, posText: pb.posText,
     markers: pb.markers, buffersReady: pb.buffersReady, loading: pb.loading,
+    start: pb.start, setStart: pb.setStart, clearStart: pb.clearStart,
     // MP3 channel overrides (bind an existing backing stem to a MIDI mixer row)
     bindOverride: pb.bindOverride, unbindOverride: pb.unbindOverride, isOverrideTid: pb.isOverrideTid,
     trackName: pb.trackName, trackVol: pb.trackVol, trackMuted: pb.trackMuted,

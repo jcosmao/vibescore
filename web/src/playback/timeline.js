@@ -104,6 +104,9 @@ export function createTimeline(pb) {
   const trackBpm = ref(120)     // backing-track tempo (metronome + time↔bar mapping)
   const offset = ref(0) // seconds where bar 1 starts in the audio
   const markers = reactive({}) // absBar -> time(s)
+  // explicit playback-entry point (raw audio seconds), decoupled from the bar
+  // grid: null = the grid's own bar-1 time (offset + markers[bar1] if any).
+  const start = ref(null)
 
   const barDur = () => (60 / trackBpm.value) * beatsPerBar.value
   // Raw anchors (no offset): bar 1 at 0 by tempo, plus each section marker pinning
@@ -190,6 +193,12 @@ export function createTimeline(pb) {
     if (t == null || !isFinite(t) || t < 0) { delete markers[absBar]; return }
     markers[absBar] = +t.toFixed(2)
   }
+  // set/clear the explicit start point (raw audio seconds); negative/NaN clears it
+  function setStart(t) {
+    if (t == null || !isFinite(t) || t < 0) { start.value = null; return }
+    start.value = +t.toFixed(2)
+  }
+  function clearStart() { start.value = null }
   // theoretical time of a bar from the tempo, with bar 1 at 0s
   function theoTime(absBar) {
     const i = idxOfBar(absBar)
@@ -278,6 +287,7 @@ export function createTimeline(pb) {
     loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
     trackBpm, offset, markers, barDur, timeToIndex, indexToTime, avgBpm, endMarkerTime,
     markSection, clearMarker, setMarker, theoTime,
+    start, setStart, clearStart,
     sectionColors, sectionMarks, loopRange, loopFromRange, loopFromBars,
   }
 }
