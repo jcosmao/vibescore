@@ -82,14 +82,16 @@ function togglePanel(name) {
       <button class="lgbtn" :class="{ open: openPanel === 'notes' }" @click="togglePanel('notes')">Notes <i class="chev">▾</i></button>
       <button class="lgbtn" :class="{ open: openPanel === 'rhythm' }" @click="togglePanel('rhythm')">♩ Rythme <i class="chev">▾</i></button>
     </span>
-  </div>
 
-  <!-- Teleported to <body>: .transport (the fixed bar this strip docks into)
-       clips overflow for its own tall mixer panel, which was silently hiding
-       these when they opened upward. Positioned by hand from the button
-       row's rect (updatePanelPos), since a teleported node has no CSS link
-       back to its trigger. -->
-  <Teleport to="body">
+    <!-- Teleported to <body> (nested here, not a sibling of .secstrip, so this
+         template keeps a SINGLE root — a fragment root stops Vue forwarding
+         SongSheet's .secstrip styling onto this div, which silently dropped
+         its background/blur/flex layout entirely): .transport (the fixed bar
+         this strip docks into) clips overflow for its own tall mixer panel,
+         which was hiding these when they opened upward. Positioned by hand
+         from the button row's rect (updatePanelPos) since a teleported node
+         has no CSS link back to its trigger. -->
+    <Teleport to="body">
     <div v-if="openPanel === 'notes'" class="legendpanel" :style="{ right: panelPos.right + 'px', bottom: panelPos.bottom + 'px' }">
       <h4>Couleur = degre de l'accord</h4>
       <div class="lgrow" v-for="(d, di) in DEG_KEY" :key="di">
@@ -115,7 +117,8 @@ function togglePanel(name) {
       <h4>Silences</h4>
       <div class="lgrow"><i class="ric"><b class="rglyph">𝄽</b></i><span>Silence (croche 𝄾, double 𝄿)</span></div>
     </div>
-  </Teleport>
+    </Teleport>
+  </div>
 </template>
 
 <style scoped>
