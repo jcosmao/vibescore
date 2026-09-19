@@ -426,7 +426,7 @@ const {
   songVol, setSongVol, songMuted, toggleSongMuted, seekSong,
   metroVol, clicks, cycleClick,
   hasBacking, tracks, backingStems, overrideCandidates, offset, posText, markers, buffersReady, loading,
-  start, setStart,
+  start, setStart, indexToTime,
   bindOverride, unbindOverride, isOverrideTid,
   trackName, trackVol, trackMuted, setTrackVolume, toggleTrackMuted, renameTrack,
   trackSolo, toggleTrackSolo, trackLevels,
@@ -722,11 +722,18 @@ const beatNow = computed(() => {
 // distinct color per tempo snapshot tab (Original = the accent gold)
 const VARIANT_PALETTE = ['var(--accent)', '#3b82f6', '#10b981', '#a855f7', '#06b6d4', '#ec4899', '#f59e0b']
 function variantColor(i) { return VARIANT_PALETTE[i % VARIANT_PALETTE.length] }
-// back-to-start transport button: keeps playing (live seek to 0) when the song
-// is running; when stopped it just parks the start bar like Stop does.
+// back-to-start transport button: keeps playing (live seek) when the song is
+// running; when stopped it just parks the start bar like Stop does. The live
+// seek used to hardcode 0 (the raw file start), ignoring the sync editor's
+// explicit START marker entirely - same "top" as startBacking uses: the
+// pinned marker if one exists, else the grid's own bar-1 time.
 function rewind() {
-  if (playing.value) seekSong(0)
-  else restart()
+  if (playing.value) {
+    const topT = (source.value === 'track' && hasBacking.value)
+      ? (start.value != null ? Math.max(0, start.value) : Math.max(0, indexToTime(0)))
+      : 0
+    seekSong(topT)
+  } else restart()
 }
 // backing-track audio is fetched + decoded before it can play; show a spinner on
 // the Play button while that's in flight so the load delay is visible.
