@@ -155,9 +155,13 @@ aligned above the lyrics — all colored by scale degree.
   including the **first** one, which anchors the song's start on its own, where
   shift-drag slides the whole grid (offset) and takes every aligned bar with it.
   The **END** line pins where the song really ends, and backing playback stops
-  there rather than running into the file's tail. Wheel zooms, clicking the
-  labels/ruler seeks. Edits stay a draft until **Save** applies them to the
-  song.
+  there rather than running into the file's tail. A separate **START** flag
+  (bottom edge, green) marks where *playback* actually begins — decoupled from
+  the grid's bar 1, for a pre-intro or count-off in the audio that has no
+  matching bar. It's a ghost at bar 1 until dragged; once pinned, Play (from
+  stop) and the count-in target it instead of bar 1. Right-click clears it back
+  to the bar-1 default. Wheel zooms, clicking the labels/ruler seeks. Edits
+  stay a draft until **Save** applies them to the song.
 - **Create**: author a chord grid of your own — pick a key and a **church mode**
   (Major/Ionian, Dorian, Phrygian, Lydian, Mixolydian, Minor/Aeolian, Locrian),
   drop in its diatonic chords, and play the structure over a **bourdon drone**
