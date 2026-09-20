@@ -1,6 +1,9 @@
 package midi
 
-import "sort"
+import (
+	"math"
+	"sort"
+)
 
 // Expressive rebuilds a Standard MIDI File with the level-2 velocity humanization
 // PLUS legato: each note is extended to fill a small gap to the next note on the
@@ -32,9 +35,21 @@ func Expressive(data []byte, level int) []byte {
 
 	sigs := collectSigs(tracks, division)
 	tol := division / 16
+	// Simultaneous-voice count per tick, for the chord-duck below. Percussion
+	// (channel 9) is excluded on both sides: kick+snare+hihat firing together
+	// is not a tutti chord spike the way a unison melodic chord is, and ducking
+	// it just makes an already-quiet drum mix recede further.
+	noteCount := map[int]int{}
+	for _, evs := range tracks {
+		for _, e := range evs {
+			if e.b[0]&0xF0 == 0x90 && len(e.b) >= 3 && e.b[2] != 0 && e.b[0]&0x0F != 9 {
+				noteCount[e.tick]++
+			}
+		}
+	}
 	noteOnsBefore := 0
 	for ti := range tracks {
-		noteOnsBefore += humanizeTrackVel(tracks[ti], lv, sigs, division, tol)
+		noteOnsBefore += humanizeTrackVel(tracks[ti], lv, sigs, division, tol, noteCount)
 		strumTrack(&tracks[ti], division) // roll rigid chord stacks (strumming feel)
 		legatoTrack(&tracks[ti], division)
 	}
@@ -164,8 +179,10 @@ func activeSeg(sigs []sigSeg, tick int) sigSeg {
 }
 
 // humanizeTrackVel applies the velocity humanization to a track's note-ons,
-// returning the number of note-ons seen.
-func humanizeTrackVel(evs []smfEvent, lv humanLevel, sigs []sigSeg, division, tol int) int {
+// returning the number of note-ons seen. noteCount (built across all tracks,
+// percussion excluded) chord-ducks the accent on dense melodic tutti hits so
+// they don't spike the master bus into pumping.
+func humanizeTrackVel(evs []smfEvent, lv humanLevel, sigs []sigSeg, division, tol int, noteCount map[int]int) int {
 	n := 0
 	for _, e := range evs {
 		if e.b[0]&0xF0 != 0x90 || len(e.b) < 3 || e.b[2] == 0 {
@@ -186,6 +203,15 @@ func humanizeTrackVel(evs []smfEvent, lv humanLevel, sigs []sigSeg, division, to
 				accent = lv.downAccent
 			} else {
 				accent = lv.onAccent
+			}
+		}
+		if e.b[0]&0x0F != 9 {
+			if cnt := noteCount[e.tick]; cnt > 1 {
+				scale := 1.0 / (1.0 + 0.6*float64(cnt-1))
+				if scale < 0.34 {
+					scale = 0.34
+				}
+				accent = int(math.Round(float64(accent) * scale))
 			}
 		}
 		h := hash(e.tick, e.b[1], e.b[0])
