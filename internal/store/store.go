@@ -138,6 +138,7 @@ CREATE INDEX IF NOT EXISTS idx_videos_song ON videos(song_id);
 CREATE TABLE IF NOT EXISTS song_tags (
   song_id INTEGER NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
   tag     TEXT NOT NULL,
+  owner   TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (song_id, tag)
 );
 CREATE INDEX IF NOT EXISTS idx_song_tags_tag ON song_tags(tag);
@@ -266,6 +267,9 @@ func Open(path string) (*Store, error) {
 	_, _ = db.Exec(`INSERT INTO backing_tracks (song_id, name, filename, volume, muted, sort)
 SELECT id, 'Track', backing, 1, 0, 0 FROM songs
 WHERE backing <> '' AND id NOT IN (SELECT song_id FROM backing_tracks)`)
+	// Ownership of song tags (empty for tags added before multi-user).
+	_, _ = db.Exec(`ALTER TABLE song_tags ADD COLUMN owner TEXT NOT NULL DEFAULT ''`)
+	_, _ = db.Exec(`UPDATE song_tags SET owner = 'ju' WHERE owner = ''`)
 	return &Store{db: db}, nil
 }
 
@@ -720,25 +724,87 @@ func (s *Store) Tags(id int64) ([]string, error) {
 	return out, rows.Err()
 }
 
-// SetTags replaces a song's tag set with tags (already normalised by the caller).
-// Survives reindex: song_tags is never touched by Upsert.
-func (s *Store) SetTags(id int64, tags []string) error {
+// SetTags replaces a song's tag set with tags (already normalised by the
+// caller), scoped to owner: a tag belonging to a different owner is never
+// deleted even if it's absent from tags, and re-adding an existing tag does
+// not change its owner. Returns the resulting tag list and the subset of it
+// owned by owner.
+func (s *Store) SetTags(id int64, tags []string, owner string) (final []string, mine []string, err error) {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(`DELETE FROM song_tags WHERE song_id = ?`, id); err != nil {
-		return err
+
+	cur := map[string]string{} // tag -> owner
+	rows, err := tx.Query(`SELECT tag, owner FROM song_tags WHERE song_id = ?`, id)
+	if err != nil {
+		return nil, nil, err
 	}
+	for rows.Next() {
+		var t, o string
+		if err := rows.Scan(&t, &o); err != nil {
+			rows.Close()
+			return nil, nil, err
+		}
+		cur[t] = o
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, nil, err
+	}
+	rows.Close()
+
+	want := make(map[string]bool, len(tags))
 	for _, t := range tags {
-		if _, err := tx.Exec(`INSERT INTO song_tags (song_id, tag) VALUES (?, ?)`, id, t); err != nil {
-			return err
+		want[t] = true
+	}
+	for t, o := range cur {
+		if !want[t] && o == owner {
+			if _, err := tx.Exec(`DELETE FROM song_tags WHERE song_id = ? AND tag = ?`, id, t); err != nil {
+				return nil, nil, err
+			}
 		}
 	}
-	return tx.Commit()
+	for t := range want {
+		if _, ok := cur[t]; !ok {
+			if _, err := tx.Exec(`INSERT INTO song_tags (song_id, tag, owner) VALUES (?, ?, ?)`, id, t, owner); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+
+	final, err = queryTags(tx, `SELECT tag FROM song_tags WHERE song_id = ? ORDER BY tag COLLATE NOCASE`, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	mine, err = queryTags(tx, `SELECT tag FROM song_tags WHERE song_id = ? AND owner = ? ORDER BY tag COLLATE NOCASE`, id, owner)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, nil, err
+	}
+	return final, mine, nil
+}
+
+func queryTags(tx *sql.Tx, q string, args ...any) ([]string, error) {
+	rows, err := tx.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var t string
+		if err := rows.Scan(&t); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
 }
 
 // Get returns a single song by id.

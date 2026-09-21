@@ -32,7 +32,7 @@ func TestSetAndGetTags(t *testing.T) {
 	st := newTestStore(t)
 	id := mustUpsert(t, st, "a.gp", "A")
 
-	if err := st.SetTags(id, []string{"acoustic", "chant"}); err != nil {
+	if _, _, err := st.SetTags(id, []string{"acoustic", "chant"}, "alice"); err != nil {
 		t.Fatalf("SetTags: %v", err)
 	}
 	got, err := st.Tags(id)
@@ -44,8 +44,8 @@ func TestSetAndGetTags(t *testing.T) {
 		t.Fatalf("Tags = %v, want [acoustic chant]", got)
 	}
 
-	// SetTags replaces the whole set.
-	if err := st.SetTags(id, []string{"electric"}); err != nil {
+	// SetTags replaces the whole set (when the caller owns every existing tag).
+	if _, _, err := st.SetTags(id, []string{"electric"}, "alice"); err != nil {
 		t.Fatalf("SetTags replace: %v", err)
 	}
 	got, _ = st.Tags(id)
@@ -53,8 +53,8 @@ func TestSetAndGetTags(t *testing.T) {
 		t.Fatalf("after replace Tags = %v, want [electric]", got)
 	}
 
-	// Empty clears.
-	if err := st.SetTags(id, nil); err != nil {
+	// Empty clears (caller owns everything set so far).
+	if _, _, err := st.SetTags(id, nil, "alice"); err != nil {
 		t.Fatalf("SetTags clear: %v", err)
 	}
 	if got, _ = st.Tags(id); len(got) != 0 {
@@ -69,7 +69,7 @@ func TestSearchTagsAND(t *testing.T) {
 	c := mustUpsert(t, st, "c.gp", "C") // chant
 	_ = c
 	must := func(id int64, tags ...string) {
-		if err := st.SetTags(id, tags); err != nil {
+		if _, _, err := st.SetTags(id, tags, "alice"); err != nil {
 			t.Fatalf("SetTags: %v", err)
 		}
 	}
@@ -104,7 +104,7 @@ func TestSearchTagsAND(t *testing.T) {
 func TestTagsSurviveReindex(t *testing.T) {
 	st := newTestStore(t)
 	id := mustUpsert(t, st, "a.gp", "A")
-	if err := st.SetTags(id, []string{"acoustic"}); err != nil {
+	if _, _, err := st.SetTags(id, []string{"acoustic"}, "alice"); err != nil {
 		t.Fatalf("SetTags: %v", err)
 	}
 	// Re-upsert the same file (reindex): id stays, tags must persist.
@@ -120,8 +120,8 @@ func TestFacetsTags(t *testing.T) {
 	st := newTestStore(t)
 	a := mustUpsert(t, st, "a.gp", "A")
 	b := mustUpsert(t, st, "b.gp", "B")
-	_ = st.SetTags(a, []string{"acoustic", "chant"})
-	_ = st.SetTags(b, []string{"acoustic"})
+	_, _, _ = st.SetTags(a, []string{"acoustic", "chant"}, "alice")
+	_, _, _ = st.SetTags(b, []string{"acoustic"}, "alice")
 
 	f, err := st.Facets()
 	if err != nil {
@@ -137,5 +137,72 @@ func TestFacetsTags(t *testing.T) {
 	// Most-used first.
 	if len(f.Tags) == 0 || f.Tags[0].Name != "acoustic" {
 		t.Fatalf("facet tags not sorted by count: %v", f.Tags)
+	}
+}
+
+func TestSetTagsOwnership(t *testing.T) {
+	st := newTestStore(t)
+	id := mustUpsert(t, st, "a.gp", "A")
+
+	// alice adds two tags.
+	final, mine, err := st.SetTags(id, []string{"acoustic", "chant"}, "alice")
+	if err != nil {
+		t.Fatalf("SetTags alice: %v", err)
+	}
+	if len(final) != 2 || len(mine) != 2 {
+		t.Fatalf("alice's SetTags final=%v mine=%v, want 2 and 2", final, mine)
+	}
+
+	// bob adds "electric" and resends "acoustic" (already alice's, so it's a
+	// no-op for ownership) while omitting "chant" (not his to delete).
+	final, mine, err = st.SetTags(id, []string{"acoustic", "electric"}, "bob")
+	if err != nil {
+		t.Fatalf("SetTags bob: %v", err)
+	}
+	wantFinal := []string{"acoustic", "chant", "electric"} // chant survives: bob doesn't own it
+	if len(final) != len(wantFinal) {
+		t.Fatalf("final = %v, want %v", final, wantFinal)
+	}
+	for i, tag := range wantFinal {
+		if final[i] != tag {
+			t.Fatalf("final = %v, want %v", final, wantFinal)
+		}
+	}
+	if len(mine) != 1 || mine[0] != "electric" { // bob only owns "electric" -- "acoustic" stayed alice's
+		t.Fatalf("bob's mine = %v, want [electric]", mine)
+	}
+
+	// bob resends the same list -- "chant" still isn't his, still survives.
+	final, _, err = st.SetTags(id, []string{"acoustic", "electric"}, "bob")
+	if err != nil {
+		t.Fatalf("SetTags bob resend: %v", err)
+	}
+	stillHasChant := false
+	for _, tag := range final {
+		if tag == "chant" {
+			stillHasChant = true
+		}
+	}
+	if !stillHasChant {
+		t.Fatalf("bob deleted alice's tag: final = %v", final)
+	}
+
+	// alice drops her own "chant" (omits it); "electric" survives even though
+	// she also omits it, because she doesn't own it.
+	final, mine, err = st.SetTags(id, []string{"acoustic"}, "alice")
+	if err != nil {
+		t.Fatalf("SetTags alice delete: %v", err)
+	}
+	wantFinal = []string{"acoustic", "electric"}
+	if len(final) != len(wantFinal) {
+		t.Fatalf("final = %v, want %v", final, wantFinal)
+	}
+	for i, tag := range wantFinal {
+		if final[i] != tag {
+			t.Fatalf("final = %v, want %v", final, wantFinal)
+		}
+	}
+	if len(mine) != 1 || mine[0] != "acoustic" { // alice has owned "acoustic" since her first call
+		t.Fatalf("alice's mine = %v, want [acoustic]", mine)
 	}
 }
