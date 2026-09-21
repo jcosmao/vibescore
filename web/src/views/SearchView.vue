@@ -108,6 +108,7 @@ async function saveTags(song, tags) {
   try {
     const res = await setSongTags(song.id, tags)
     song.tags = res.tags // server-normalised
+    song.mine = res.mine
     getFacets().then((f) => { facets.value = f }).catch(() => {})
   } catch (e) {
     song.tags = prev
@@ -309,7 +310,7 @@ const pageInfo = () => {
       <span class="num col-time">{{ song.time_signatures || '—' }}</span>
       <span class="col-tags" @click.stop>
         <span v-for="t in song.tags" :key="t" class="stag">
-          {{ t }}<button v-if="auth.canWrite" class="stag-x" @click="removeTag(song, t)" title="Remove tag">×</button>
+          {{ t }}<button v-if="auth.canWrite && (song.mine || []).includes(t)" class="stag-x" @click="removeTag(song, t)" title="Remove tag">×</button>
         </span>
         <template v-if="auth.canWrite">
           <input
