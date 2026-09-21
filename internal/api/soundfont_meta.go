@@ -185,6 +185,11 @@ func (s *Server) setSoundfontKind(c echo.Context) error {
 // normTags cleans a tag list: trimmed, deduplicated (case-insensitive), capped
 // in count and length so the sidecar can't grow silly.
 func normTags(tags []string) []string {
+	return normTagsMax(tags, 16)
+}
+
+// normTagsMax is normTags with an explicit cap; max <= 0 means unlimited.
+func normTagsMax(tags []string, max int) []string {
 	out := []string{}
 	seen := map[string]bool{}
 	for _, t := range tags {
@@ -198,7 +203,7 @@ func normTags(tags []string) []string {
 		}
 		seen[k] = true
 		out = append(out, t)
-		if len(out) >= 16 {
+		if max > 0 && len(out) >= max {
 			break
 		}
 	}

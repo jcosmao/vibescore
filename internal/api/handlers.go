@@ -1930,8 +1930,10 @@ func (s *Server) postNote(c echo.Context) error {
 // putSongTags replaces a song's tag set for the caller: tags are added under
 // the caller's ownership, and a tag omitted from the list is only deleted if
 // the caller owns it -- tags owned by other users are left untouched. Body:
-// {"tags": [string]}. Tags are normalised (trimmed, deduped, capped) before
-// storage.
+// {"tags": [string]}. Tags are normalised (trimmed, deduped) before storage;
+// a request with more than 16 tags after normalisation is rejected rather
+// than silently truncated, since truncation could delete a tag the caller
+// never asked to remove.
 func (s *Server) putSongTags(c echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
@@ -1943,8 +1945,12 @@ func (s *Server) putSongTags(c echo.Context) error {
 	if err := c.Bind(&body); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
 	}
+	tags := normTagsMax(body.Tags, 0)
+	if len(tags) > 16 {
+		return echo.NewHTTPError(http.StatusBadRequest, "too many tags (max 16)")
+	}
 	owner := identityFromCtx(c).owner()
-	final, mine, err := s.st.SetTags(id, normTags(body.Tags), owner)
+	final, mine, err := s.st.SetTags(id, tags, owner)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}

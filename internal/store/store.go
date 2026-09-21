@@ -242,8 +242,8 @@ func Open(path string) (*Store, error) {
 	// Patterns merged into the song list: backfill the prebuilt tags ("pattern"
 	// + bass/drum type) for databases indexed before this change (idempotent;
 	// new/reindexed patterns get them in Upsert).
-	_, _ = db.Exec(`INSERT OR IGNORE INTO song_tags (song_id, tag) SELECT id, 'pattern' FROM songs WHERE category = 'pattern'`)
-	_, _ = db.Exec(`INSERT OR IGNORE INTO song_tags (song_id, tag) SELECT id, pattern_type FROM songs WHERE category = 'pattern' AND pattern_type <> ''`)
+	_, _ = db.Exec(`INSERT OR IGNORE INTO song_tags (song_id, tag, owner) SELECT id, 'pattern', 'system' FROM songs WHERE category = 'pattern'`)
+	_, _ = db.Exec(`INSERT OR IGNORE INTO song_tags (song_id, tag, owner) SELECT id, pattern_type, 'system' FROM songs WHERE category = 'pattern' AND pattern_type <> ''`)
 	// Public read-only share capability (unguessable token; NULL = not shared).
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN share_token TEXT`)
 	_, _ = db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_songs_share_token ON songs(share_token) WHERE share_token IS NOT NULL`)
@@ -478,9 +478,9 @@ ON CONFLICT(rel_path) DO UPDATE SET
 	// are present in song_tags. INSERT OR IGNORE keeps this idempotent across
 	// reindexes and preserves any user-added tags.
 	if song.Category == "pattern" {
-		_, _ = s.db.Exec(`INSERT OR IGNORE INTO song_tags (song_id, tag) SELECT id, 'pattern' FROM songs WHERE rel_path = ?`, song.RelPath)
+		_, _ = s.db.Exec(`INSERT OR IGNORE INTO song_tags (song_id, tag, owner) SELECT id, 'pattern', 'system' FROM songs WHERE rel_path = ?`, song.RelPath)
 		if song.PatternType != "" {
-			_, _ = s.db.Exec(`INSERT OR IGNORE INTO song_tags (song_id, tag) SELECT id, ? FROM songs WHERE rel_path = ?`, song.PatternType, song.RelPath)
+			_, _ = s.db.Exec(`INSERT OR IGNORE INTO song_tags (song_id, tag, owner) SELECT id, ?, 'system' FROM songs WHERE rel_path = ?`, song.PatternType, song.RelPath)
 		}
 	}
 	return nil

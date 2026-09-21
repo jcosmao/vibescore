@@ -29,9 +29,12 @@ aligned above the lyrics — all colored by scale degree.
   Admins
   get a "defaults…" picker on the song page listing every user's saved
   version per kind, and can promote one as the shared default (what everyone
-  without an override gets). Library content (files, tags, notes, stems,
-  bindings) stays writer-gated. One-shot migration of the legacy global
-  starred flags: `-migrate-starred-to=<user>` (or `MIGRATE_STARRED_TO`).
+  without an override gets). Library content (files, notes, stems, bindings)
+  stays writer-gated; song **tags** are per-user too — any writer can see and
+  add tags, but only deletes the ones they added (auto-generated pattern
+  tags belong to no one and can't be deleted from the UI). One-shot
+  migration of the legacy global starred flags: `-migrate-starred-to=<user>`
+  (or `MIGRATE_STARRED_TO`).
   Each user also keeps a **private markdown note** per song next to the shared
   one, and **video memos** are per-user property: anyone (read-only included)
   uploads their own clips — visible to all, labelled with the uploader — but
