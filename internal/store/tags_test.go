@@ -206,3 +206,39 @@ func TestSetTagsOwnership(t *testing.T) {
 		t.Fatalf("alice's mine = %v, want [acoustic]", mine)
 	}
 }
+
+func TestAttachMine(t *testing.T) {
+	st := newTestStore(t)
+	a := mustUpsert(t, st, "a.gp", "A")
+	b := mustUpsert(t, st, "b.gp", "B")
+	if _, _, err := st.SetTags(a, []string{"acoustic", "chant"}, "alice"); err != nil {
+		t.Fatalf("SetTags a: %v", err)
+	}
+	if _, _, err := st.SetTags(a, []string{"acoustic", "chant", "electric"}, "bob"); err != nil {
+		t.Fatalf("SetTags a bob: %v", err)
+	}
+	if _, _, err := st.SetTags(b, []string{"acoustic"}, "alice"); err != nil {
+		t.Fatalf("SetTags b: %v", err)
+	}
+
+	songs := []Song{{ID: a}, {ID: b}}
+	if err := st.AttachMine("alice", songs); err != nil {
+		t.Fatalf("AttachMine: %v", err)
+	}
+	if len(songs[0].Mine) != 2 { // alice owns acoustic + chant on song a
+		t.Fatalf("song a Mine = %v, want [acoustic chant]", songs[0].Mine)
+	}
+	if len(songs[1].Mine) != 1 || songs[1].Mine[0] != "acoustic" {
+		t.Fatalf("song b Mine = %v, want [acoustic]", songs[1].Mine)
+	}
+
+	if err := st.AttachMine("bob", songs); err != nil {
+		t.Fatalf("AttachMine bob: %v", err)
+	}
+	if len(songs[0].Mine) != 1 || songs[0].Mine[0] != "electric" { // bob only owns "electric" on song a
+		t.Fatalf("song a Mine (bob) = %v, want [electric]", songs[0].Mine)
+	}
+	if len(songs[1].Mine) != 0 { // bob owns nothing on song b
+		t.Fatalf("song b Mine (bob) = %v, want []", songs[1].Mine)
+	}
+}

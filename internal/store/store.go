@@ -39,6 +39,7 @@ type Song struct {
 	MidiMix        string `json:"midi_mix"`     // JSON: per-song MIDI mixer state (master + per-channel)
 	ShareToken     string `json:"-"`            // public read-only share capability ("" = not shared)
 	Tags           []string `json:"tags"`       // user-assigned tags (acoustic, chant, …); loaded from song_tags
+	Mine           []string `json:"mine"`       // subset of Tags owned by the requesting user; loaded by AttachMine
 	Mtime          int64  `json:"-"`
 	Size           int64  `json:"-"`
 }
@@ -1056,6 +1057,41 @@ func (s *Store) AttachStarred(user string, songs []Song) error {
 		}
 		for _, i := range idx[id] {
 			songs[i].Starred = true
+		}
+	}
+	return rows.Err()
+}
+
+// AttachMine overwrites each song's Mine slice with the tags on it owned by
+// user (the tags that user is allowed to delete).
+func (s *Store) AttachMine(user string, songs []Song) error {
+	if user == "" || len(songs) == 0 {
+		return nil
+	}
+	idx := make(map[int64][]int, len(songs))
+	ph := make([]byte, 0, len(songs)*2)
+	args := []any{user}
+	for i := range songs {
+		songs[i].Mine = nil
+		idx[songs[i].ID] = append(idx[songs[i].ID], i)
+		ph = append(ph, '?', ',')
+		args = append(args, songs[i].ID)
+	}
+	// #nosec G202 -- the interpolated part is only a run of "?" placeholders; every id goes through args.
+	q := `SELECT song_id, tag FROM song_tags WHERE owner = ? AND song_id IN (` + string(ph[:len(ph)-1]) + `)`
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var tag string
+		if err := rows.Scan(&id, &tag); err != nil {
+			return err
+		}
+		for _, i := range idx[id] {
+			songs[i].Mine = append(songs[i].Mine, tag)
 		}
 	}
 	return rows.Err()
