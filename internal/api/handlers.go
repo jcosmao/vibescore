@@ -322,6 +322,9 @@ func (s *Server) searchSongs(c echo.Context) error {
 	if err := s.st.AttachStarred(p.User, songs); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
+	if err := s.st.AttachMine(p.User, songs); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
 	return c.JSON(http.StatusOK, map[string]any{
 		"total":  total,
 		"limit":  p.Limit,
@@ -1924,8 +1927,11 @@ func (s *Server) postNote(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"id": id, "note": body.Note})
 }
 
-// putSongTags replaces a song's tag set. Body: {"tags": [string]}. Tags are
-// normalised (trimmed, deduped, capped) before storage.
+// putSongTags replaces a song's tag set for the caller: tags are added under
+// the caller's ownership, and a tag omitted from the list is only deleted if
+// the caller owns it -- tags owned by other users are left untouched. Body:
+// {"tags": [string]}. Tags are normalised (trimmed, deduped, capped) before
+// storage.
 func (s *Server) putSongTags(c echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
@@ -1937,11 +1943,12 @@ func (s *Server) putSongTags(c echo.Context) error {
 	if err := c.Bind(&body); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
 	}
-	tags := normTags(body.Tags)
-	if err := s.st.SetTags(id, tags); err != nil {
+	owner := identityFromCtx(c).owner()
+	final, mine, err := s.st.SetTags(id, normTags(body.Tags), owner)
+	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
-	return c.JSON(http.StatusOK, map[string]any{"id": id, "tags": tags})
+	return c.JSON(http.StatusOK, map[string]any{"id": id, "tags": final, "mine": mine})
 }
 
 // postTranspose sets the display transposition. Body: {"semitones": int}.
