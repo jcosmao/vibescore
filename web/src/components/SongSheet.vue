@@ -228,7 +228,7 @@ async function saveAnn() {
   } catch (e) {
     alert(String(e))
   }
-  closeEdit()
+  if (openBar.value === bar) closeEdit()
 }
 
 async function removeAnn() {
@@ -239,7 +239,7 @@ async function removeAnn() {
   } catch (e) {
     alert(String(e))
   }
-  closeEdit()
+  if (openBar.value === bar) closeEdit()
 }
 const chordMap = computed(() => view.value.chords || {})
 // Song chords ordered by scale degree (I..VII first, then non-diatonic).

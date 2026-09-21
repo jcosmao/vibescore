@@ -47,16 +47,11 @@ func bcfzDecompress(data []byte) []byte {
 			ws := br.bits(4)
 			off := br.rbits(ws)
 			cnt := br.rbits(ws)
-			src := len(out) - off
-			n := cnt
-			if off < n {
-				n = off
-			}
-			if src < 0 {
+			if off <= 0 || off > len(out) {
 				break // malformed back-reference past the start of output
 			}
-			for i := 0; i < n; i++ {
-				out = append(out, out[src+i])
+			for i := 0; i < cnt; i++ {
+				out = append(out, out[len(out)-off])
 			}
 		} else {
 			for i := br.bits(2); i > 0; i-- {

@@ -63,6 +63,7 @@ export function chordIntervals(name) {
   const sus2 = /sus2/.test(q)
   const sus4 = /sus4|sus(?!2)/.test(q)
   const isAdd = /add/.test(q)
+  const isSixNine = /(^|[^#b\d])6\/?9(?!\d)/.test(q) // "6/9" or "69": no seventh
 
   const t = new Set([0])
   // third (or suspended replacement)
@@ -81,7 +82,7 @@ export function chordIntervals(name) {
   if (maj7) t.add(11)
   else if (/dim7|°7/.test(q)) t.add(9) // diminished 7 = bb7
   else if (halfDim) t.add(10)
-  else if (!isAdd && /(7|9|11|13)/.test(q)) t.add(10)
+  else if (!isAdd && !isSixNine && /(7|9|11|13)/.test(q)) t.add(10)
   // upper tensions
   if (/9/.test(q)) t.add(14)
   if (/11/.test(q)) t.add(17)

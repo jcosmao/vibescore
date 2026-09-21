@@ -115,7 +115,15 @@ async function saveTags(song, tags) {
     error.value = String(e)
   }
 }
+let cancelingTag = false
+function cancelAddTag() {
+  cancelingTag = true
+  editingTagsId.value = null
+}
 function addTag(song, name) {
+  // Escape removes the (focused) input, which fires a native blur first --
+  // suppress the blur-triggered commit so Escape actually cancels.
+  if (cancelingTag) { cancelingTag = false; return }
   editingTagsId.value = null
   const t = String(name || '').trim()
   if (!t) return
@@ -318,7 +326,7 @@ const pageInfo = () => {
             class="stag-input"
             v-focus
             @keydown.enter="addTag(song, $event.target.value)"
-            @keydown.esc="editingTagsId = null"
+            @keydown.esc="cancelAddTag()"
             @blur="addTag(song, $event.target.value)"
             placeholder="tag…"
           />

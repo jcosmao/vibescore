@@ -132,14 +132,24 @@ export function createBacking(pb) {
       if (stretch) {
         // pitch-preserving time-stretch and/or pitch-shift (transpose). The
         // ScriptProcessor adds a little latency, so this path only runs when a
-        // non-1 tempo or a transposition is actually active.
-        const sh = new PitchShifter(pb.actx, buf, 4096)
-        sh.tempo = pb.curSpeed
-        sh.pitch = 1
-        if (semis) sh.pitchSemitones = semis
-        sh.percentagePlayed = Math.max(0, Math.min(0.999999, offset / buf.duration))
-        sh.connect(gainFor(t.id))
-        shifters.set(t.id, sh)
+        // non-1 tempo or a transposition is actually active. soundtouchjs's
+        // PitchShifter has no sample-accurate start(when) equivalent -- it
+        // starts producing audio as soon as it's connected -- so the best we
+        // can do is delay the connect with a timer keyed to `when`, trading
+        // sample accuracy for "close, via the event loop" instead of
+        // "whatever the JS engine was doing when this ran".
+        const startShifter = () => {
+          const sh = new PitchShifter(pb.actx, buf, 4096)
+          sh.tempo = pb.curSpeed
+          sh.pitch = 1
+          if (semis) sh.pitchSemitones = semis
+          sh.percentagePlayed = Math.max(0, Math.min(0.999999, offset / buf.duration))
+          sh.connect(gainFor(t.id))
+          shifters.set(t.id, sh)
+        }
+        const leadMs = (when - pb.actx.currentTime) * 1000
+        if (leadMs > 4) setTimeout(startShifter, leadMs)
+        else startShifter()
       } else {
         const src = pb.actx.createBufferSource()
         src.buffer = buf
@@ -148,7 +158,7 @@ export function createBacking(pb) {
         sources.set(t.id, src)
       }
     }
-    startCtxTime = stretch ? pb.actx.currentTime : when
+    startCtxTime = when
     startOffset = offset
   }
   function stopSources() {

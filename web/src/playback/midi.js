@@ -389,6 +389,11 @@ export function createMidi(pb) {
         if (c.tn && nameOfG[g] !== c.tn && gOfName[c.tn] != null) g = gOfName[c.tn]
         orderMap[Number(k)] = g
         if (remapped[g] == null) remapped[g] = c
+        // regeneration can merge two saved channels onto one current channel
+        // (port separation collapsing); prefer the first-seen channel's
+        // fields on conflict but still bring over any field it left unset,
+        // instead of silently discarding the second channel's saved mix.
+        else remapped[g] = { ...c, ...remapped[g] }
       }
       chMap = remapped
     }

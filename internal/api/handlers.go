@@ -814,6 +814,9 @@ func (s *Server) deleteBackingTrack(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	if s.auth.Enabled() && !identityFromCtx(c).Role.canWrite() {
+		return echo.NewHTTPError(http.StatusForbidden, "read-only access")
+	}
 	t, err := s.st.GetBackingTrack(tid)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "track not found")
@@ -1915,10 +1918,14 @@ func (s *Server) postNote(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	raw, err := readJSONBody(c)
+	if err != nil {
+		return err
+	}
 	var body struct {
 		Note string `json:"note"`
 	}
-	if err := c.Bind(&body); err != nil {
+	if err := json.Unmarshal(raw, &body); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
 	}
 	if err := s.st.SetSongNote(id, body.Note); err != nil {

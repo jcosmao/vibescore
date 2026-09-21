@@ -98,7 +98,7 @@ function anchors() {
     if (i >= 0) { a.push({ time: m[bar], idx: i }); if (i === 0) hasBar0 = true }
   }
   if (!hasBar0) a.push({ time: 0, idx: 0 })
-  a.sort((x, y) => x.time - y.time)
+  a.sort((x, y) => x.idx - y.idx)
   return a
 }
 // effective tempo over the whole mapped grid (start -> END line): total
@@ -188,6 +188,7 @@ async function loadTrack() {
   try {
     let buf = props.getBuffer(t.id)
     if (!buf) { await props.ensureBuffers(); buf = props.getBuffer(t.id) }
+    if (trackSel.value !== t) return // a newer loadTrack() superseded this one
     if (!buf) return
     if (monoTid !== t.id) {
       mono = monoData(buf)
@@ -199,7 +200,7 @@ async function loadTrack() {
     requestRender()
     drawGrid()
   } finally {
-    busy.value = false
+    if (trackSel.value === t) busy.value = false
   }
 }
 watch(trackSel, () => { monoTid = null; loadTrack() })
