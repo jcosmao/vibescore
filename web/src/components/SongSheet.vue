@@ -435,7 +435,7 @@ const {
   masterVol, masterMuted, setMasterVolume, toggleMasterMuted, masterEq, resetEq,
   masterDur, masterCur, seekMaster,
   speed, setSpeed, tabs, activeVariant, selectVariant, addVariant, removeVariant,
-  onLoadTrack, removeTrack, markSection, clearMarker, setMarker,
+  onLoadTrack, upload, removeTrack, markSection, clearMarker, setMarker,
   theoTime, fmtTime,
   audioPos, seekAudio, seekIndex, getBuffer, ensureBuffers, beatsPerBar, seekPeaks,
   sectionMarks, loopRange, loopFromRange, loopFromBars, jumpTo,
@@ -1142,13 +1142,20 @@ function tokenizeRow(row) {
     </span>
     <!-- add a backing track (audio) or replacement MIDI — stays put even once a
          track exists, so several stems can be uploaded one after another. -->
-    <label class="loadtrack ico" :class="{ disabled: !cw }" :title="cw ? 'Add backing track (audio) or MIDI (.mid)' : 'Read-only access'">
+    <label class="loadtrack ico" :class="{ disabled: !cw || upload.active }" :title="cw ? 'Add backing track (audio) or MIDI (.mid)' : 'Read-only access'">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
         <line x1="4" y1="10" x2="4" y2="14" /><line x1="9" y1="5" x2="9" y2="19" />
         <line x1="14" y1="8" x2="14" y2="16" /><line x1="19" y1="3" x2="19" y2="21" />
       </svg>
-      <input type="file" accept="audio/*,.ogx,.mogg,.mid,.midi,audio/midi" multiple @change="onLoadTrack" :disabled="!cw" hidden />
+      <input type="file" accept="audio/*,.ogx,.mogg,.mid,.midi,audio/midi" multiple @change="onLoadTrack" :disabled="!cw || upload.active" hidden />
     </label>
+    <!-- upload / server-side processing (multitrack split) in progress -->
+    <span v-if="upload.active" class="upchip" :title="upload.name">
+      <span class="upspin" />
+      <span v-if="upload.count > 1" class="upn">{{ upload.idx }}/{{ upload.count }}</span>
+      <span class="upname">{{ upload.name }}</span>
+      <span class="upst">{{ upload.phase === 'upload' ? upload.pct + '%' : 'processing...' }}</span>
+    </span>
     <span v-if="meta.has_tab" class="segtoggle seg-view" title="View">
       <button :class="{ on: !tabMode }" @click="tabMode && toggleTab()">♪ Chords</button>
       <button :class="{ on: tabMode }" :disabled="transposeNow !== 0" :title="tabToggleTitle"
@@ -1486,7 +1493,7 @@ function tokenizeRow(row) {
         <svg class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <path d="M2 12c2-5.5 4-5.5 6 0s4 5.5 6 0 4-5.5 6 0" />
         </svg> Sync</button>
-      <label class="loadtrack repl" :class="{ disabled: !cw }">+ Add track / MIDI<input type="file" accept="audio/*,.ogx,.mogg,.mid,.midi,audio/midi" multiple @change="onLoadTrack" :disabled="!cw" hidden /></label>
+      <label class="loadtrack repl" :class="{ disabled: !cw || upload.active }">+ Add track / MIDI<input type="file" accept="audio/*,.ogx,.mogg,.mid,.midi,audio/midi" multiple @change="onLoadTrack" :disabled="!cw || upload.active" hidden /></label>
     </div>
     </div>
     <div class="markers" v-if="syncEditOpen">
@@ -2195,6 +2202,19 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .playbar .loadtrack.ico { display: inline-flex; align-items: center; justify-content: center; padding: 5px; color: var(--muted); border: 1px solid transparent; border-radius: 7px; }
 .playbar .loadtrack.ico:hover { color: var(--fg); background: var(--border); }
 .playbar .loadtrack.ico svg { width: 18px; height: 18px; display: block; }
+.playbar .upchip {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 260px;
+  padding: 3px 9px; border: 1px solid var(--accent); border-radius: 7px;
+  font-size: 12px; color: var(--fg); font-variant-numeric: tabular-nums;
+}
+.playbar .upchip .upname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.playbar .upchip .upn, .playbar .upchip .upst { flex: none; color: var(--muted); }
+.playbar .upchip .upspin {
+  flex: none; width: 10px; height: 10px; border-radius: 50%;
+  border: 2px solid var(--accent); border-right-color: transparent;
+  animation: upspin .8s linear infinite;
+}
+@keyframes upspin { to { transform: rotate(360deg); } }
 .midi-badge { font-size: 10px; font-weight: 700; letter-spacing: .5px; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; }
 .midi-err { color: #e2555a; font-size: 12px; }
 /* on/off toggle button (humanizer) */

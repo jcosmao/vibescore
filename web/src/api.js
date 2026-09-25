@@ -295,8 +295,26 @@ export async function deleteVideo(id, vid) {
   await call(songUrl(id) + '/videos/' + encodeURIComponent(vid), 'video delete failed', { method: 'DELETE' })
 }
 
-export function addBackingTrack(id, file, name) {
-  return postForm(songUrl(id) + '/backing/tracks', 'upload failed', { file, name: name || null })
+// XHR, not fetch: fetch reports no upload progress. onProgress(fraction) runs
+// while the body is sent; once it reaches 1 the server is still processing
+// (a multitrack file is split into stems there, which takes seconds).
+export function addBackingTrack(id, file, name, onProgress) {
+  const fd = new FormData()
+  fd.append('file', file)
+  if (name) fd.append('name', name)
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest()
+    x.open('POST', songUrl(id) + '/backing/tracks')
+    if (onProgress) x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total) }
+    x.onload = () => {
+      let body = null
+      try { body = JSON.parse(x.responseText) } catch { /* non-JSON error page */ }
+      if (x.status >= 200 && x.status < 300) resolve(body)
+      else reject(new Error('upload failed: ' + x.status + (body && body.message ? ' - ' + body.message : '')))
+    }
+    x.onerror = () => reject(new Error('upload failed: network error'))
+    x.send(fd)
+  })
 }
 
 export async function updateBackingTrack(id, tid, patch) {

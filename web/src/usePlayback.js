@@ -505,7 +505,7 @@ export function usePlayback({ props, view, meta, emit }) {
     // tempo snapshots (pitch-preserving)
     speed: pb.speed, setSpeed: pb.setSpeed, tabs: pb.tabs, activeVariant: pb.activeVariant,
     selectVariant: pb.selectVariant, addVariant: pb.addVariant, removeVariant: pb.removeVariant,
-    detectTempo: pb.detectTempo, onLoadTrack: pb.onLoadTrack, removeTrack: pb.removeTrack,
+    detectTempo: pb.detectTempo, onLoadTrack: pb.onLoadTrack, upload: pb.upload, removeTrack: pb.removeTrack,
     markSection: pb.markSection, clearMarker: pb.clearMarker, setMarker: pb.setMarker,
     theoTime: pb.theoTime, fmtTime, stopBacking: pb.stopBacking, resyncClicks: pb.resyncClicks,
     // sync editor: audio-timeline position (any source), the grid mapping, and

@@ -577,27 +577,43 @@ export function createBacking(pb) {
     }, 600)
   })
 
+  // Upload in progress (one batch at a time): drives the status chip and
+  // disables the file inputs. phase 'upload' = sending (pct), 'process' = the
+  // server is storing / splitting the file.
+  const upload = reactive({ active: false, idx: 0, count: 0, name: '', pct: 0, phase: '' })
   async function onLoadTrack(e) {
     const files = e.target.files ? Array.from(e.target.files) : []
     e.target.value = '' // allow re-picking the same file
-    if (!files.length) return
+    if (!files.length || upload.active) return
     // one loader for both kinds: a .mid becomes the song's MIDI backing, audio
     // files become backing-track stems.
     const isMidi = (f) => /\.midi?$/i.test(f.name) || f.type === 'audio/midi' || f.type === 'audio/x-midi'
     const mids = files.filter(isMidi)
     const audio = files.filter((f) => !isMidi(f))
+    Object.assign(upload, { active: true, idx: 0, count: files.length })
+    const step = (file) => Object.assign(upload, { idx: upload.idx + 1, name: file.name, pct: 0, phase: 'upload' })
     try {
       for (const file of audio) {
-        await addBackingTrack(pb.props.songId, file, file.name.replace(/\.[^.]+$/, ''))
+        step(file)
+        await addBackingTrack(pb.props.songId, file, file.name.replace(/\.[^.]+$/, ''), (f) => {
+          upload.pct = Math.round(f * 100)
+          if (f >= 1) upload.phase = 'process'
+        })
       }
       for (const file of mids) { // one MIDI per song — the last wins
+        step(file)
+        upload.phase = 'process'
         await uploadMidi(pb.props.songId, file)
         pb.dropMidiPlayer()
         pb.hasMidi.value = true
       }
       if (mids.length && !audio.length) pb.source.value = 'midi'
       pb.emit('changed') // reload to pick up the new track(s)
-    } catch (err) { alert(String(err)) }
+    } catch (err) {
+      alert(String(err))
+    } finally {
+      upload.active = false
+    }
   }
   async function removeTrack(tid) {
     if (pb.usingBacking) stopBacking()
@@ -616,7 +632,7 @@ export function createBacking(pb) {
   }
 
   return {
-    trackById, tracks, backingStems, hasBacking, buffers, buffersReady, loading,
+    trackById, tracks, backingStems, hasBacking, buffers, buffersReady, loading, upload,
     speed, setSpeed, variants, activeVariant, tabs, selectVariant, addVariant, removeVariant,
     currentPos, startSources, seekTo, seekMaster,
     masterVol, masterMuted, setMasterVolume, toggleMasterMuted, masterDur, masterCur,
