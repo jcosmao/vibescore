@@ -3,6 +3,8 @@
 // delete) and audition instruments — pick any preset from any font and play test
 // notes on a mini keyboard before assigning it to a track in the song view.
 import { ref, computed, onMounted, onUnmounted } from 'vue'
+import UploadChip from '../components/UploadChip.vue'
+import { useUploads } from '../useUploads.js'
 import {
   soundfontInfo, selectSoundfont, uploadSoundfont, deleteSoundfont, soundfontJobs,
   soundfontPresets, fetchSoundfontByName, prefetchSoundfont,
@@ -12,7 +14,7 @@ import { createAuditioner } from '../midiPlayer.js'
 
 // --- soundfont library -----------------------------------------------------
 const sf = ref({ present: false, selected: '', files: [] })
-const sfBusy = ref(false)
+const { uploads: sfUploads, busy: sfBusy, run: runSfUploads } = useUploads()
 const convertSf2 = ref(true)
 // libvorbis -q:a for the .sf2 -> .sf3 pass. Higher is cleaner and bigger; the
 // jump from 5 to 7 roughly doubles the file for a difference most people will
@@ -56,16 +58,14 @@ async function onSelectDefault(e) {
   try { await selectSoundfont(e.target.value); await refreshSf(); prefetchSoundfont() }
   catch (err) { alert(String(err)) }
 }
+// every picked file uploads at once, one progress chip each
 async function onUpload(e) {
-  const f = e.target.files && e.target.files[0]
+  const files = e.target.files ? Array.from(e.target.files) : []
   e.target.value = ''
-  if (!f) return
-  sfBusy.value = true
-  try {
-    const r = await uploadSoundfont(f, convertSf2.value, sfQuality.value)
-    await refreshSf()
-    if (r && r.converting) pollJobs()
-  } catch (err) { alert(String(err)) } finally { sfBusy.value = false }
+  const { results, errors } = await runSfUploads(files, (f, onProgress) => uploadSoundfont(f, convertSf2.value, sfQuality.value, onProgress))
+  await refreshSf()
+  if (results.some((r) => r && r.converting)) pollJobs() // background jobs started — show their progress
+  if (errors.length) alert(errors.join('\n'))
 }
 async function onDelete(name) {
   if (!confirm('Delete soundfont ' + name + '?')) return
@@ -200,13 +200,16 @@ onUnmounted(() => { if (jobPoll) clearInterval(jobPoll); if (aud) aud.destroy();
       <p v-else class="muted">No soundfont installed.</p>
       <div class="row">
         <label class="btn" :class="{ busy: sfBusy }">Upload .sf2/.sf3/.dls
-          <input type="file" accept=".sf2,.sf3,.dls" @change="onUpload" hidden /></label>
+          <input type="file" accept=".sf2,.sf3,.dls" multiple :disabled="sfBusy" @change="onUpload" hidden /></label>
         <label class="chk"><input type="checkbox" v-model="convertSf2" /> Compress .sf2 → .sf3 (background)</label>
         <label class="chk" v-if="convertSf2">Quality
           <select v-model.number="sfQuality" title="libvorbis quality for the .sf3 samples">
             <option v-for="o in SF_QUALITIES" :key="o.q" :value="o.q">{{ o.label }}</option>
           </select>
         </label>
+      </div>
+      <div class="row upchips" v-if="sfUploads.length">
+        <UploadChip v-for="u in sfUploads" :key="u.id" :name="u.name" :pct="u.pct" :phase="u.phase" />
       </div>
       <ul class="jobs" v-if="sfJobs.length">
         <li v-for="j in sfJobs" :key="j.name + j.started" :class="j.state">

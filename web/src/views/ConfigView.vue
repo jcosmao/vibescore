@@ -2,6 +2,8 @@
 // Global configuration (admin): the default MIDI soundfont and reindexing.
 // More settings will land here later.
 import { ref, computed, onMounted, onUnmounted } from 'vue'
+import UploadChip from '../components/UploadChip.vue'
+import { useUploads } from '../useUploads.js'
 import { reindex, reindexStatus, clearCache, prefetchSoundfont, soundfontInfo, selectSoundfont, setSoundfontKind, uploadSoundfont, deleteSoundfont, soundfontJobs, getMidiConfig, setMidiConfig, fetchAuditLog, auditDownloadUrl, listPrefRequests, rejectPrefRequest } from '../api.js'
 import { auth } from '../auth.js'
 
@@ -50,7 +52,7 @@ function fmtTs(ts) {
 
 // --- default soundfont -----------------------------------------------------
 const sf = ref({ present: false, selected: '', files: [] })
-const sfBusy = ref(false)
+const { uploads: sfUploads, busy: sfBusy, run: runSfUploads } = useUploads()
 const convertSf2 = ref(true) // compress uploaded .sf2 -> .sf3 (background)
 const sfJobs = ref([])       // background conversion jobs
 let jobPoll = null
@@ -73,18 +75,14 @@ async function onSelectSf(e) {
   try { await selectSoundfont(e.target.value); await refreshSf(); prefetchSoundfont() }
   catch (err) { alert(String(err)) }
 }
+// every picked file uploads at once, one progress chip each
 async function onUploadSf(e) {
-  const f = e.target.files && e.target.files[0]
+  const files = e.target.files ? Array.from(e.target.files) : []
   e.target.value = ''
-  if (!f) return
-  sfBusy.value = true
-  try {
-    const r = await uploadSoundfont(f, convertSf2.value)
-    await refreshSf()
-    if (r && r.converting) pollJobs() // a background job started — show its progress
-  }
-  catch (err) { alert(String(err)) }
-  finally { sfBusy.value = false }
+  const { results, errors } = await runSfUploads(files, (f, onProgress) => uploadSoundfont(f, convertSf2.value, undefined, onProgress))
+  await refreshSf()
+  if (results.some((r) => r && r.converting)) pollJobs() // background jobs started — show their progress
+  if (errors.length) alert(errors.join('\n'))
 }
 async function onDeleteSf(name) {
   const target = name || sf.value.selected
@@ -146,8 +144,11 @@ onUnmounted(() => poll && clearInterval(poll))
           </select>
           <span v-else class="muted">no GM soundfont installed</span>
           <label class="btn" :class="{ busy: sfBusy }">Upload .sf2/.sf3/.dls
-            <input type="file" accept=".sf2,.sf3,.dls" @change="onUploadSf" hidden />
+            <input type="file" accept=".sf2,.sf3,.dls" multiple :disabled="sfBusy" @change="onUploadSf" hidden />
           </label>
+        </div>
+        <div class="row upchips" v-if="sfUploads.length">
+          <UploadChip v-for="u in sfUploads" :key="u.id" :name="u.name" :pct="u.pct" :phase="u.phase" />
         </div>
         <label class="chk"><input type="checkbox" v-model="convertSf2" />
           Compress uploaded .sf2 to .sf3 (Ogg Vorbis — much smaller; runs in the background)</label>

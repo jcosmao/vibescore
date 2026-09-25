@@ -4,6 +4,7 @@ import ChordDiagram from './ChordDiagram.vue'
 import SongNote from './SongNote.vue'
 import VideoPanel from './VideoPanel.vue'
 import Knob from './Knob.vue'
+import UploadChip from './UploadChip.vue'
 import { EQ_BANDS, EQ_RANGE } from '../playback/engine.js'
 import TabView from './TabView.vue'
 import TabTrackStrip from './TabTrackStrip.vue'
@@ -1150,12 +1151,8 @@ function tokenizeRow(row) {
       <input type="file" accept="audio/*,.ogx,.mogg,.mid,.midi,audio/midi" multiple @change="onLoadTrack" :disabled="!cw || upload.active" hidden />
     </label>
     <!-- upload / server-side processing (multitrack split) in progress -->
-    <span v-if="upload.active" class="upchip" :title="upload.name">
-      <span class="upspin" />
-      <span v-if="upload.count > 1" class="upn">{{ upload.idx }}/{{ upload.count }}</span>
-      <span class="upname">{{ upload.name }}</span>
-      <span class="upst">{{ upload.phase === 'upload' ? upload.pct + '%' : 'processing...' }}</span>
-    </span>
+    <UploadChip v-if="upload.active" :name="upload.name" :pct="upload.pct" :phase="upload.phase"
+      :idx="upload.idx" :count="upload.count" />
     <span v-if="meta.has_tab" class="segtoggle seg-view" title="View">
       <button :class="{ on: !tabMode }" @click="tabMode && toggleTab()">♪ Chords</button>
       <button :class="{ on: tabMode }" :disabled="transposeNow !== 0" :title="tabToggleTitle"
@@ -2202,19 +2199,6 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .playbar .loadtrack.ico { display: inline-flex; align-items: center; justify-content: center; padding: 5px; color: var(--muted); border: 1px solid transparent; border-radius: 7px; }
 .playbar .loadtrack.ico:hover { color: var(--fg); background: var(--border); }
 .playbar .loadtrack.ico svg { width: 18px; height: 18px; display: block; }
-.playbar .upchip {
-  display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 260px;
-  padding: 3px 9px; border: 1px solid var(--accent); border-radius: 7px;
-  font-size: 12px; color: var(--fg); font-variant-numeric: tabular-nums;
-}
-.playbar .upchip .upname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.playbar .upchip .upn, .playbar .upchip .upst { flex: none; color: var(--muted); }
-.playbar .upchip .upspin {
-  flex: none; width: 10px; height: 10px; border-radius: 50%;
-  border: 2px solid var(--accent); border-right-color: transparent;
-  animation: upspin .8s linear infinite;
-}
-@keyframes upspin { to { transform: rotate(360deg); } }
 .midi-badge { font-size: 10px; font-weight: 700; letter-spacing: .5px; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; }
 .midi-err { color: #e2555a; font-size: 12px; }
 /* on/off toggle button (humanizer) */

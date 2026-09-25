@@ -61,6 +61,26 @@ function postForm(url, msg, fields) {
   for (const [k, v] of Object.entries(fields)) if (v != null) fd.append(k, v)
   return getJSON(url, msg, { method: 'POST', body: fd })
 }
+// Same as postForm, over XHR because fetch reports no upload progress.
+// onProgress(fraction) runs while the body is sent; at 1 the server is still
+// working (storing, splitting a multitrack). Errors carry the server's message.
+function xhrUpload(url, msg, fields, onProgress) {
+  const fd = new FormData()
+  for (const [k, v] of Object.entries(fields)) if (v != null) fd.append(k, v)
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest()
+    x.open('POST', url)
+    if (onProgress) x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total) }
+    x.onload = () => {
+      let body = null
+      try { body = JSON.parse(x.responseText) } catch { /* non-JSON error page */ }
+      if (x.status >= 200 && x.status < 300) resolve(body)
+      else reject(new Error(msg + ': ' + x.status + (body && body.message ? ' - ' + body.message : '')))
+    }
+    x.onerror = () => reject(new Error(msg + ': network error'))
+    x.send(fd)
+  })
+}
 const songUrl = (id) => '/api/songs/' + encodeURIComponent(id)
 
 export function searchSongs(params) {
@@ -295,26 +315,8 @@ export async function deleteVideo(id, vid) {
   await call(songUrl(id) + '/videos/' + encodeURIComponent(vid), 'video delete failed', { method: 'DELETE' })
 }
 
-// XHR, not fetch: fetch reports no upload progress. onProgress(fraction) runs
-// while the body is sent; once it reaches 1 the server is still processing
-// (a multitrack file is split into stems there, which takes seconds).
 export function addBackingTrack(id, file, name, onProgress) {
-  const fd = new FormData()
-  fd.append('file', file)
-  if (name) fd.append('name', name)
-  return new Promise((resolve, reject) => {
-    const x = new XMLHttpRequest()
-    x.open('POST', songUrl(id) + '/backing/tracks')
-    if (onProgress) x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total) }
-    x.onload = () => {
-      let body = null
-      try { body = JSON.parse(x.responseText) } catch { /* non-JSON error page */ }
-      if (x.status >= 200 && x.status < 300) resolve(body)
-      else reject(new Error('upload failed: ' + x.status + (body && body.message ? ' - ' + body.message : '')))
-    }
-    x.onerror = () => reject(new Error('upload failed: network error'))
-    x.send(fd)
-  })
+  return xhrUpload(songUrl(id) + '/backing/tracks', 'upload failed', { file, name: name || null }, onProgress)
 }
 
 export async function updateBackingTrack(id, tid, patch) {
@@ -426,12 +428,12 @@ export function selectSoundfont(name) {
 // convert: compress .sf2 -> .sf3 in the background. quality is the libvorbis
 // -q:a used for that pass (-1..10, higher = better and bigger); ignored when
 // convert is false or the upload is not an .sf2.
-export function uploadSoundfont(file, convert = true, quality) {
-  return postForm('/api/soundfont/upload', 'soundfont upload failed', {
+export function uploadSoundfont(file, convert = true, quality, onProgress) {
+  return xhrUpload('/api/soundfont/upload', 'soundfont upload failed', {
     file,
     convert: convert ? '1' : '0',
     quality: quality == null ? null : String(quality),
-  }) // { files, selected, converting }
+  }, onProgress) // { files, selected, converting }
 }
 export function soundfontJobs() {
   return getJSON('/api/soundfont/jobs', 'soundfont jobs failed') // { jobs: [{ name, state, error, started, done }] }
