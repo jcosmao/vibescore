@@ -30,7 +30,7 @@ import { SECTION_PALETTE } from '../playback/utils.js'
 import { auth } from '../auth.js'
 import {
   putAnnotation, deleteAnnotation, putChordOverride, deleteChordOverride, fetchTab, getPublicTab,
-  requestPromote, cancelPromote, sfProgress, publishSong, setTrackPublished,
+  requestPromote, cancelPromote, sfLoads, publishSong, setTrackPublished,
 } from '../api.js'
 
 // Renders the converted song JSON like reference/viewer.html: a chord-diagram
@@ -1129,10 +1129,13 @@ function tokenizeRow(row) {
     <!-- loading/error feedback that works on EVERY viewport (the config panels
          carrying midiErr are desktop-only): soundfont download progress on the
          first MIDI play (50MB+ takes a while on a phone) + engine errors -->
-    <div class="sfnote" v-if="midiErr || (source === 'midi' && (sfProgress.active || midiBoot.stage))">
+    <div class="sfnote" v-if="midiErr || (source === 'midi' && (sfLoads.length || midiBoot.stage))">
       <span v-if="midiErr" class="sferr">⚠ {{ midiErr }}</span>
-      <span v-else-if="sfProgress.active">Chargement du soundfont… {{ (sfProgress.loaded / 1048576).toFixed(1) }}<template v-if="sfProgress.total"> / {{ (sfProgress.total / 1048576).toFixed(0) }}</template> MB</span>
-      <span v-else>Démarrage du synthé… ({{ midiBoot.stage }})</span>
+      <template v-else>
+        <UploadChip v-for="l in sfLoads" :key="l.id" :name="l.name" :pct="l.total ? Math.round(l.loaded / l.total * 100) : 0"
+          :status="l.total ? '' : (l.loaded / 1048576).toFixed(1) + ' MB'" />
+        <UploadChip v-if="midiBoot.stage && !sfLoads.length" name="synth" :status="midiBoot.stage + '...'" />
+      </template>
     </div>
     <!-- top row, section 1: source + view selectors -->
     <span class="segtoggle seg-src" title="Playback source">
@@ -1761,7 +1764,7 @@ function tokenizeRow(row) {
 /* transport loading/error note — FIRST line of the bar. The bar is anchored to
    the viewport bottom, so a top line appearing/disappearing never moves the
    play row (which sits at the bottom) under a finger. */
-.sfnote { flex-basis: 100%; order: -1; font-size: 12px; color: var(--muted); padding-bottom: 2px; }
+.sfnote { flex-basis: 100%; order: -1; font-size: 12px; color: var(--muted); padding-bottom: 2px; display: flex; flex-wrap: wrap; gap: 6px; }
 .sfnote .sferr { color: #e2555a; }
 
 /* admin "defaults…" opener in the panel titles */

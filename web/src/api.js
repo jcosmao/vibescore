@@ -1,15 +1,18 @@
 // Thin wrappers over the Go API.
 import { reactive } from 'vue'
 
-// Live download progress of the big soundfont fetches. On a phone the 50MB+
-// file takes long enough that Play looked dead — the transport shows this.
-export const sfProgress = reactive({ loaded: 0, total: 0, active: false })
-async function readWithProgress(r) {
+// Live download progress of the big soundfont fetches, one entry per font in
+// flight ({ id, name, loaded, total }): several download in parallel (the main
+// font + the song's per-channel fonts). On a phone a 50MB+ file takes long
+// enough that Play looked dead — the transport shows these.
+export const sfLoads = reactive([])
+let sfLoadSeq = 0
+async function readWithProgress(r, name) {
   const total = Number(r.headers.get('Content-Length')) || 0
   if (!r.body || !r.body.getReader) return r.arrayBuffer()
-  sfProgress.active = true
-  sfProgress.loaded = 0
-  sfProgress.total = total
+  const id = ++sfLoadSeq
+  sfLoads.push({ id, name, loaded: 0, total })
+  const entry = sfLoads[sfLoads.length - 1] // the reactive proxy, so updates render
   try {
     const reader = r.body.getReader()
     const chunks = []
@@ -17,14 +20,15 @@ async function readWithProgress(r) {
       const { done, value } = await reader.read()
       if (done) break
       chunks.push(value)
-      sfProgress.loaded += value.byteLength
+      entry.loaded += value.byteLength
     }
-    const out = new Uint8Array(sfProgress.loaded)
+    const out = new Uint8Array(entry.loaded)
     let off = 0
     for (const c of chunks) { out.set(c, off); off += c.byteLength }
     return out.buffer
   } finally {
-    sfProgress.active = false
+    const i = sfLoads.findIndex((e) => e.id === id)
+    if (i >= 0) sfLoads.splice(i, 1)
   }
 }
 
@@ -191,7 +195,7 @@ function cachedBuffer(cache, name, url) {
     const load = (async () => {
       const hit = await diskCacheGet(url)
       if (hit) return hit
-      const buf = await readWithProgress(await call(url, 'soundfont fetch failed'))
+      const buf = await readWithProgress(await call(url, 'soundfont fetch failed'), name)
       diskCachePut(url, buf) // not awaited: playback must not wait on the write
       return buf
     })().catch((e) => {
@@ -443,11 +447,10 @@ export function deleteSoundfont(name) {
 }
 // Fetch the SELECTED soundfont's bytes (see cachedBuffer). Refetches if the
 // default changes. Call prefetchSoundfont() at app start to warm it.
-const sf2Cache = new Map()
 export async function fetchSoundfont() {
   const info = await soundfontInfo()
   if (!info.selected) throw new Error('no soundfont installed')
-  return cachedBuffer(sf2Cache, info.selected, soundfontFileUrl(info.selected))
+  return fetchSoundfontByName(info.selected)
 }
 export function prefetchSoundfont() { fetchSoundfont().catch(() => { /* none yet */ }) }
 
@@ -462,8 +465,9 @@ export function soundfontPresets(name) {
   }
   return presetCache.get(name)
 }
-// Fetch ANY soundfont's bytes by name (for loading it as a secondary bank),
-// cached by name like fetchSoundfont().
+// Fetch ANY soundfont's bytes by name (for loading it as a secondary bank).
+// One cache with fetchSoundfont(), so a font that is both the default and a
+// channel's font downloads once.
 const sfByName = new Map()
 export function fetchSoundfontByName(name) {
   return cachedBuffer(sfByName, name, soundfontFileUrl(name))

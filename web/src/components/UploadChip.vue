@@ -1,13 +1,15 @@
 <script setup>
 // One in-flight upload: spinner, optional "2/3" batch position, file name, then
 // the percentage sent, then "processing..." while the server works on it.
-// Shared by the song sheet (backing tracks) and the soundfont admin views.
+// Shared by the song sheet (backing tracks, soundfont downloads on MIDI play)
+// and the soundfont admin views.
 defineProps({
   name: { type: String, required: true },
   pct: { type: Number, default: 0 },
   phase: { type: String, default: 'upload' }, // 'upload' | 'process'
   idx: { type: Number, default: 0 },
   count: { type: Number, default: 0 },
+  status: { type: String, default: '' }, // replaces the percent / processing text
 })
 </script>
 
@@ -16,7 +18,7 @@ defineProps({
     <span class="upspin" />
     <span v-if="count > 1" class="upn">{{ idx }}/{{ count }}</span>
     <span class="upname">{{ name }}</span>
-    <span class="upst">{{ phase === 'upload' ? pct + '%' : 'processing...' }}</span>
+    <span class="upst">{{ status || (phase === 'upload' ? pct + '%' : 'processing...') }}</span>
   </span>
 </template>
 

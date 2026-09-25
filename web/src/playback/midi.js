@@ -605,10 +605,13 @@ export function createMidi(pb) {
       const f = midiPatch[g] && midiPatch[g].font
       if (f && f !== soundfontSel.value) needed.add(f)
     }
+    // download in parallel, then add one at a time (each add resets the synth)
+    const missing = [...needed].filter((f) => !pb.midiPlayer.hasFont(f))
+    const bufs = await Promise.all(missing.map((f) => fetchSoundfontByName(f).catch(() => null)))
     let loaded = false
-    for (const f of needed) {
-      if (pb.midiPlayer.hasFont(f)) continue
-      try { await pb.midiPlayer.addFont(f, await fetchSoundfontByName(f)); loaded = true } catch { /* skip */ }
+    for (const [i, f] of missing.entries()) {
+      if (!bufs[i]) continue
+      try { await pb.midiPlayer.addFont(f, bufs[i]); loaded = true } catch { /* skip */ }
     }
     return loaded
   }
@@ -708,6 +711,12 @@ export function createMidi(pb) {
     try {
       pb.ensureCtx()
       try { await pb.actx.resume() } catch { /* ignore */ }
+      // start the song's per-channel fonts downloading alongside the main one;
+      // ensureFonts picks up the same in-flight fetches once the player exists
+      if (!pb.pubTok) {
+        const ch = (pb.props.song && pb.props.song.midi_mix && pb.props.song.midi_mix.ch) || {}
+        for (const c of Object.values(ch)) if (c && c.op && c.op.f) fetchSoundfontByName(c.op.f).catch(() => { /* retried by ensureFonts */ })
+      }
       const [sf2Buf, midiBuf] = await Promise.all([
         pb.pubTok ? fetchPublicSoundfont() : fetchSoundfont(),
         fetch(pb.pubTok ? publicMidiUrl(pb.pubTok) : songMidiUrl(pb.props.songId)).then((r) => {
