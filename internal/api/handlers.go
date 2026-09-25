@@ -5,6 +5,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -24,6 +25,7 @@ import (
 	"vibescore/internal/gpx"
 	"vibescore/internal/index"
 	"vibescore/internal/midi"
+	"vibescore/internal/multitrack"
 	"vibescore/internal/soundfont"
 	"vibescore/internal/store"
 )
@@ -36,7 +38,8 @@ type Server struct {
 	backingDir   string // where uploaded backing tracks are stored
 	soundfontDir string // dir of uploadable .sf2/.sf3 soundfonts (on the data PVC)
 	mscore       string // MuseScore binary for .gp/.gpx -> .mid generation ("" = off)
-	ffmpeg       string // ffmpeg binary, used to encode .sf2 -> .sf3 samples ("" = off)
+	ffmpeg       string // ffmpeg binary: .sf2 -> .sf3 samples, multitrack split ("" = off)
+	ffprobe      string // ffprobe binary: channel count of uploaded backing audio ("" = no split)
 	auth         AuthConfig
 
 	reindex reindexState
@@ -157,7 +160,14 @@ func New(st *store.Store, root, uploadsDir, backingDir, soundfontDir, mscore str
 	} else {
 		log.Printf("soundfont: sf2->sf3 compression enabled (%s)", ffmpeg)
 	}
-	return &Server{st: st, root: root, uploadsDir: uploadsDir, backingDir: backingDir, soundfontDir: soundfontDir, mscore: mscore, ffmpeg: ffmpeg, auth: auth}
+	// multichannel backing uploads (.mogg/.ogx stems) are split with ffmpeg;
+	// ffprobe tells them apart from plain mono/stereo files.
+	ffprobe, err := exec.LookPath("ffprobe")
+	if err != nil || ffmpeg == "" {
+		log.Printf("backing: ffmpeg/ffprobe not found; multitrack uploads not split")
+		ffprobe = ""
+	}
+	return &Server{st: st, root: root, uploadsDir: uploadsDir, backingDir: backingDir, soundfontDir: soundfontDir, mscore: mscore, ffmpeg: ffmpeg, ffprobe: ffprobe, auth: auth}
 }
 
 // Register mounts the API routes under /api on e.
@@ -603,12 +613,17 @@ func (s *Server) downloadSong(c echo.Context) error {
 // Without the whitelist an upload named ".html"/".js" would be served as such
 // from the app's own origin — same-origin script the CSP happily allows.
 var audioExts = map[string]bool{
-	".mp3": true, ".ogg": true, ".oga": true, ".wav": true, ".flac": true,
+	".mp3": true, ".ogg": true, ".oga": true, ".ogx": true, ".wav": true, ".flac": true,
 	".m4a": true, ".aac": true, ".opus": true, ".weba": true, ".webm": true,
 }
 
 // addBackingTrack stores an uploaded audio file as a new backing track (stem)
 // for the song. The optional "name" form field labels it (e.g. bass, drums).
+//
+// A file with more than two channels (a Rock Band style multitrack) is split
+// into one stem per instrument instead, see internal/multitrack; the response
+// is then the list of created tracks. A .mogg is always unwrapped first (its
+// header stripped) since browsers cannot decode it as-is.
 func (s *Server) addBackingTrack(c echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
@@ -629,36 +644,97 @@ func (s *Server) addBackingTrack(c echo.Context) error {
 	if ext == "" {
 		ext = ".mp3"
 	}
-	if !audioExts[ext] {
+	mogg := ext == ".mogg"
+	if !audioExts[ext] && !mogg {
 		return echo.NewHTTPError(http.StatusBadRequest, "unsupported audio format")
+	}
+	if mogg && s.ffprobe == "" {
+		return echo.NewHTTPError(http.StatusServiceUnavailable, ".mogg needs ffmpeg on the server")
 	}
 	src, err := fh.Open()
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
 	defer src.Close()
-	tid, err := s.st.AddBackingTrack(id, name, "", identityFromCtx(c).owner())
+	tmp, err := os.CreateTemp(s.backingDir, "upload-*.tmp")
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
-	// File name embeds song+track id so multiple stems never collide on disk.
-	fname := strconv.FormatInt(id, 10) + "-" + strconv.FormatInt(tid, 10) + ext
-	dst, err := os.Create(filepath.Join(s.backingDir, fname)) // #nosec G304 -- fname is "<songID>-<trackID><ext>" built from numeric ids, scoped under backingDir
+	defer func() { _ = os.Remove(tmp.Name()) }() // renamed away on success; no-op then
+	if mogg {
+		ext = ".ogg"
+		err = multitrack.StripMogg(src, tmp)
+	} else {
+		_, err = io.Copy(tmp, src)
+	}
+	tmp.Close()
+	if errors.Is(err, multitrack.ErrEncryptedMogg) {
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	}
 	if err != nil {
-		_ = s.st.DeleteBackingTrack(tid)
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
-	if _, err := io.Copy(dst, src); err != nil {
-		dst.Close()
-		_ = s.st.DeleteBackingTrack(tid)
-		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	owner := identityFromCtx(c).owner()
+
+	n := 0
+	if s.ffprobe != "" {
+		n, _ = multitrack.Channels(s.ffprobe, tmp.Name()) // unreadable -> stored as-is, like before
 	}
-	dst.Close()
+	if n <= 2 {
+		t, err := s.storeBackingFile(id, name, owner, tmp.Name(), ext)
+		if err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+		}
+		return c.JSON(http.StatusOK, t)
+	}
+
+	st, err := multitrack.Analyze(s.ffmpeg, tmp.Name(), n)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "multitrack: "+err.Error())
+	}
+	groups := multitrack.Group(st)
+	if len(groups) == 0 {
+		return echo.NewHTTPError(http.StatusBadRequest, "multitrack: every channel is silent")
+	}
+	outs := make([]string, len(groups))
+	for i := range groups {
+		outs[i] = fmt.Sprintf("%s-%d.m4a", strings.TrimSuffix(tmp.Name(), ".tmp"), i)
+	}
+	defer func() {
+		for _, o := range outs {
+			_ = os.Remove(o)
+		}
+	}()
+	if err := multitrack.Split(s.ffmpeg, tmp.Name(), groups, outs); err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "multitrack: "+err.Error())
+	}
+	created := make([]store.BackingTrack, 0, len(groups))
+	for i, g := range groups {
+		t, err := s.storeBackingFile(id, name+" "+multitrack.Name(g), owner, outs[i], ".m4a")
+		if err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+		}
+		created = append(created, t)
+	}
+	return c.JSON(http.StatusOK, created)
+}
+
+// storeBackingFile registers a backing track row and moves the audio at path
+// into backingDir under "<songID>-<trackID><ext>", so stems never collide.
+func (s *Server) storeBackingFile(songID int64, name, owner, path, ext string) (store.BackingTrack, error) {
+	tid, err := s.st.AddBackingTrack(songID, name, "", owner)
+	if err != nil {
+		return store.BackingTrack{}, err
+	}
+	fname := strconv.FormatInt(songID, 10) + "-" + strconv.FormatInt(tid, 10) + ext
+	if err := os.Rename(path, filepath.Join(s.backingDir, fname)); err != nil {
+		_ = s.st.DeleteBackingTrack(tid)
+		return store.BackingTrack{}, err
+	}
 	if err := s.st.SetBackingTrackFilename(tid, fname); err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+		return store.BackingTrack{}, err
 	}
-	t, _ := s.st.GetBackingTrack(tid)
-	return c.JSON(http.StatusOK, t)
+	return s.st.GetBackingTrack(tid)
 }
 
 // ownsTrack reports whether the caller may modify/delete a backing track. Admins

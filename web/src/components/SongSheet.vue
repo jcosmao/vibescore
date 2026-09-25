@@ -1147,7 +1147,7 @@ function tokenizeRow(row) {
         <line x1="4" y1="10" x2="4" y2="14" /><line x1="9" y1="5" x2="9" y2="19" />
         <line x1="14" y1="8" x2="14" y2="16" /><line x1="19" y1="3" x2="19" y2="21" />
       </svg>
-      <input type="file" accept="audio/*,.mid,.midi,audio/midi" multiple @change="onLoadTrack" :disabled="!cw" hidden />
+      <input type="file" accept="audio/*,.ogx,.mogg,.mid,.midi,audio/midi" multiple @change="onLoadTrack" :disabled="!cw" hidden />
     </label>
     <span v-if="meta.has_tab" class="segtoggle seg-view" title="View">
       <button :class="{ on: !tabMode }" @click="tabMode && toggleTab()">♪ Chords</button>
@@ -1486,7 +1486,7 @@ function tokenizeRow(row) {
         <svg class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <path d="M2 12c2-5.5 4-5.5 6 0s4 5.5 6 0 4-5.5 6 0" />
         </svg> Sync</button>
-      <label class="loadtrack repl" :class="{ disabled: !cw }">+ Add track / MIDI<input type="file" accept="audio/*,.mid,.midi,audio/midi" multiple @change="onLoadTrack" :disabled="!cw" hidden /></label>
+      <label class="loadtrack repl" :class="{ disabled: !cw }">+ Add track / MIDI<input type="file" accept="audio/*,.ogx,.mogg,.mid,.midi,audio/midi" multiple @change="onLoadTrack" :disabled="!cw" hidden /></label>
     </div>
     </div>
     <div class="markers" v-if="syncEditOpen">
