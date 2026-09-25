@@ -1561,14 +1561,6 @@ function tokenizeRow(row) {
   <div class="section" :class="{ 'sheet-current': isCurrent }" v-for="(sec, si) in view.sections" :key="si">
     <h2>
       {{ sec.name }} <span class="muted">(bar {{ sec.start_bar }})</span>
-      <button
-        v-if="songId != null && hasBacking && source === 'track'"
-        class="sec-mark"
-        :class="{ marked: markers[sec.start_bar] != null }"
-        :disabled="!cw"
-        :title="cw ? 'Mark this section at the current audio time' : 'Read-only access'"
-        @click="markSection(sec.start_bar)"
-      >⏺ {{ markers[sec.start_bar] != null ? fmtTime(markers[sec.start_bar] / speed) : 'mark' }}</button>
     </h2>
     <div class="secrow" :style="{ '--gridw': (gridShare * 100) + '%' }">
       <div
@@ -2052,25 +2044,15 @@ h3.fold.open .caret { transform: rotate(90deg); }
    same bar just read as noise. */
 .bar.pick { cursor: pointer; user-select: none; }
 .bar.pick:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
-/* loop region (committed) + live drag selection */
+/* loop region (committed) + live drag selection: tint + yellow ring; the red
+   .playing ring wins on the bar being played */
 .bar.loop { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .bar.loopsel { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.bar.loop:not(.playing), .bar.loopsel:not(.playing) { outline: 2px solid var(--accent); outline-offset: 1px; }
 .linkbtn {
   background: none; border: none; padding: 0; margin-left: 4px;
   color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline;
 }
-
-/* per-section "mark audio time" button, lives in the section header */
-.section h2 .sec-mark {
-  font-size: 11px; text-transform: none; letter-spacing: 0; font-weight: 500;
-  padding: 2px 8px; margin-left: 8px; vertical-align: middle; cursor: pointer;
-  color: var(--muted); background: transparent;
-  border: 1px solid var(--border); border-radius: 7px;
-  font-variant-numeric: tabular-nums;
-}
-.section h2 .sec-mark:hover:not(:disabled) { color: var(--fg); background: var(--border); }
-.section h2 .sec-mark:disabled { opacity: .4; cursor: not-allowed; }
-.section h2 .sec-mark.marked { color: var(--accent); border-color: var(--accent); }
 
 /* the whole transport (bar + open config panels) sticks together below the
    app header, so the panel stays attached to the floating bar while scrolling. */
