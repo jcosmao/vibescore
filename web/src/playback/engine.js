@@ -1,11 +1,31 @@
+import { reactive, watch } from 'vue'
 import { makeSafetyCurve } from './utils.js'
 import { coarsePointer, lightAudio } from '../device.js'
+
+// Master EQ bands: low shelf, three peaks, high shelf. Gains in dB.
+export const EQ_BANDS = [
+  { type: 'lowshelf', freq: 80, label: '80' },
+  { type: 'peaking', freq: 250, label: '250' },
+  { type: 'peaking', freq: 1000, label: '1k' },
+  { type: 'peaking', freq: 4000, label: '4k' },
+  { type: 'highshelf', freq: 10000, label: '10k' },
+]
+export const EQ_RANGE = 12
+
+function loadEq() {
+  try {
+    const d = JSON.parse(localStorage.getItem('masterEq'))
+    if (d && Array.isArray(d.gains) && d.gains.length === EQ_BANDS.length) return { on: !!d.on, gains: d.gains.map(Number) }
+  } catch { /* storage blocked or bad JSON */ }
+  return { on: false, gains: EQ_BANDS.map(() => 0) }
+}
 
 // The shared Web Audio engine: one AudioContext and the single final safety bus
 // EVERY sound passes through before the hardware:
 //   backing stems -> masterGain ┐
-//   MIDI mix (its own chain)    ├─> masterLimiter -> safetyClip -> destination
-//   metronome + count-in        ┘
+//   MIDI mix (its own chain)    ├─> masterEq ┐
+//   MP3 overrides (ovrBus)      ┘            ├─> masterLimiter -> safetyClip -> destination
+//   metronome + count-in  ───────────────────┘
 // Without this, the MIDI mix, the metronome clicks and the backing stems each
 // reached actx.destination on their own path and summed past 1.0 there, hard-
 // clipping in the hardware mixer (the "saturé" distortion). Routing them all
@@ -13,8 +33,22 @@ import { coarsePointer, lightAudio } from '../device.js'
 // metronome/count-in tap the limiter POST masterGain, so master-mute still
 // leaves the clicks audible.
 //
-// Owns the pb fields: actx, masterGain, masterLimiter, safetyClip.
+// The master EQ sits ahead of the limiter so its boosts are caught by it; the
+// clicks bypass it and stay crisp whatever the EQ does. Settings are global
+// (per browser), meant to correct the listening setup, not a song.
+//
+// Owns the pb fields: actx, masterGain, masterIn, masterLimiter, safetyClip.
 export function createEngine(pb) {
+  const masterEq = reactive(loadEq())
+  let eqNodes = []
+  function applyEq() {
+    eqNodes.forEach((f, i) => { f.gain.value = masterEq.on ? masterEq.gains[i] : 0 })
+  }
+  watch(masterEq, () => {
+    applyEq()
+    try { localStorage.setItem('masterEq', JSON.stringify(masterEq)) } catch { /* storage blocked */ }
+  }, { deep: true })
+
   function ensureCtx() {
     if (!pb.actx) {
       // Native context for backing + MIDI (spessasynth) + clicks. NOT Tone's
@@ -49,11 +83,22 @@ export function createEngine(pb) {
       pb.safetyClip.oversample = lightAudio ? 'none' : '4x'
       pb.masterLimiter.connect(pb.safetyClip)
       pb.safetyClip.connect(pb.actx.destination)
+      eqNodes = EQ_BANDS.map((b) => {
+        const f = pb.actx.createBiquadFilter()
+        f.type = b.type
+        f.frequency.value = b.freq
+        if (b.type === 'peaking') f.Q.value = 1
+        return f
+      })
+      eqNodes.reduce((a, b) => a.connect(b)).connect(pb.masterLimiter)
+      pb.masterIn = eqNodes[0]
+      applyEq()
       pb.masterGain = pb.actx.createGain()
-      pb.masterGain.connect(pb.masterLimiter) // backing stems sum here, then the brickwall
+      pb.masterGain.connect(pb.masterIn) // backing stems sum here, then EQ + brickwall
     }
     return pb.actx
   }
+  function resetEq() { masterEq.gains = EQ_BANDS.map(() => 0) }
 
   // Create AND start the context from inside the user gesture. Mobile browsers
   // hand back a SUSPENDED context unless it is created and resumed while a real
@@ -84,5 +129,5 @@ export function createEngine(pb) {
     }
     return ctx
   }
-  return { ensureCtx, unlockCtx }
+  return { ensureCtx, unlockCtx, masterEq, resetEq }
 }

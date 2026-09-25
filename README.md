@@ -26,7 +26,7 @@ aligned above the lyrics — all colored by scale degree.
   per-note interval coloring, and a rhythm lane spelling note values.
 - **Playback**: synth bass, a backing track synced to the bar grid,
   metronome, auto-scroll, a floating transport with waveform seek and
-  looping, karaoke lyric highlighting, transposition.
+  looping, a 5-band master EQ, karaoke lyric highlighting, transposition.
 - **App-wide player and playlist**: playback survives navigation; a
   persistent player bar and playlist popover manage the queue.
 - **In-browser MIDI synth** (SpessaSynth): upload `.sf2`/`.sf3`/`.dls`

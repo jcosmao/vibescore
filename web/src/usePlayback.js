@@ -56,7 +56,7 @@ export function usePlayback({ props, view, meta, emit }) {
     // stops the dropdown flicker.
     fxEditing: ref(false),
     // engine-owned Web Audio nodes (see playback/engine.js)
-    actx: null, masterGain: null, masterLimiter: null, safetyClip: null,
+    actx: null, masterGain: null, masterIn: null, masterLimiter: null, safetyClip: null,
     // cross-module playback state
     usingBacking: false,   // backing stems engaged (playing or paused mid-song)
     usingMidi: false,      // MIDI sequencer engaged
@@ -464,7 +464,7 @@ export function usePlayback({ props, view, meta, emit }) {
     pb.stopClicks()
     if (pb.actx) {
       pb.actx.close().catch(() => {})
-      pb.actx = null; pb.masterGain = null; pb.masterLimiter = null; pb.safetyClip = null
+      pb.actx = null; pb.masterGain = null; pb.masterIn = null; pb.masterLimiter = null; pb.safetyClip = null
       pb.ovrBus = null; pb.ovrGains.clear()
     }
     window.removeEventListener('keydown', onKey)
@@ -537,6 +537,7 @@ export function usePlayback({ props, view, meta, emit }) {
     livePosIndex,
     gmInstruments: GM_NAMES,
     midiFx: pb.midiFx, // master mastering: gain / reverb / chorus
+    masterEq: pb.masterEq, resetEq: pb.resetEq, // global 5-band master EQ
     // transport actions
     togglePlay, restart, onBarClick, navBar, navSection,
     // song swap (global player): point the engine at a new current song

@@ -35,7 +35,7 @@ export function createOverrides(pb) {
     if (!pb.ovrBus) {
       pb.ovrBus = pb.ensureCtx().createGain()
       pb.ovrBus.gain.value = pb.midiFx.gain
-      pb.ovrBus.connect(pb.masterLimiter)
+      pb.ovrBus.connect(pb.masterIn)
     }
     return pb.ovrBus
   }

@@ -718,7 +718,7 @@ export function createMidi(pb) {
           return r.arrayBuffer()
         }),
       ])
-      // Feed the shared final limiter (not actx.destination) so the MIDI mix sums
+      // Feed the master EQ + shared final limiter (not actx.destination) so the MIDI mix sums
       // with the metronome through one brickwall instead of clipping the hardware.
       // Watchdog: any synth-boot step can hang forever with NO error (dead
       // worklet, out-of-memory soundbank parse on a phone) — fail loudly with
@@ -729,7 +729,7 @@ export function createMidi(pb) {
           'synthé bloqué à l\'étape "' + (midiBoot.stage || 'boot') + '" (45s) — recharge la page, ou essaie un soundfont plus léger')), 45000)
       })
       try {
-        pb.midiPlayer = await Promise.race([createMidiPlayer(midiBuf, sf2Buf, pb.actx, pb.masterLimiter), stuck])
+        pb.midiPlayer = await Promise.race([createMidiPlayer(midiBuf, sf2Buf, pb.actx, pb.masterIn), stuck])
       } finally {
         clearTimeout(watchdog)
         midiBoot.stage = ''

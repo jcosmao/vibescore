@@ -4,6 +4,7 @@ import ChordDiagram from './ChordDiagram.vue'
 import SongNote from './SongNote.vue'
 import VideoPanel from './VideoPanel.vue'
 import Knob from './Knob.vue'
+import { EQ_BANDS, EQ_RANGE } from '../playback/engine.js'
 import TabView from './TabView.vue'
 import TabTrackStrip from './TabTrackStrip.vue'
 import SyncEditor from './SyncEditor.vue'
@@ -431,7 +432,7 @@ const {
   trackName, trackVol, trackMuted, setTrackVolume, toggleTrackMuted, renameTrack,
   trackSolo, toggleTrackSolo, trackLevels,
   moveTrack, colorFor,
-  masterVol, masterMuted, setMasterVolume, toggleMasterMuted,
+  masterVol, masterMuted, setMasterVolume, toggleMasterMuted, masterEq, resetEq,
   masterDur, masterCur, seekMaster,
   speed, setSpeed, tabs, activeVariant, selectVariant, addVariant, removeVariant,
   onLoadTrack, removeTrack, markSection, clearMarker, setMarker,
@@ -472,6 +473,7 @@ const tabSettleIdx = computed(() => (playingHere.value ? -1 : (isCurrent.value ?
 const tabMode = ref(false)
 // phone: the bar shows only the essentials; this reveals the secondary controls
 const mobExtra = ref(false)
+const eqOpen = ref(false)
 const tabData = ref(null)
 const tabSelected = ref([])   // indices of tracks shown on the staff (multi-select)
 const tabLoading = ref(false)
@@ -1251,6 +1253,14 @@ function tokenizeRow(row) {
         </IconToggle>
       </span>
       <span class="vsep"></span>
+      <span class="mrgroup">
+        <IconToggle :on="eqOpen" :class="{ eqlive: masterEq.on }" title="Master EQ" @click="eqOpen = !eqOpen">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" /><line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" /><line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" /><line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" />
+          </svg>
+        </IconToggle>
+      </span>
+      <span class="vsep"></span>
       <div class="mr-play">
         <button class="mrbtn" :class="{ on: songMuted }" @click="toggleSongMuted"
           :title="songMuted ? 'Unmute' : 'Mute'" aria-label="Mute">
@@ -1283,6 +1293,18 @@ function tokenizeRow(row) {
     <div class="secstrip metrorow" v-if="metronome">
       <span class="mrlabel muted small">Metronome</span>
       <MetronomeSettings v-model:vol="metroVol" :clicks="clicks" @cycle="cycleClick" />
+    </div>
+    <div class="secstrip eqrow" v-if="eqOpen">
+      <span class="mrlabel muted small">Master EQ</span>
+      <button class="eqon" :class="{ on: masterEq.on }" @click="masterEq.on = !masterEq.on"
+        :title="masterEq.on ? 'Bypass the EQ' : 'Enable the EQ'">{{ masterEq.on ? 'On' : 'Off' }}</button>
+      <span v-for="(b, i) in EQ_BANDS" :key="b.freq" class="eqband" :class="{ off: !masterEq.on }">
+        <Knob :model-value="masterEq.gains[i]" @update:model-value="masterEq.gains[i] = Math.round($event * 2) / 2"
+          :min="-EQ_RANGE" :max="EQ_RANGE" :default="0" color="var(--accent)"
+          :title="b.label + ' Hz: ' + (masterEq.gains[i] > 0 ? '+' : '') + masterEq.gains[i] + ' dB (double-click = 0)'" />
+        <b>{{ b.label }}</b>
+      </span>
+      <button class="linkbtn" @click="resetEq" title="All bands back to 0 dB">reset</button>
     </div>
     </template>
 
@@ -1763,6 +1785,13 @@ function tokenizeRow(row) {
 .metrorow .beat.m0 { opacity: 0.4; }
 .metrorow .beat.m1 { color: var(--fg); border-color: var(--fg); }
 .metrorow .beat.m2 { color: var(--accent); border-color: var(--accent); font-weight: 700; }
+/* master EQ strip (docked above the bar, .secstrip layout) */
+.eqrow .eqband { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; }
+.eqrow .eqband b { font-size: 10px; font-weight: 500; }
+.eqrow .eqband.off { opacity: 0.45; }
+.eqrow .eqon { padding: 2px 9px; font-size: 12px; }
+.eqrow .eqon.on { background: var(--accent); color: #1a1a1a; border-color: var(--accent); font-weight: 600; }
+.masterrow .eqlive { color: var(--accent); }
 /* draft/published marker on a stem row; always present (even blank) so the
    grid columns stay aligned from row to row */
 .cfgpanel .stem .draft { font-size: 9px; text-transform: uppercase; letter-spacing: 0.04em;
