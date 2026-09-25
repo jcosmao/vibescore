@@ -868,10 +868,13 @@ export function createMidi(pb) {
     // Post-play watchdog: the synth can boot fine yet render NOTHING (a worklet
     // that loads but never processes audio — seen on mobile browsers). If the
     // sequencer clock hasn't moved a few seconds after play(), say so loudly
-    // instead of a silent, frozen cursor.
-    const t0 = midiCur.value
+    // instead of a silent, frozen cursor. Reads the sequencer's own clock, not
+    // midiCur: that one is driven by requestAnimationFrame, which the browser
+    // suspends in a hidden tab while the audio keeps playing.
+    const player = pb.midiPlayer
+    const t0 = player.currentTime
     setTimeout(() => {
-      if (pb.playing.value && pb.usingMidi && Math.abs(midiCur.value - t0) < 0.05) {
+      if (pb.playing.value && pb.usingMidi && pb.midiPlayer === player && Math.abs(player.currentTime - t0) < 0.05) {
         midiErr.value = 'le synthé tourne mais ne produit rien (worklet audio muet ?) — essaie de recharger, ou reste en source Track'
       }
     }, 5000)
