@@ -1317,6 +1317,27 @@ function tokenizeRow(row) {
 
     <!-- config panels (mixer) docked above the bar: midi or track source -->
     <template #panel>
+  <!-- phone-only: the desktop panels are too wide, so the gear opens this
+       compact track list instead (pick what plays: mute / solo) -->
+  <div class="phonetracks" v-if="hasSong && cfgOpen">
+    <template v-if="source === 'midi'">
+      <div class="ptrow" v-for="ch in midiChannels" :key="ch.g" :class="{ off: ch.muted }">
+        <span class="ptdot" :style="{ background: colorFor(ch.trackName) }" />
+        <span class="ptname">{{ ch.trackName }}</span>
+        <button class="chbtn" :class="{ on: ch.muted }" @click="toggleMidiMute(ch.g)" title="Mute">M</button>
+        <button class="chbtn" :class="{ on: ch.solo }" @click="toggleMidiSolo(ch.g)" title="Solo">S</button>
+      </div>
+      <span v-if="!midiChannels.length" class="muted">Press Play to load the MIDI tracks</span>
+    </template>
+    <template v-else>
+      <div class="ptrow" v-for="t in tracks" :key="t.id" :class="{ off: trackMuted[t.id] }">
+        <span class="ptdot" :style="{ background: colorFor(trackName[t.id]) }" />
+        <span class="ptname">{{ trackName[t.id] }}</span>
+        <button class="chbtn" :class="{ on: trackMuted[t.id] }" @click="toggleTrackMuted(t.id)" title="Mute">M</button>
+        <button class="chbtn" :class="{ on: trackSolo[t.id] }" @click="toggleTrackSolo(t.id)" title="Solo">S</button>
+      </div>
+    </template>
+  </div>
   <!-- MIDI panel — config for 'midi' source -->
   <div class="cfgpanel" v-if="hasSong && cfgOpen && source === 'midi'">
     <div class="col-title">MIDI backing
@@ -2321,6 +2342,16 @@ h3.fold.open .caret { transform: rotate(90deg); }
 }
 .chbtn:hover { color: var(--fg); }
 .chbtn.on { color: var(--fg); border-color: var(--fg); background: var(--border); }
+/* phone track list (see the max-width: 640px block) */
+.phonetracks {
+  display: none; flex-direction: column; gap: 4px; max-height: 45vh; overflow-y: auto;
+  padding: 8px 12px; background: var(--card); border-top: 1px solid var(--border); font-size: 13px;
+}
+.phonetracks .ptrow { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.phonetracks .ptrow.off .ptname { opacity: .45; }
+.phonetracks .ptdot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.phonetracks .ptname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phonetracks .chbtn { min-width: 36px; min-height: 32px; }
 .midi-mixer .mutebtn, .midi-mixer .solobtn {
   background: transparent; border: 1px solid var(--border); border-radius: 6px;
   padding: 2px 8px; color: var(--muted); cursor: pointer; font-size: 12px;
@@ -2418,10 +2449,12 @@ h3.fold.open .caret { transform: rotate(90deg); }
   .playbar .temposec .tempotabs,       /* speed snapshots */
   .playbar .morebtn,
   .playbar .queue-wrap,
-  .playbar .cfg-gear,
   .masterrow .mrgroup:not(.transportg),/* count-in · autoscroll · loop */
   .masterrow .mrbtn,                   /* mute */
   .masterrow .mrvol { display: none; }
+  /* the gear opens the compact track list, not the desktop mixer */
+  .cfgpanel { display: none; }
+  .phonetracks { display: flex; }
   .masterrow { gap: 6px 8px; padding-top: 4px; flex-wrap: wrap; }
   .masterrow .mrgroup { gap: 4px; }
   /* the seek bar drops to its own full-width line */
