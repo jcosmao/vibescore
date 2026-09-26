@@ -667,8 +667,12 @@ export function createMidi(pb) {
 
   // apply a speed factor (1 = original) to the MIDI tempo too, so tempo
   // snapshots are GLOBAL: one preset drives both the backing stems and the MIDI.
+  // Before the file is loaded midiBpm is only the 120 placeholder: scaling it
+  // would bake a wrong tempo that the build then keeps. Clear it instead, so
+  // the build derives it from pb.speed (already set by selectVariant).
   function applyMidiSpeedFactor(s) {
-    if (midiBpm.value > 0) midiTempo.value = Math.round(midiBpm.value * s)
+    if (pb.midiPlayer && midiBpm.value > 0) midiTempo.value = Math.round(midiBpm.value * s)
+    else midiTempo.value = 0
   }
 
   // Build the spessasynth player once (fetches the global sf2 + this song's .mid).
