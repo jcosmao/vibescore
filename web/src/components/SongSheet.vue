@@ -843,7 +843,7 @@ const overridePickCh = ref(null)
 function openOverridePicker(g) { overridePickCh.value = g }
 function closeOverridePicker() { overridePickCh.value = null }
 function pickOverride(tid) { bindOverride(overridePickCh.value, tid); closeOverridePicker() }
-// pedalboard per channel (comp -> drive -> tube -> mod -> eq -> vol ->
+// pedalboard per channel (comp -> TS -> amp -> mod -> eq -> vol ->
 // delay + reverb): FX button opens it
 const pedalOpenG = ref(null)
 function pedalCfg(ch) { return ch.pedal || PEDAL_DEF }
@@ -1400,7 +1400,7 @@ function tokenizeRow(row) {
         <!-- all tone/FX shaping lives in the pedalboard (FX): toggle the settings row -->
         <button class="chbtn fxbtn" :class="{ on: pedalActive(ch), open: pedalOpenG === ch.g }"
           @click="pedalOpenG = pedalOpenG === ch.g ? null : ch.g"
-          :title="'Pedalboard — comp/drive/tube/mod/eq/vol/delay/reverb insert' + (pedalActive(ch) ? ' (on)' : '')">FX</button>
+          :title="'Pedalboard — comp/TS/amp/mod/eq/vol/delay/reverb insert' + (pedalActive(ch) ? ' (on)' : '')">FX</button>
         <!-- reset the channel to its defaults (instrument / tuning / fx / mix) -->
         <button class="chbtn chreset" @click="onResetChannel(ch)"
           title="Reset this track — file instrument, octave 0, unity volume, pedalboard off">↺</button>
@@ -1416,7 +1416,7 @@ function tokenizeRow(row) {
             @click="openOverridePicker(ch.g)">+</button>
         </span>
       </div>
-      <!-- pedalboard row (opened by the FX button): comp -> drive -> tube ->
+      <!-- pedalboard row (opened by the FX button): comp -> TS -> amp ->
            mod -> eq -> vol -> delay + reverb -->
       <div class="fxrow" v-if="pedalOpenG === ch.g">
         <!-- presets first: this row's whole sound, named + reusable everywhere -->

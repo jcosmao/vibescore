@@ -1,10 +1,11 @@
 <script setup>
-// The per-channel FX pedalboard (comp -> drive -> tube -> mod -> eq -> vol ->
+// The per-channel FX pedalboard (comp -> TS -> amp -> mod -> eq -> vol ->
 // delay + reverb), extracted from the song sheet's MIDI mixer so the /create
 // mixer shows the EXACT same board. Pure UI: `cfg` is the pedal config object
 // (see PEDAL_DEF), every knob/toggle emits patch(stage, part) and the owner
 // pushes the merged config to its player (setChannelPedal / setMidiPedal).
 import Knob from './Knob.vue'
+import { AMP_MODELS, AMP_MODEL_IDS } from '../ampSim.js'
 
 defineProps({ cfg: { type: Object, required: true } })
 const emit = defineEmits(['patch'])
@@ -22,25 +23,28 @@ function patch(stage, part) { emit('patch', stage, part) }
           :min="0" :max="100" :default="40" color="var(--deg-6)" title="Sustain — longer tail + lift" /><b>Sust</b></span>
       </span>
     </span>
-    <span class="fxpedal" :class="{ on: cfg.drive.on }">
-      <button class="fxhead" @click="patch('drive', { on: !cfg.drive.on })" title="Drive — boost/crunch overdrive">Drive</button>
-      <span class="fxknobs">
-        <span class="fxk"><Knob :model-value="cfg.drive.drive" @update:model-value="patch('drive', { drive: $event })"
-          :min="0" :max="100" :default="50" color="var(--deg-4)" title="Drive — saturation amount" /><b>Drive</b></span>
-        <span class="fxk"><Knob :model-value="cfg.drive.tone" @update:model-value="patch('drive', { tone: $event })"
-          :min="0" :max="100" :default="60" color="var(--deg-2)" title="Tone — lowpass (left = darker)" /><b>Tone</b></span>
-        <span class="fxk"><Knob :model-value="cfg.drive.level" @update:model-value="patch('drive', { level: $event })"
-          :min="0" :max="100" :default="50" color="var(--deg-1)" title="Level — output volume (50 = unity)" /><b>Level</b></span>
-      </span>
-    </span>
     <span class="fxpedal" :class="{ on: cfg.tube.on }">
-      <button class="fxhead" @click="patch('tube', { on: !cfg.tube.on })" title="Tube — warm asymmetric saturation">Tube</button>
+      <button class="fxhead" @click="patch('tube', { on: !cfg.tube.on })" title="Tube Screamer — mid-hump overdrive, lows stay clean">TS</button>
       <span class="fxknobs">
         <span class="fxk"><Knob :model-value="cfg.tube.drive" @update:model-value="patch('tube', { drive: $event })"
-          :min="0" :max="100" :default="50" color="var(--deg-0)" title="Tube drive — warmth amount" /><b>Drive</b></span>
+          :min="0" :max="100" :default="50" color="var(--deg-0)" title="Drive — overdrive amount" /><b>Drive</b></span>
         <span class="fxk"><Knob :model-value="cfg.tube.tone" @update:model-value="patch('tube', { tone: $event })"
           :min="0" :max="100" :default="60" color="var(--deg-2)" title="Tone — lowpass (left = darker)" /><b>Tone</b></span>
         <span class="fxk"><Knob :model-value="cfg.tube.level" @update:model-value="patch('tube', { level: $event })"
+          :min="0" :max="100" :default="50" color="var(--deg-1)" title="Level — output volume (50 = unity)" /><b>Level</b></span>
+      </span>
+    </span>
+    <span class="fxpedal" :class="{ on: cfg.drive.on }">
+      <button class="fxhead" @click="patch('drive', { on: !cfg.drive.on })" title="Amp — preamp gain, tone stack and cabinet of the chosen amp">Amp</button>
+      <select class="fxtsel" :value="cfg.drive.model || 'deluxe'" @change="patch('drive', { model: $event.target.value })" title="Amp model">
+        <option v-for="id in AMP_MODEL_IDS" :key="id" :value="id">{{ AMP_MODELS[id].name }}</option>
+      </select>
+      <span class="fxknobs">
+        <span class="fxk"><Knob :model-value="cfg.drive.drive" @update:model-value="patch('drive', { drive: $event })"
+          :min="0" :max="100" :default="50" color="var(--deg-4)" title="Gain — preamp gain (clean to breakup)" /><b>Gain</b></span>
+        <span class="fxk"><Knob :model-value="cfg.drive.tone" @update:model-value="patch('drive', { tone: $event })"
+          :min="0" :max="100" :default="60" color="var(--deg-2)" title="Tone — treble (left = darker)" /><b>Tone</b></span>
+        <span class="fxk"><Knob :model-value="cfg.drive.level" @update:model-value="patch('drive', { level: $event })"
           :min="0" :max="100" :default="50" color="var(--deg-1)" title="Level — output volume (50 = unity)" /><b>Level</b></span>
       </span>
     </span>
@@ -111,7 +115,7 @@ function patch(stage, part) { emit('patch', stage, part) }
 // rows, create overlay strips). Deep-copied by callers before mutation.
 export const PEDAL_DEF = {
   comp: { on: false, amount: 50, sustain: 40 },
-  drive: { on: false, drive: 50, tone: 60, level: 50 },
+  drive: { on: false, model: 'deluxe', drive: 50, tone: 60, level: 50 },
   tube: { on: false, drive: 50, tone: 60, level: 50 },
   mod: { on: false, type: 'chorus', rate: 40, depth: 50, mix: 35 },
   eq: { on: false, bass: 50, mid: 50, treble: 50 },

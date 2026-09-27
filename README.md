@@ -32,7 +32,9 @@ aligned above the lyrics — all colored by scale degree.
   persistent player bar and playlist popover manage the queue.
 - **In-browser MIDI synth** (SpessaSynth): upload `.sf2`/`.sf3`/`.dls`
   soundfonts, optional server-side `.sf3` compression, a pedalboard FX chain
-  per channel, savable named presets.
+  per channel (compressor, Tube Screamer, amp sim with Fender Deluxe Reverb /
+  Blues Junior / Vox AC30 / Marshall Plexi voicings and cabinet, modulation,
+  EQ, delay, reverb), savable named presets.
 - **Multitrack import**: a multichannel file (`.ogx`, unencrypted Rock Band
   `.mogg`, any audio with more than 2 channels) is split server-side with
   ffmpeg into one stem per instrument: silent channels dropped, stereo pairs

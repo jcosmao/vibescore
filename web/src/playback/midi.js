@@ -337,7 +337,7 @@ export function createMidi(pb) {
         br: midiBright[g] != null ? midiBright[g] : MIDI_BRIGHT_DEF,
         dc: midiDecay[g] != null ? midiDecay[g] : MIDI_DECAY_DEF,
         fxp: midiPedal[g] ? {
-          dr: { o: midiPedal[g].drive.on ? 1 : 0, d: midiPedal[g].drive.drive, t: midiPedal[g].drive.tone, l: midiPedal[g].drive.level },
+          dr: { o: midiPedal[g].drive.on ? 1 : 0, m: midiPedal[g].drive.model, d: midiPedal[g].drive.drive, t: midiPedal[g].drive.tone, l: midiPedal[g].drive.level },
           co: { o: midiPedal[g].comp.on ? 1 : 0, a: midiPedal[g].comp.amount, s: midiPedal[g].comp.sustain },
           dl: { o: midiPedal[g].delay.on ? 1 : 0, t: midiPedal[g].delay.time, f: midiPedal[g].delay.fb, m: midiPedal[g].delay.mix },
           rv: { o: midiPedal[g].reverb.on ? 1 : 0, ty: midiPedal[g].reverb.type, s: midiPedal[g].reverb.size, m: midiPedal[g].reverb.mix },
@@ -418,7 +418,7 @@ export function createMidi(pb) {
         const f = c.fxp
         midiPedal[g] = (f.dr || f.co || f.dl || f.rv || f.tb || f.mo || f.eq || f.vl)
           ? normPedal({
-            drive: f.dr ? { on: !!f.dr.o, drive: f.dr.d, tone: f.dr.t, level: f.dr.l } : null,
+            drive: f.dr ? { on: !!f.dr.o, model: f.dr.m || 'deluxe', drive: f.dr.d, tone: f.dr.t, level: f.dr.l } : null,
             comp: f.co ? { on: !!f.co.o, amount: f.co.a, sustain: f.co.s } : null,
             delay: f.dl ? { on: !!f.dl.o, time: f.dl.t, fb: f.dl.f, mix: f.dl.m } : null,
             reverb: f.rv ? { on: !!f.rv.o, type: f.rv.ty || 'hall', size: f.rv.s, mix: f.rv.m } : null,

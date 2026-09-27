@@ -77,10 +77,10 @@ export function computeMakeup(buf) {
 //   comp {on,amount,sustain}, drive/tube {on,drive,tone,level},
 //   mod {on,type,rate,depth,mix}, eq {on,bass,mid,treble}, vol {on,level},
 //   delay {on,time,fb,mix}, reverb {on,type,size,mix}
-// String fields (mod.type, reverb.type) carry through normPedal unchanged.
+// String fields (mod.type, reverb.type, drive.model) carry through normPedal unchanged.
 const PEDAL_DEFAULTS = {
   comp: { on: false, amount: 50, sustain: 40 },
-  drive: { on: false, drive: 50, tone: 60, level: 50 },
+  drive: { on: false, model: 'deluxe', drive: 50, tone: 60, level: 50 },
   tube: { on: false, drive: 50, tone: 60, level: 50 },
   mod: { on: false, type: 'chorus', rate: 40, depth: 50, mix: 35 },
   eq: { on: false, bass: 50, mid: 50, treble: 50 },

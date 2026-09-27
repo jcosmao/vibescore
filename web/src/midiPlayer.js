@@ -6,6 +6,7 @@
 import { reactive } from 'vue'
 import { WorkletSynthesizer, Sequencer } from 'spessasynth_lib'
 import { lightAudio } from './device.js'
+import { createTubeScreamer, createAmp } from './ampSim.js'
 import { BasicMIDI } from 'spessasynth_core'
 import workletURL from 'spessasynth_lib/dist/spessasynth_processor.min.js?url'
 
@@ -267,31 +268,6 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
   // busGain — a real insert, the dry channel leaves the mix. NOTE: outputs
   // wrap modulo 16, so a board on channel g also processes a port-2 sibling.
   const pedals = new Map() // output index -> node bag (see pedalFor)
-  // drive: hard tanh knee — the boost/crunch overdrive
-  function driveCurve(amount) {
-    const n = 1024
-    const c = new Float32Array(n)
-    const k = 3 + amount * 22
-    const norm = Math.tanh(k)
-    for (let i = 0; i < n; i++) {
-      const x = (i / (n - 1)) * 2 - 1
-      c[i] = Math.tanh(k * x) / norm
-    }
-    return c
-  }
-  // tube: soft asymmetric rational clip — the negative lobe saturates earlier
-  // (even-harmonic warmth), noticeably rounder than the tanh drive.
-  function tubeCurve(amount) {
-    const n = 1024
-    const c = new Float32Array(n)
-    const k = 1 + amount * 6
-    for (let i = 0; i < n; i++) {
-      const x = (i / (n - 1)) * 2 - 1
-      const kk = x >= 0 ? k : k * 1.6
-      c[i] = x / (1 + Math.abs(x) * kk) * (1 + kk * 0.5)
-    }
-    return c
-  }
   function pedalFor(idx) {
     let p = pedals.get(idx)
     if (!p) {
@@ -299,17 +275,9 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       // comp/sustain stage
       const comp = ctx.createDynamicsCompressor()
       const compMakeup = ctx.createGain()
-      // drive stage
-      const pre = ctx.createGain()
-      const shaper = ctx.createWaveShaper()
-      shaper.oversample = '4x'
-      const tone = ctx.createBiquadFilter()
-      tone.type = 'lowpass'
-      tone.Q.value = 0.6
-      const level = ctx.createGain()
-      pre.connect(shaper)
-      shaper.connect(tone)
-      tone.connect(level)
+      // guitar rig: Tube Screamer ('tube' key) then amp sim ('drive' key)
+      const ts = createTubeScreamer(ctx)
+      const amp = createAmp(ctx)
       // delay stage (dry + feedback echo summed into `out`)
       const delay = ctx.createDelay(2)
       const fb = ctx.createGain()
@@ -322,17 +290,6 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       const rev = ctx.createConvolver()
       const revWet = ctx.createGain()
       rev.connect(revWet)
-      // tube stage (soft asymmetric saturation)
-      const tpre = ctx.createGain()
-      const tshaper = ctx.createWaveShaper()
-      tshaper.oversample = '4x'
-      const ttone = ctx.createBiquadFilter()
-      ttone.type = 'lowpass'
-      ttone.Q.value = 0.5
-      const tlevel = ctx.createGain()
-      tpre.connect(tshaper)
-      tshaper.connect(ttone)
-      ttone.connect(tlevel)
       // modulation stage: one always-running LFO drives three swappable effects
       // (chorus / tremolo / phaser). The active effect is (re)routed between
       // modIn and modOut by buildMod; modDry/modWet blend it against the clean
@@ -391,8 +348,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       const out = ctx.createGain()
       out.connect(busGain)
       p = {
-        input, comp, compMakeup, pre, shaper, tone, level,
-        tpre, tshaper, ttone, tlevel, vol, dry,
+        input, comp, compMakeup, ts, amp, vol, dry,
         modIn, modOut, modDry, modWet, lfo, chorusDelay, chorusLfoGain,
         tremGain, tremLfoGain, phaserAp, phaserLfoGain, modType: null,
         eqIn, eqMid, eqOut,
@@ -417,8 +373,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     }
     try { p.lfo.stop() } catch { /* never started */ }
     for (const n of [
-      p.input, p.comp, p.compMakeup, p.pre, p.shaper, p.tone, p.level,
-      p.tpre, p.tshaper, p.ttone, p.tlevel, p.vol, p.dry,
+      p.input, p.comp, p.compMakeup, ...p.ts.nodes, ...p.amp.nodes, p.vol, p.dry,
       p.modIn, p.modOut, p.modDry, p.modWet, p.lfo, p.chorusDelay, p.chorusLfoGain,
       p.tremGain, p.tremLfoGain, p.phaserLfoGain, p.eqIn, p.eqMid, p.eqOut,
       p.delay, p.fb, p.wet, p.rev, p.revWet, p.out, ...p.phaserAp,
@@ -466,14 +421,15 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     p.modType = type
   }
   // (re)wire the board's chain from the enabled stages:
-  // comp -> drive -> tube -> mod -> eq -> volume -> dry + (delay wet + reverb wet).
+  // comp -> tube screamer -> amp -> mod -> eq -> volume -> dry + (delay wet + reverb wet).
+  // (config keys: 'tube' is the Tube Screamer, 'drive' the amp sim)
   function wireBoard(p, cfg) {
     // tear down every inter-stage link. Only STAGE OUTPUTS are disconnected here;
     // stage inputs (modIn, eqIn) keep their internal fan-out (buildMod / the eq
     // series), and their incoming links are torn from the source side. The
     // comp->makeup and delay->fb/wet intra-stage links are rebuilt just below;
-    // the drive/tube/eq internals, fb->delay, rev->revWet, mod internals are static.
-    for (const n of [p.input, p.comp, p.compMakeup, p.level, p.tlevel, p.modOut, p.eqOut, p.vol, p.dry, p.wet, p.delay, p.revWet]) {
+    // the TS/amp/eq internals, fb->delay, rev->revWet, mod internals are static.
+    for (const n of [p.input, p.comp, p.compMakeup, p.ts.output, p.amp.output, p.modOut, p.eqOut, p.vol, p.dry, p.wet, p.delay, p.revWet]) {
       try { n.disconnect() } catch { /* ignore */ }
     }
     p.comp.connect(p.compMakeup)
@@ -481,8 +437,8 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     p.delay.connect(p.wet)
     let cur = p.input
     if (cfg.comp && cfg.comp.on) { cur.connect(p.comp); cur = p.compMakeup }
-    if (cfg.drive && cfg.drive.on) { cur.connect(p.pre); cur = p.level }
-    if (cfg.tube && cfg.tube.on) { cur.connect(p.tpre); cur = p.tlevel }
+    if (cfg.tube && cfg.tube.on) { cur.connect(p.ts.input); cur = p.ts.output }
+    if (cfg.drive && cfg.drive.on) { cur.connect(p.amp.input); cur = p.amp.output }
     if (cfg.mod && cfg.mod.on) { cur.connect(p.modIn); cur = p.modOut }
     if (cfg.eq && cfg.eq.on) { cur.connect(p.eqIn); cur = p.eqOut }
     if (cfg.vol && cfg.vol.on) { cur.connect(p.vol); cur = p.vol }
@@ -636,8 +592,8 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     // voice/pad patches cut through. Decay (CC72 release) lengthens note tails.
     // Pedalboard insert on a channel. cfg (all knobs 0..100):
     //   { comp:  { on, amount, sustain },
-    //     drive: { on, drive, tone, level (50 = unity) },
-    //     tube:  { on, drive, tone, level (50 = unity) },
+    //     drive: { on, model, drive (gain), tone, level (50 = unity) } — amp sim,
+    //     tube:  { on, drive, tone, level (50 = unity) } — Tube Screamer,
     //     mod:   { on, type: 'chorus'|'tremolo'|'phaser', rate, depth, mix },
     //     eq:    { on, bass, mid, treble (50 = flat, +/-15 dB) },
     //     vol:   { on, level (50 = unity, up to 2x) },
@@ -664,15 +620,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       if (!on) { destroyPedal(idx); return }
       const p = pedalFor(idx)
       const k01 = (v, d) => Math.max(0, Math.min(1, (v == null ? d : v) / 100))
-      if (c.drive && c.drive.on) {
-        const drive = k01(c.drive.drive, 50)
-        // hot input into the hard knee: the crunch comes from the curve, the
-        // output lands at (or just under) the dry loudness
-        p.pre.gain.value = 1 + drive * 24
-        p.shaper.curve = driveCurve(drive)
-        p.tone.frequency.value = 700 * Math.pow(12, k01(c.drive.tone, 60)) // 700 Hz .. ~8.4 kHz
-        p.level.gain.value = (k01(c.drive.level, 50) * 2) * (0.25 / (1 + drive))
-      }
+      if (c.drive && c.drive.on) p.amp.set(c.drive)
       if (c.comp && c.comp.on) {
         const a = k01(c.comp.amount, 50)   // squash: threshold down, ratio up
         const s = k01(c.comp.sustain, 40)  // tail: longer release + more makeup
@@ -684,14 +632,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
         // conservative auto-makeup: engaging the pedal must not read as louder
         p.compMakeup.gain.value = Math.pow(10, (a * 4 + s * 2) / 20)
       }
-      if (c.tube && c.tube.on) {
-        const d = k01(c.tube.drive, 50)
-        // warm stage: moderate gain into the soft asymmetric clip
-        p.tpre.gain.value = 1 + d * 10
-        p.tshaper.curve = tubeCurve(d)
-        p.ttone.frequency.value = 900 * Math.pow(10, k01(c.tube.tone, 60)) // 900 Hz .. 9 kHz
-        p.tlevel.gain.value = (k01(c.tube.level, 50) * 2) * (0.4 / (1 + d))
-      }
+      if (c.tube && c.tube.on) p.ts.set(c.tube)
       if (c.mod && c.mod.on) {
         const type = c.mod.type || 'chorus'
         if (p.modType !== type) buildMod(p, type)

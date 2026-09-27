@@ -396,7 +396,7 @@ onUnmounted(() => stop())
                 :min="0" :max="1" :default="0" color="var(--deg-1)" title="Chorus send" />
               <button class="chbtn fxbtn" :class="{ on: pedalActive(o), open: pedalOpenId === o.id }"
                 @click="pedalOpenId = pedalOpenId === o.id ? null : o.id"
-                :title="'Pedalboard — comp/drive/tube/mod/eq/vol/delay/reverb insert' + (pedalActive(o) ? ' (on)' : '')">FX</button>
+                :title="'Pedalboard — comp/TS/amp/mod/eq/vol/delay/reverb insert' + (pedalActive(o) ? ' (on)' : '')">FX</button>
               <span class="muted small ovlen">{{ o.data.beats }} beats ≈ {{ Math.ceil(o.data.beats / (cur.beatsPerBar || 4)) }} bars</span>
             </template>
             <span v-else-if="o.err" class="muted small drumerr">⚠ {{ o.err }}</span>
