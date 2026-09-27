@@ -607,15 +607,16 @@ func (p SearchParams) where() (string, []any) {
 		}
 		args = append(args, len(p.Tags))
 	}
-	// Patterns are merged into the normal list, identified by their prebuilt tags
-	// ("pattern" + bass/drum) — no default exclusion. The explicit category filter
-	// remains for API compatibility.
+	// Bass/drum patterns belong to the Create page only: they're listed when
+	// asked for explicitly (category=pattern) and kept out of the library.
 	if p.Category == "pattern" {
 		conds = append(conds, "category = 'pattern'")
 		if p.PatternType != "" {
 			conds = append(conds, "pattern_type = ?")
 			args = append(args, p.PatternType)
 		}
+	} else {
+		conds = append(conds, "category = ''")
 	}
 	if len(conds) == 0 {
 		return "", args
@@ -881,12 +882,12 @@ type Facets struct {
 // Facets returns distinct artists (capped), signature tokens, and the tempo range.
 func (s *Store) Facets() (Facets, error) {
 	var f Facets
-	// Facets describe the whole library — patterns included (they're merged into
-	// the song list, identified by their prebuilt tags).
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM songs`).Scan(&f.Count); err != nil {
+	// Facets describe the song library, which excludes the bass/drum patterns
+	// (those live on the Create page, see searchWhere).
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM songs WHERE category = ''`).Scan(&f.Count); err != nil {
 		return f, err
 	}
-	rows, err := s.db.Query(`SELECT DISTINCT artist FROM songs WHERE artist <> '' ORDER BY artist COLLATE NOCASE LIMIT 2000`)
+	rows, err := s.db.Query(`SELECT DISTINCT artist FROM songs WHERE category = '' AND artist <> '' ORDER BY artist COLLATE NOCASE LIMIT 2000`)
 	if err != nil {
 		return f, err
 	}
@@ -901,7 +902,7 @@ func (s *Store) Facets() (Facets, error) {
 	rows.Close()
 
 	// Signatures: split the space-joined lists into a distinct set.
-	sigRows, err := s.db.Query(`SELECT DISTINCT time_signatures FROM songs WHERE time_signatures <> ''`)
+	sigRows, err := s.db.Query(`SELECT DISTINCT time_signatures FROM songs WHERE category = '' AND time_signatures <> ''`)
 	if err != nil {
 		return f, err
 	}
@@ -921,7 +922,7 @@ func (s *Store) Facets() (Facets, error) {
 		f.Signatures = append(f.Signatures, k)
 	}
 
-	keyRows, err := s.db.Query(`SELECT DISTINCT "key" FROM songs WHERE "key" <> '' ORDER BY "key"`)
+	keyRows, err := s.db.Query(`SELECT DISTINCT "key" FROM songs WHERE category = '' AND "key" <> '' ORDER BY "key"`)
 	if err != nil {
 		return f, err
 	}
@@ -936,7 +937,7 @@ func (s *Store) Facets() (Facets, error) {
 	keyRows.Close()
 
 	var lo, hi sql.NullInt64
-	if err := s.db.QueryRow(`SELECT MIN(tempo_bpm), MAX(tempo_bpm) FROM songs WHERE tempo_bpm IS NOT NULL`).Scan(&lo, &hi); err != nil {
+	if err := s.db.QueryRow(`SELECT MIN(tempo_bpm), MAX(tempo_bpm) FROM songs WHERE category = '' AND tempo_bpm IS NOT NULL`).Scan(&lo, &hi); err != nil {
 		return f, err
 	}
 	f.TempoMin, f.TempoMax = int(lo.Int64), int(hi.Int64)
@@ -956,8 +957,9 @@ func (s *Store) Facets() (Facets, error) {
 	}
 	ptRows.Close()
 
-	// Tags with usage counts (patterns included via their prebuilt tags), most-used first.
+	// Tags with usage counts over library songs (not patterns), most-used first.
 	tagRows, err := s.db.Query(`SELECT t.tag, COUNT(*) FROM song_tags t
+	  JOIN songs s ON s.id = t.song_id WHERE s.category = ''
 	  GROUP BY t.tag ORDER BY COUNT(*) DESC, t.tag COLLATE NOCASE`)
 	if err != nil {
 		return f, err

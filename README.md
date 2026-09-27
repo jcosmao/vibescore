@@ -11,7 +11,8 @@ aligned above the lyrics — all colored by scale degree.
 - **Search**: title, artist, album, tempo, time signature, key, tags — with
   facets, sorting, pagination, and a "Starred" tab.
 - **Pattern library**: bass/drum patterns under `_patterns/<type>/` are
-  indexed like songs and looped from the Create page.
+  indexed apart from the songs: kept out of the library and its filters,
+  listed and looped only on the Create page.
 - **Public read-only sharing**: `/share/<token>` links (chart + playback
   only). See [`PUBLIC_SHARE.md`](PUBLIC_SHARE.md).
 - **Multi-user practice state**: each user keeps their own starred list, MIDI

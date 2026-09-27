@@ -119,13 +119,14 @@ watch(() => Number(cur.value?.beatsPerBar) || 4, (n) => {
 function cycleClick(i) { const nx = [...clicks.value]; nx[i] = (nx[i] + 1) % 3; clicks.value = nx }
 
 // --- pattern overlays (drum + bass, stackable) --------------------------------
-// Load any "pattern"-tagged songs from the library and loop them together over
+// Load the bass/drum patterns (_patterns/<type>/, kept out of the song library)
+// and loop them together over
 // the grid: their MIDI events (percussion hits AND bass notes) are re-scheduled
 // beat-relative on the same Tone transport as the bourdon, so they all follow the
 // grid tempo. Several patterns stack — e.g. one drum + one bass under the chords.
 // The picker shows each pattern's length (bars, from the index) so you can avoid
 // stacking patterns of wildly different lengths; loaded rows show exact beats.
-const patternList = ref([])   // [{id, title, bars, tags}] — songs tagged "pattern"
+const patternList = ref([])   // [{id, title, bars, tags}] — category=pattern
 const overlays = ref([])      // [{ id, title, vol, data: {drums,notes,beats}|null, err }]
 
 // default per-overlay mixer strip: fingered bass, centred, a touch of reverb
@@ -222,7 +223,7 @@ const activeOverlays = computed(() => overlays.value.filter((o) => o.data).map((
 })))
 const droneAudible = computed(() => !droneMute.value && (!anySolo.value || droneSolo.value))
 onMounted(async () => {
-  try { patternList.value = (await searchSongs({ tag: ['pattern'], limit: 200, sort: 'title' })).songs } catch { /* none */ }
+  try { patternList.value = (await searchSongs({ category: 'pattern', limit: 200, sort: 'title' })).songs } catch { /* none */ }
   // restore the saved stack (ids + volumes)
   let saved = []
   try { saved = JSON.parse(localStorage.getItem('createOverlays') || '[]') } catch { /* reset */ }
@@ -456,7 +457,7 @@ onUnmounted(() => stop())
         :options="instOptions" :current-key="'gm:' + (instPickOverlay.mix.prog || 0)"
         @pick="pickInstrument" @close="instPickOverlay = null" />
 
-      <!-- pattern picker modal: all "pattern"-tagged songs, searchable, with their
+      <!-- pattern picker modal: all patterns (category=pattern), searchable, with their
            ADDITIONAL tags (drum / bass / blues / …) and length; click to stack -->
       <div v-if="pickerOpen" class="patmodal-veil" @mousedown.self="pickerOpen = false" @keydown="onPickerKey">
         <div class="patmodal">
