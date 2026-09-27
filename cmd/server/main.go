@@ -13,7 +13,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"syscall"
 
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
@@ -45,6 +47,7 @@ func main() {
 	authLogoutURL := flag.String("auth-logout-url", envOr("AUTH_LOGOUT_URL", "https://auth.cosmao.info/logout"), "SSO logout URL the UI redirects to")
 	migrateStarredTo := flag.String("migrate-starred-to", os.Getenv("MIGRATE_STARRED_TO"), "one-shot: copy the legacy global starred flags into this user's per-user list, then continue")
 	flag.Parse()
+	noCoreDumps()
 
 	auth := api.AuthConfig{
 		UserHeader:   *authUserHeader,
@@ -196,4 +199,24 @@ func serveSPA(e *echo.Echo, fsys fs.FS) {
 			return strings.HasPrefix(c.Request().URL.Path, "/api/")
 		},
 	}))
+}
+
+// noCoreDumps stops crash dumps from piling up on the data volume. The node's
+// core_pattern is the relative "core" and the working dir is /data, so every
+// MuseScore crash (a child of this process) wrote a core.<pid> of up to 250MB
+// there. A zero core limit is inherited by those children; dumps already
+// written are removed at startup.
+func noCoreDumps() {
+	if err := syscall.Setrlimit(syscall.RLIMIT_CORE, &syscall.Rlimit{}); err != nil {
+		log.Printf("core dumps: could not disable: %v", err)
+	}
+	coreFile := regexp.MustCompile(`^core\.[0-9]+$`)
+	entries, _ := os.ReadDir(".")
+	for _, e := range entries {
+		if e.Type().IsRegular() && coreFile.MatchString(e.Name()) {
+			if err := os.Remove(e.Name()); err == nil {
+				log.Printf("core dumps: removed %s", e.Name())
+			}
+		}
+	}
 }
