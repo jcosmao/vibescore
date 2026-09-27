@@ -148,6 +148,12 @@ ws.on('message', (raw) => {
 
 await new Promise((res) => ws.on('open', res))
 await send('Runtime.enable')
+// Audio is NOT muted (see above), so the one-bar count-in would click through
+// the machine's speakers on every run. Turn it off before the app reads the
+// setting, then reload so it starts with it.
+await send('Page.enable')
+await send('Page.addScriptToEvaluateOnNewDocument', { source: "try { localStorage.setItem('countIn', '0') } catch {}" })
+await send('Page.reload')
 await send('Log.enable')
 
 // Wait for the Play control specifically, not just any button: the header has
