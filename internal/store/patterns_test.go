@@ -26,6 +26,9 @@ func TestPatternsKeptOutOfLibrary(t *testing.T) {
 	if err != nil || total != 1 || songs[0].Title != "Groove" {
 		t.Fatalf("category=pattern = %v (total %d, err %v), want only Groove", songs, total, err)
 	}
+	if len(songs[0].Tags) != 0 {
+		t.Errorf("pattern got tags %v at index time, want none (its type is pattern_type)", songs[0].Tags)
+	}
 
 	f, err := st.Facets()
 	if err != nil {

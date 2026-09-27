@@ -242,23 +242,3 @@ func TestAttachMine(t *testing.T) {
 		t.Fatalf("song b Mine (bob) = %v, want []", songs[1].Mine)
 	}
 }
-
-func TestPatternTagOwnedBySystem(t *testing.T) {
-	st := newTestStore(t)
-	if err := st.Upsert(Song{RelPath: "p.gp", Title: "Pattern", Category: "pattern", PatternType: "bass"}); err != nil {
-		t.Fatalf("Upsert: %v", err)
-	}
-	id, err := st.IDByRelPath("p.gp")
-	if err != nil {
-		t.Fatalf("IDByRelPath: %v", err)
-	}
-	songs := []Song{{ID: id}}
-	for _, user := range []string{"alice", "bob", "ju"} {
-		if err := st.AttachMine(user, songs); err != nil {
-			t.Fatalf("AttachMine %s: %v", user, err)
-		}
-		if len(songs[0].Mine) != 0 {
-			t.Fatalf("%s owns pattern tags %v, want none", user, songs[0].Mine)
-		}
-	}
-}

@@ -126,7 +126,7 @@ function cycleClick(i) { const nx = [...clicks.value]; nx[i] = (nx[i] + 1) % 3; 
 // grid tempo. Several patterns stack — e.g. one drum + one bass under the chords.
 // The picker shows each pattern's length (bars, from the index) so you can avoid
 // stacking patterns of wildly different lengths; loaded rows show exact beats.
-const patternList = ref([])   // [{id, title, bars, tags}] — category=pattern
+const patternList = ref([])   // [{id, title, bars, pattern_type, tags}] — category=pattern
 const overlays = ref([])      // [{ id, title, vol, data: {drums,notes,beats}|null, err }]
 
 // default per-overlay mixer strip: fingered bass, centred, a touch of reverb
@@ -200,16 +200,16 @@ async function applyPatternGrid(row) {
   } catch { /* keep the current grid */ }
 }
 function removeOverlay(i) { overlays.value.splice(i, 1); persistOverlays() }
-// pattern picker modal: search over title + tags; rows show every ADDITIONAL
-// tag (all patterns carry "pattern" — the interesting ones are drum/bass/blues…)
+// pattern picker modal: search over title + labels; a row's labels are its
+// type (the _patterns/<type>/ folder: drum/bass) plus any user tags (blues…)
 const pickerOpen = ref(false)
 const pickerQuery = ref('')
-function extraTags(s) { return (s.tags || []).filter((t) => t !== 'pattern') }
+function patLabels(s) { return [...new Set([s.pattern_type, ...(s.tags || [])].filter(Boolean))] }
 const pickerFiltered = computed(() => {
   const q = pickerQuery.value.trim().toLowerCase()
   if (!q) return patternList.value
   return patternList.value.filter((s) =>
-    (s.title || '').toLowerCase().includes(q) || (s.tags || []).some((t) => t.toLowerCase().includes(q)))
+    (s.title || '').toLowerCase().includes(q) || patLabels(s).some((t) => t.toLowerCase().includes(q)))
 })
 function isStacked(id) { return overlays.value.some((o) => String(o.id) === String(id)) }
 function onPickerKey(e) { if (e.key === 'Escape') pickerOpen.value = false }
@@ -458,7 +458,7 @@ onUnmounted(() => stop())
         @pick="pickInstrument" @close="instPickOverlay = null" />
 
       <!-- pattern picker modal: all patterns (category=pattern), searchable, with their
-           ADDITIONAL tags (drum / bass / blues / …) and length; click to stack -->
+           type + tags (drum / bass / blues / …) and length; click to stack -->
       <div v-if="pickerOpen" class="patmodal-veil" @mousedown.self="pickerOpen = false" @keydown="onPickerKey">
         <div class="patmodal">
           <div class="pm-head">
@@ -482,8 +482,8 @@ onUnmounted(() => stop())
               <span class="pm-meta" @click="!isStacked(d.id) && addOverlay(d.id)">
                 <span class="pm-title">{{ d.title }}</span>
                 <span class="pm-tags">
-                  <span v-for="t in extraTags(d)" :key="t" class="pm-tag">{{ t }}</span>
-                  <span v-if="!extraTags(d).length" class="muted small">no extra tags</span>
+                  <span v-for="t in patLabels(d)" :key="t" class="pm-tag">{{ t }}</span>
+                  <span v-if="!patLabels(d).length" class="muted small">no tags</span>
                 </span>
               </span>
               <span class="pm-len muted">{{ d.bars }} bars</span>
