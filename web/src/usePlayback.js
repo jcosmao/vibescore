@@ -379,6 +379,7 @@ export function usePlayback({ props, view, meta, emit }) {
     for (const k in pb.markers) delete pb.markers[k]
     pb.startBar.value = 0; pb.currentBar.value = 0
     pb.currentBarIdx.value = 0; pb.playheadFrac.value = 0
+    pb.loopEnabled.value = false; pb.loopStart.value = 0; pb.loopEnd.value = 0 // bars of the old song
     pb.midiBarTimes = []; pb.midiBeatTimes = []
     if (pb.resetOverridesSong) pb.resetOverridesSong()
     if (pb.resetBackingSong) pb.resetBackingSong()
