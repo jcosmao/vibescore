@@ -91,12 +91,12 @@ const degColor = (d) => (d >= 0 ? `var(--deg-${d})` : 'var(--muted)')
         <!-- open string: the nut circle takes the degree colour of the open note -->
         <text v-else-if="m.kind === 'open'" :x="m.x" :y="padY - 4" :fill="degColor(m.deg)" font-size="11" text-anchor="middle">○</text>
         <!-- pressed note: the tablature's dot — colour and label from the note's
-             interval in the chord (R / M3 / 5 / m7…). Two-character labels shrink
-             a step so they stay inside the circle. -->
+             interval in the chord (R / M3 / 5 / m7…). Longer labels shrink so
+             they stay inside the circle. -->
         <template v-else>
           <circle :cx="m.x" :cy="m.y" :r="R" :fill="degColor(m.deg)" />
-          <text v-if="m.label" :x="m.x" :y="m.y + (m.label.length > 1 ? 3 : 3.6)"
-            fill="var(--dot-ink)" :font-size="m.label.length > 1 ? 8 : 10.5"
+          <text v-if="m.label" :x="m.x" :y="m.y + [3.6, 3, 2.5][m.label.length - 1]"
+            fill="var(--dot-ink)" :font-size="[10.5, 8, 6.5][m.label.length - 1]"
             font-weight="700" text-anchor="middle">{{ m.label }}</text>
         </template>
       </template>
