@@ -17,16 +17,16 @@ defineProps({
 const emit = defineEmits(['toggle'])
 
 // Colour key for the note legend: what each --deg-N paints, as the interval it
-// marks in the chord under the note (b3 shares 3's colour, b7 shares 7's), named
+// marks in the chord under the note (m3 shares M3's colour, m7 shares M7's), named
 // on hover with the intervals that share the colour (see SEMI_TO_DEG in music.js).
 const DEG_KEY = [
   { label: 'T', name: 'Tonique' },
-  { label: '2', name: 'Seconde (b2, 2)' },
-  { label: '3', name: 'Tierce (mineure b3, majeure 3)' },
+  { label: '2', name: 'Seconde (m2, M2)' },
+  { label: '3', name: 'Tierce (mineure m3, majeure M3)' },
   { label: '4', name: 'Quarte (4, #4)' },
   { label: '5', name: 'Quinte' },
-  { label: '6', name: 'Sixte (b6, 6)' },
-  { label: '7', name: 'Septieme (b7, 7)' },
+  { label: '6', name: 'Sixte (m6, M6)' },
+  { label: '7', name: 'Septieme (m7, M7)' },
 ]
 
 // which legend panel is open: '' | 'notes' | 'rhythm' — only one at a time.

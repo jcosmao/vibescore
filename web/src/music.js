@@ -196,10 +196,11 @@ export function degreeColorIndex(key, chordName) {
 // A note is read against the chord sounding under it, not against the song key:
 // on a diagram that is the voicing (root, third, fifth, seventh), and in the tab
 // it is what the note does to the current harmony. The twelve intervals collapse
-// onto the seven degree colours the chord tiles already use — b3 shares III's
-// colour with 3, b7 shares VII's with 7 — so the root is always --deg-0.
+// onto the seven degree colours the chord tiles already use — m3 shares III's
+// colour with M3, m7 shares VII's with M7 — so the root is always --deg-0.
 const SEMI_TO_DEG = [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6]
-const SEMI_LABEL = ['R', 'b2', '2', 'b3', '3', '4', '#4', '5', 'b6', '6', 'b7', '7']
+// m/M prefixes (minor/major) so a diagram dot doesn't read as a tab fret number.
+const SEMI_LABEL = ['R', 'm2', 'M2', 'm3', 'M3', '4', '#4', '5', 'm6', 'M6', 'm7', 'M7']
 
 // Semitones of `midi` above the chord's root, 0..11; -1 if the chord symbol has
 // no parseable root ("N.C.", "").
@@ -215,7 +216,7 @@ export function chordToneDegreeIndex(chordName, midi) {
   const iv = chordInterval(chordName, midi)
   return iv < 0 ? -1 : SEMI_TO_DEG[iv]
 }
-// How that interval is written on a diagram: R, 3, b7…  "" if unknown.
+// How that interval is written on a diagram: R, M3, m7…  "" if unknown.
 export function chordToneLabel(chordName, midi) {
   const iv = chordInterval(chordName, midi)
   return iv < 0 ? '' : SEMI_LABEL[iv]

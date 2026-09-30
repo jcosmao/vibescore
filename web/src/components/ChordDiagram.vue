@@ -15,7 +15,7 @@ const props = defineProps({
   color: { type: String, default: null },
   // String tuning (MIDI, lowest string first): with the chord name it turns a
   // pressed fret into an interval above the chord root, which colours the dot
-  // and labels it (R / 3 / 5 / b7…) — the same reading the tablature uses.
+  // and labels it (R / M3 / 5 / m7…) — the same reading the tablature uses.
   tuning: { type: Array, default: null }, // null/empty -> STANDARD (see toneOf)
 })
 
@@ -91,7 +91,7 @@ const degColor = (d) => (d >= 0 ? `var(--deg-${d})` : 'var(--muted)')
         <!-- open string: the nut circle takes the degree colour of the open note -->
         <text v-else-if="m.kind === 'open'" :x="m.x" :y="padY - 4" :fill="degColor(m.deg)" font-size="11" text-anchor="middle">○</text>
         <!-- pressed note: the tablature's dot — colour and label from the note's
-             interval in the chord (R / 3 / 5 / b7…). Two-character labels shrink
+             interval in the chord (R / M3 / 5 / m7…). Two-character labels shrink
              a step so they stay inside the circle. -->
         <template v-else>
           <circle :cx="m.x" :cy="m.y" :r="R" :fill="degColor(m.deg)" />
