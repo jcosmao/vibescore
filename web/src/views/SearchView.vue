@@ -3,7 +3,7 @@ import { ref, reactive, watch, onMounted, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { searchSongs, getFacets, setStar, setSongTags, uploadSong } from '../api.js'
 import { auth } from '../auth.js'
-import { enqueue, player } from '../player.js'
+import { player } from '../player.js'
 
 const router = useRouter()
 const route = useRoute()
@@ -93,15 +93,6 @@ async function toggleStar(song) {
 // --- inline tag editing (writers) ---------------------------------------- //
 const editingTagsId = ref(null) // song id whose add-tag input is open
 
-// "+ playlist": enqueue without interrupting playback; brief ✓ as confirmation.
-const justQueued = ref(null)
-let queuedTimer = null
-function addToQueue(song) {
-  enqueue(song)
-  justQueued.value = song.id
-  clearTimeout(queuedTimer)
-  queuedTimer = setTimeout(() => { justQueued.value = null }, 1200)
-}
 async function saveTags(song, tags) {
   const prev = song.tags || []
   song.tags = tags
@@ -291,7 +282,6 @@ const pageInfo = () => {
       <span class="num col-tempo" @click="setSort('tempo')" style="cursor:pointer">Tempo</span>
       <span class="num col-time">Time</span>
       <span class="col-tags">Tags</span>
-      <span class="col-enqueue"></span>
     </div>
     <div v-if="loading && !result.songs.length" class="state">Loading…</div>
     <div v-else-if="!result.songs.length" class="state">
@@ -332,12 +322,6 @@ const pageInfo = () => {
           />
           <button v-else class="stag-add" @click="editingTagsId = song.id" title="Add tag">+</button>
         </template>
-      </span>
-      <span class="col-enqueue" @click.stop>
-        <button class="enq" :class="{ done: justQueued === song.id }" @click="addToQueue(song)"
-          :title="justQueued === song.id ? 'Added to the playlist' : 'Add to playlist (plays after the current song)'">
-          {{ justQueued === song.id ? '✓' : '+♪' }}
-        </button>
       </span>
     </div>
   </div>
