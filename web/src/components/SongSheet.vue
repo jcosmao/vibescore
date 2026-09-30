@@ -1157,12 +1157,12 @@ function tokenizeRow(row) {
     </span>
     <!-- add a backing track (audio) or replacement MIDI — stays put even once a
          track exists, so several stems can be uploaded one after another. -->
-    <label class="loadtrack ico" :class="{ disabled: !cw || upload.active }" :title="cw ? 'Add backing track (audio) or MIDI (.mid)' : 'Read-only access'">
+    <label class="loadtrack ico" :class="{ disabled: !cw || upload.active }" :title="cw ? 'Add backing track (audio, or a .zip / .tar.gz of audio files) or MIDI (.mid)' : 'Read-only access'">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
         <line x1="4" y1="10" x2="4" y2="14" /><line x1="9" y1="5" x2="9" y2="19" />
         <line x1="14" y1="8" x2="14" y2="16" /><line x1="19" y1="3" x2="19" y2="21" />
       </svg>
-      <input type="file" accept="audio/*,.ogx,.mogg,.mid,.midi,audio/midi" multiple @change="onLoadTrack" :disabled="!cw || upload.active" hidden />
+      <input type="file" accept="audio/*,.ogx,.mogg,.mid,.midi,audio/midi,.zip,.tar.gz,.tgz,.gz" multiple @change="onLoadTrack" :disabled="!cw || upload.active" hidden />
     </label>
     <!-- upload / server-side processing (multitrack split) in progress -->
     <UploadChip v-if="upload.active" :name="upload.name" :pct="upload.pct" :phase="upload.phase"
@@ -1525,7 +1525,7 @@ function tokenizeRow(row) {
         <svg class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <path d="M2 12c2-5.5 4-5.5 6 0s4 5.5 6 0 4-5.5 6 0" />
         </svg> Sync</button>
-      <label class="loadtrack repl" :class="{ disabled: !cw || upload.active }">+ Add track / MIDI<input type="file" accept="audio/*,.ogx,.mogg,.mid,.midi,audio/midi" multiple @change="onLoadTrack" :disabled="!cw || upload.active" hidden /></label>
+      <label class="loadtrack repl" :class="{ disabled: !cw || upload.active }">+ Add track / MIDI<input type="file" accept="audio/*,.ogx,.mogg,.mid,.midi,audio/midi,.zip,.tar.gz,.tgz,.gz" multiple @change="onLoadTrack" :disabled="!cw || upload.active" hidden /></label>
     </div>
     </div>
     <div class="markers" v-if="syncEditOpen">

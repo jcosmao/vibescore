@@ -1,7 +1,10 @@
 package api
 
 import (
+	"archive/tar"
+	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"encoding/binary"
 	"errors"
 	"mime/multipart"
@@ -128,6 +131,84 @@ func TestAddBackingTrackRejectsEncryptedMogg(t *testing.T) {
 	binary.LittleEndian.PutUint32(body[0:], 0x0B)
 	binary.LittleEndian.PutUint32(body[4:], 16)
 	if got := uploadBackingBody(t, s, id, "song.mogg", body); got != http.StatusBadRequest {
+		t.Errorf("status = %d, want %d", got, http.StatusBadRequest)
+	}
+	if files, _ := filepath.Glob(filepath.Join(s.backingDir, "*")); len(files) != 0 {
+		t.Errorf("stored %v; nothing should remain", files)
+	}
+}
+
+// archiveFiles is the member set every archive test packs: two stems, plus a
+// text file, an HTML file and a macOS resource fork that must all be skipped.
+var archiveFiles = []string{"stems/bass.mp3", "stems/drums.ogg", "readme.txt", "evil.html", "__MACOSX/stems/._bass.mp3"}
+
+func zipOf(t *testing.T, names []string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, n := range names {
+		w, err := zw.Create(n)
+		if err != nil {
+			t.Fatalf("zip Create: %v", err)
+		}
+		_, _ = w.Write([]byte("not really audio"))
+	}
+	zw.Close()
+	return buf.Bytes()
+}
+
+func tgzOf(t *testing.T, names []string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	body := []byte("not really audio")
+	for _, n := range names {
+		if err := tw.WriteHeader(&tar.Header{Name: n, Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatalf("tar header: %v", err)
+		}
+		_, _ = tw.Write(body)
+	}
+	tw.Close()
+	gz.Close()
+	return buf.Bytes()
+}
+
+// An archive upload stores every supported audio member as its own track and
+// skips everything else, including non-audio files that would be served as
+// active content.
+func TestAddBackingTrackArchive(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body func(*testing.T, []string) []byte
+	}{{"stems.zip", zipOf}, {"stems.tar.gz", tgzOf}, {"stems.tgz", tgzOf}} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, id := newTestServer(t)
+			if got := uploadBackingBody(t, s, id, tc.name, tc.body(t, archiveFiles)); got != http.StatusOK {
+				t.Fatalf("status = %d, want %d", got, http.StatusOK)
+			}
+			tracks, err := s.st.BackingTracks(id)
+			if err != nil {
+				t.Fatalf("BackingTracks: %v", err)
+			}
+			var names []string
+			for _, tr := range tracks {
+				names = append(names, tr.Name)
+			}
+			if len(names) != 2 || names[0] != "bass" || names[1] != "drums" {
+				t.Errorf("tracks = %v, want [bass drums]", names)
+			}
+			files, _ := filepath.Glob(filepath.Join(s.backingDir, "*"))
+			if len(files) != 2 {
+				t.Errorf("stored %v, want 2 files", files)
+			}
+		})
+	}
+}
+
+func TestAddBackingTrackArchiveWithoutAudio(t *testing.T) {
+	s, id := newTestServer(t)
+	if got := uploadBackingBody(t, s, id, "docs.zip", zipOf(t, []string{"readme.txt", "evil.html"})); got != http.StatusBadRequest {
 		t.Errorf("status = %d, want %d", got, http.StatusBadRequest)
 	}
 	if files, _ := filepath.Glob(filepath.Join(s.backingDir, "*")); len(files) != 0 {

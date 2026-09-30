@@ -624,6 +624,10 @@ var audioExts = map[string]bool{
 // into one stem per instrument instead, see internal/multitrack; the response
 // is then the list of created tracks. A .mogg is always unwrapped first (its
 // header stripped) since browsers cannot decode it as-is.
+//
+// A .zip / .tar.gz / .tgz is unpacked instead: every supported audio file in
+// it becomes a track (named after its file), anything else is skipped, and the
+// response is the list of created tracks (see backing_archive.go).
 func (s *Server) addBackingTrack(c echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
@@ -636,6 +640,14 @@ func (s *Server) addBackingTrack(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "missing file")
 	}
+	owner := identityFromCtx(c).owner()
+	if kind := archiveKind(fh.Filename); kind != "" {
+		created, err := s.addBackingArchive(id, owner, fh, kind)
+		if err != nil {
+			return err
+		}
+		return c.JSON(http.StatusOK, created)
+	}
 	name := c.FormValue("name")
 	if name == "" {
 		name = strings.TrimSuffix(fh.Filename, filepath.Ext(fh.Filename))
@@ -644,21 +656,36 @@ func (s *Server) addBackingTrack(c echo.Context) error {
 	if ext == "" {
 		ext = ".mp3"
 	}
-	mogg := ext == ".mogg"
-	if !audioExts[ext] && !mogg {
+	if !audioExts[ext] && ext != ".mogg" {
 		return echo.NewHTTPError(http.StatusBadRequest, "unsupported audio format")
-	}
-	if mogg && s.ffprobe == "" {
-		return echo.NewHTTPError(http.StatusServiceUnavailable, ".mogg needs ffmpeg on the server")
 	}
 	src, err := fh.Open()
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
 	defer src.Close()
+	created, err := s.ingestBacking(id, name, owner, ext, src)
+	if err != nil {
+		return err
+	}
+	if len(created) == 1 {
+		return c.JSON(http.StatusOK, created[0])
+	}
+	return c.JSON(http.StatusOK, created)
+}
+
+// ingestBacking stores one audio stream (extension ext, already whitelisted)
+// as backing track(s) of song id: a .mogg is unwrapped, and a file with more
+// than two channels is split into one stem per instrument. Errors are
+// *echo.HTTPError.
+func (s *Server) ingestBacking(id int64, name, owner, ext string, src io.Reader) ([]store.BackingTrack, error) {
+	mogg := ext == ".mogg"
+	if mogg && s.ffprobe == "" {
+		return nil, echo.NewHTTPError(http.StatusServiceUnavailable, ".mogg needs ffmpeg on the server")
+	}
 	tmp, err := os.CreateTemp(s.backingDir, "upload-*.tmp")
 	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+		return nil, echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	defer func() { _ = os.Remove(tmp.Name()) }() // renamed away on success; no-op then
 	if mogg {
@@ -669,12 +696,14 @@ func (s *Server) addBackingTrack(c echo.Context) error {
 	}
 	tmp.Close()
 	if errors.Is(err, multitrack.ErrEncryptedMogg) {
-		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+		return nil, echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	}
+	if errors.Is(err, errArchiveTooBig) {
+		return nil, echo.NewHTTPError(http.StatusRequestEntityTooLarge, err.Error())
 	}
 	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+		return nil, echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
-	owner := identityFromCtx(c).owner()
 
 	n := 0
 	if s.ffprobe != "" {
@@ -683,18 +712,18 @@ func (s *Server) addBackingTrack(c echo.Context) error {
 	if n <= 2 {
 		t, err := s.storeBackingFile(id, name, owner, tmp.Name(), ext)
 		if err != nil {
-			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+			return nil, echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 		}
-		return c.JSON(http.StatusOK, t)
+		return []store.BackingTrack{t}, nil
 	}
 
 	st, err := multitrack.Analyze(s.ffmpeg, tmp.Name(), n)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "multitrack: "+err.Error())
+		return nil, echo.NewHTTPError(http.StatusBadRequest, "multitrack: "+err.Error())
 	}
 	groups := multitrack.Group(st)
 	if len(groups) == 0 {
-		return echo.NewHTTPError(http.StatusBadRequest, "multitrack: every channel is silent")
+		return nil, echo.NewHTTPError(http.StatusBadRequest, "multitrack: every channel is silent")
 	}
 	outs := make([]string, len(groups))
 	for i := range groups {
@@ -706,17 +735,17 @@ func (s *Server) addBackingTrack(c echo.Context) error {
 		}
 	}()
 	if err := multitrack.Split(s.ffmpeg, tmp.Name(), groups, outs); err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "multitrack: "+err.Error())
+		return nil, echo.NewHTTPError(http.StatusInternalServerError, "multitrack: "+err.Error())
 	}
 	created := make([]store.BackingTrack, 0, len(groups))
 	for i, g := range groups {
 		t, err := s.storeBackingFile(id, name+" "+multitrack.Name(g), owner, outs[i], ".m4a")
 		if err != nil {
-			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+			return nil, echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 		}
 		created = append(created, t)
 	}
-	return c.JSON(http.StatusOK, created)
+	return created, nil
 }
 
 // storeBackingFile registers a backing track row and moves the audio at path

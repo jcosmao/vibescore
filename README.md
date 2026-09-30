@@ -39,6 +39,8 @@ aligned above the lyrics — all colored by scale degree.
   `.mogg`, any audio with more than 2 channels) is split server-side with
   ffmpeg into one stem per instrument: silent channels dropped, stereo pairs
   kept together, stems named by channel for renaming.
+- **Stem archives**: a `.zip` / `.tar.gz` of audio files uploads as one track
+  per supported file (named after it); other members are skipped.
 - **Per-channel MP3 overrides**: bind a backing stem to a MIDI channel,
   synced and loudness-matched.
 - **Global tempo map**: a waveform sync editor (offset/tempo/section
