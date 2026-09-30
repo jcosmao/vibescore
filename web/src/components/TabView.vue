@@ -31,10 +31,10 @@ const props = defineProps({
   barsPerLine: { type: Number, default: 4 },
   loopRange: { type: Object, default: null }, // { a, b } play-order bar indices, inclusive
 })
-// seek:(barIdx, frac) · loop:(idxA, idxB) · chord-enter/leave: hover a chord
-// name to show its diagram (the parent owns the teleported popover) ·
-// voicing-enter: hover a note of a stack to show the shape actually played there
-const emit = defineEmits(['seek', 'loop', 'chord-enter', 'chord-leave', 'voicing-enter'])
+// seek:(barIdx, frac) · loop:(idxA, idxB) · chord-click: click a chord name to
+// show its diagram (the parent owns the teleported popover) ·
+// voicing-click: click a note of a stack to show the shape actually played there
+const emit = defineEmits(['seek', 'loop', 'chord-click', 'voicing-click'])
 
 const staffStrings = computed(() =>
   props.tracks.reduce((m, t) => Math.max(m, t.tuning.length), 0) || 6)
@@ -123,9 +123,9 @@ function isStack(layer, beat) {
   const tun = layer.tuning || []
   return (beat.notes || []).filter((n) => !n.dead && n.string < tun.length).length >= 2
 }
-function onNoteEnter(ev, bar, layer, beat, n) {
+function onNoteClick(ev, bar, layer, beat, n) {
   const v = beatVoicing(bar, layer, beat)
-  if (v) emit('voicing-enter', ev, { ...v, note: noteTitle(bar, layer, beat, n) })
+  if (v) emit('voicing-click', ev, { ...v, note: noteTitle(bar, layer, beat, n) })
 }
 // A note's colour is its interval above the root of the chord under it — root,
 // third, fifth, seventh — painted with the app's degree palette (the same
@@ -569,7 +569,7 @@ const vLyricfit = {
           <div class="chords">
             <span v-for="(c, ci) in (chordsByBar[bar.idx] || [])" :key="ci"
               class="chord" :style="{ left: (c.frac * 100) + '%', color: c.color || 'var(--accent)' }"
-              @mouseenter="emit('chord-enter', $event, c)" @mouseleave="emit('chord-leave')">{{ c.name }}</span>
+              @click="emit('chord-click', $event, c)">{{ c.name }}</span>
           </div>
           <div class="grid">
             <!-- measure number tucked at the top-left of each bar -->
@@ -592,7 +592,7 @@ const vLyricfit = {
                   :style="{ left: beatLeft(bar, beat) + '%', top: stringTop(n.string) + '%',
                             '--dc': noteDegColor(bar, layer, beat, n) }"
                   :title="isStack(layer, beat) ? null : noteTitle(bar, layer, beat, n)"
-                  @mouseenter="onNoteEnter($event, bar, layer, beat, n)" @mouseleave="emit('chord-leave')"
+                  @click="onNoteClick($event, bar, layer, beat, n)"
                 >{{ fretLabel(n) }}</span>
               </template>
             </template>
@@ -651,7 +651,7 @@ const vLyricfit = {
   border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); }
 .chords { position: relative; height: 16px; }
 .chord { position: absolute; top: 0; transform: translateX(-1px); font-size: 12px; font-weight: 700;
-  white-space: nowrap; cursor: help; }
+  white-space: nowrap; cursor: pointer; }
 .slabel { position: absolute; left: -26px; width: 14px; text-align: right; transform: translateY(-50%);
   font-size: 11px; font-weight: 600; line-height: 1; color: var(--muted); }
 .bar { flex: 1; cursor: pointer; scroll-margin-top: calc(var(--header-h, 63px) + 12px); }

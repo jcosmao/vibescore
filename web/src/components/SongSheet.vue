@@ -98,7 +98,7 @@ const openBar = ref(null) // bar whose editor is open
 const editing = ref(false)
 const form = reactive({ text: '', name: '', frets: '', base: '' })
 
-// Diagrams shown in a chip's hover popover: the bar's annotation override, else
+// Diagrams shown in a chip's popover: the bar's annotation override, else
 // the chord's own (GP) diagram, else a standard library shape — inferred
 // chords (Amaj7…) aren't in the file's dictionary but still get a diagram.
 // `voicings` (optional) are the per-occurrence fingerings lifted from the tab at
@@ -123,16 +123,28 @@ function popDiagrams(bar, chord, voicings) {
   return []
 }
 
-// Chord hover popover, teleported to <body> so it escapes the sticky transport's
-// stacking context (a plain z-index can't beat it). Positioned above the cell.
+// Chord popover, opened by a click on a chip / tab chord / tab note and closed
+// by clicking it again or anywhere outside. Teleported to <body> so it escapes
+// the sticky transport's stacking context (a plain z-index can't beat it).
+// Positioned above the clicked element.
 const chordPop = ref(null)
-// The popover is interactive (it carries an Edit-fingering button), so hovering
-// OFF a chip doesn't hide it instantly — a short delay lets the cursor travel to
-// the popover, whose own mouseenter cancels the pending hide.
-let popHideTimer = null
-function keepChordPop() { if (popHideTimer) { clearTimeout(popHideTimer); popHideTimer = null } }
+let popAnchor = null // element whose click opened the popover
+// true when this click is on the open popover's own anchor: it closes instead
+function togglePopAnchor(el) {
+  if (chordPop.value && popAnchor === el) { closeChordPop(); return true }
+  popAnchor = el
+  return false
+}
+function closeChordPop() { chordPop.value = null; popAnchor = null }
+function onDocPointerDown(e) {
+  if (!chordPop.value) return
+  if (e.target.closest('.chord-float') || (popAnchor && popAnchor.contains(e.target))) return
+  closeChordPop()
+}
+onMounted(() => document.addEventListener('pointerdown', onDocPointerDown))
+onUnmounted(() => document.removeEventListener('pointerdown', onDocPointerDown))
 function showChordPop(ev, bar, chord, voicings) {
-  keepChordPop()
+  if (togglePopAnchor(ev.currentTarget)) return
   const diagrams = popDiagrams(bar, chord, voicings)
   const text = annMap[bar] && annMap[bar].text
   if (!diagrams.length && !text) return
@@ -147,7 +159,6 @@ function showChordPop(ev, bar, chord, voicings) {
     canEdit: !tabMode.value && bar != null && props.songId != null && !props.song.transpose && !props.publicToken,
   }
 }
-function hideChordPop() { keepChordPop(); popHideTimer = setTimeout(() => { chordPop.value = null }, 160) }
 // Edit the hovered chord's voicing for THIS BAR: open that bar's editor,
 // pre-filled with the chord + its first shown voicing when the bar has none yet.
 function editChordFromPop() {
@@ -161,26 +172,26 @@ function editChordFromPop() {
     form.frets = serializeFrets(d.frets)
     form.base = d.base_fret ? String(d.base_fret) : ''
   }
-  chordPop.value = null
+  closeChordPop()
   nextTick(() => {
     const el = document.querySelector(`[data-bar="${p.bar}"] .annot-pop`)
     if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' })
   })
 }
-// Tab mode: hovering a chord name shows the same diagram popover, using the
+// Tab mode: clicking a chord name shows the same diagram popover, using the
 // bar number and per-occurrence tab voicings carried on the chordsByBar entry,
 // so a bar's annotation diagram wins there too, as in the grid.
-function onTabChordEnter(ev, c) { showChordPop(ev, c.bar, c.name, c.voicings) }
-// Tab mode: hovering a note of a stack shows the shape played right there, read
+function onTabChordClick(ev, c) { showChordPop(ev, c.bar, c.name, c.voicings) }
+// Tab mode: clicking a note of a stack shows the shape played right there, read
 // off the tab itself. No annotation/dictionary fallback and no edit button —
 // this is the score's own fingering at that beat, not the bar's named chord, so
 // a bar holding two voicings of one chord shows each of them under its notes.
-function onTabVoicingEnter(ev, v) {
-  keepChordPop()
+function onTabVoicingClick(ev, v) {
+  if (togglePopAnchor(ev.currentTarget)) return
   const r = ev.currentTarget.getBoundingClientRect()
   chordPop.value = {
     x: r.left + r.width / 2, y: r.top - 6, color: chordColor(v.name), text: '',
-    // the hovered note's own reading ("G#4 · b3 of Em"), which the native title
+    // the clicked note's own reading ("G#4 · b3 of Em"), which the native title
     // carries on single notes and this popover takes over inside a stack
     note: v.note,
     diagrams: [{ name: v.name || 'Voicing', frets: v.frets, base_fret: 0, tuning: v.tuning }],
@@ -1581,7 +1592,7 @@ function tokenizeRow(row) {
     :settle-idx="tabSettleIdx" :pos-fn="posHere"
     :loop-range="loopIdxRange"
     :playing="playingHere" :autoscroll="autoscroll" @seek="onTabSeek" @loop="onTabLoop"
-    @chord-enter="onTabChordEnter" @voicing-enter="onTabVoicingEnter" @chord-leave="hideChordPop" />
+    @chord-click="onTabChordClick" @voicing-click="onTabVoicingClick" />
 
   <template v-if="!tabMode">
   <!-- sheet-current: the playback clock's autoscroll (scrollToBar) only targets
@@ -1627,7 +1638,7 @@ function tokenizeRow(row) {
             </svg>
           </button>
 
-          <!-- screen layout: weighted chord chips with hover popovers -->
+          <!-- screen layout: weighted chord chips, click for the diagram popover -->
           <span class="bar-screen">
             <!-- rest: no chord sounding yet (leading bars) -->
             <span
@@ -1646,8 +1657,7 @@ function tokenizeRow(row) {
                   multi: sectionCells[si][bi].chords.length > 1,
                 }"
                 :style="{ ...tileStyle(c, litChip === (sec.start_bar + bi) + ':' + ci), flexGrow: sectionCells[si][bi].weights[ci] }"
-                @mouseenter="showChordPop($event, sec.start_bar + bi, c, sectionCells[si][bi].voicings[ci])"
-                @mouseleave="hideChordPop"
+                @click="showChordPop($event, sec.start_bar + bi, c, sectionCells[si][bi].voicings[ci])"
               >
                 <span class="chip-name">{{ c }}</span>
                 <span class="chip-deg" v-if="degree(c) && sectionCells[si][bi].chords.length <= 2">{{ degree(c) }}</span>
@@ -1704,10 +1714,9 @@ function tokenizeRow(row) {
   <!-- lets the content scroll out from under the bottom-fixed transport -->
   <div v-if="hasSong" class="transport-clearance"></div>
 
-  <!-- chord hover popover, teleported to body so it sits above the sticky bar -->
+  <!-- chord popover, teleported to body so it sits above the sticky bar -->
   <Teleport to="body">
-    <div class="chord-float" v-if="chordPop" :style="{ left: chordPop.x + 'px', top: chordPop.y + 'px' }"
-      @mouseenter="keepChordPop" @mouseleave="hideChordPop">
+    <div class="chord-float" v-if="chordPop" :style="{ left: chordPop.x + 'px', top: chordPop.y + 'px' }">
       <div class="annot-text" v-if="chordPop.text">{{ chordPop.text }}</div>
       <div class="pop-deg" v-if="chordPop.deg">{{ chordPop.deg }}</div>
       <div class="pop-note" v-if="chordPop.note">{{ chordPop.note }}</div>
