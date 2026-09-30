@@ -216,10 +216,18 @@ export function chordToneDegreeIndex(chordName, midi) {
   const iv = chordInterval(chordName, midi)
   return iv < 0 ? -1 : SEMI_TO_DEG[iv]
 }
-// How that interval is written on a diagram: R, M3, m7…  "" if unknown.
+// How that interval is written on a diagram: R, M3, m7…  "" if unknown. A
+// second / fourth the symbol names as a tension (C9, Cadd9, Cm11) reads 9 / 11;
+// sus2 / sus4 keep M2 / 4.
 export function chordToneLabel(chordName, midi) {
   const iv = chordInterval(chordName, midi)
-  return iv < 0 ? '' : SEMI_LABEL[iv]
+  if (iv < 0) return ''
+  if (iv === 2 || iv === 5) {
+    const tones = chordIntervals(chordName)
+    if (iv === 2 && tones.includes(14)) return '9'
+    if (iv === 5 && tones.includes(17)) return '11'
+  }
+  return SEMI_LABEL[iv]
 }
 
 // Sort rank of a chord within a key: diatonic degrees I..VII first (0..6),
