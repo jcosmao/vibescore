@@ -81,6 +81,7 @@ const meta = computed(() => view.value.metadata || {})
 
 // startNote() is exposed for the parent toolbar; delegate to the note panel.
 const songNote = ref(null)
+const trackFile = ref(null)
 defineExpose({ startNote: () => songNote.value?.startNote(), startMyNote: () => songNote.value?.startMyNote() })
 
 // Source file format tag (from the indexed file on disk).
@@ -1149,25 +1150,26 @@ function tokenizeRow(row) {
         <UploadChip v-if="midiBoot.stage && !sfLoads.length" name="synth" :status="midiBoot.stage + '...'" />
       </template>
     </div>
-    <!-- top row, section 1: source + view selectors -->
+    <!-- top row, section 1: source + its settings. With no backing track yet,
+         Track opens the upload picker; later uploads go through the gear panel. -->
     <span class="segtoggle seg-src" title="Playback source">
       <button :class="{ on: source === 'midi' }" @click="source = 'midi'">MIDI</button>
-      <button :class="{ on: source === 'track' }" :disabled="!hasBacking"
-        :title="hasBacking ? 'Backing track' : 'No backing track for this song'"
-        @click="source = 'track'">Track</button>
+      <button :class="{ on: source === 'track' }" :disabled="!hasBacking && (!cw || upload.active)"
+        :title="hasBacking ? 'Backing track' : cw ? 'Upload a backing track (audio, or a .zip / .tar.gz of audio files) or MIDI (.mid)' : 'No backing track for this song'"
+        @click="hasBacking ? source = 'track' : trackFile.click()">Track</button>
     </span>
-    <!-- add a backing track (audio) or replacement MIDI — stays put even once a
-         track exists, so several stems can be uploaded one after another. -->
-    <label class="loadtrack ico" :class="{ disabled: !cw || upload.active }" :title="cw ? 'Add backing track (audio, or a .zip / .tar.gz of audio files) or MIDI (.mid)' : 'Read-only access'">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-        <line x1="4" y1="10" x2="4" y2="14" /><line x1="9" y1="5" x2="9" y2="19" />
-        <line x1="14" y1="8" x2="14" y2="16" /><line x1="19" y1="3" x2="19" y2="21" />
+    <input ref="trackFile" type="file" accept="audio/*,.ogx,.mogg,.mid,.midi,audio/midi,.zip,.tar.gz,.tgz,.gz" multiple @change="onLoadTrack" hidden />
+    <IconToggle class="cfg-gear" :on="cfgOpen" @click="cfgOpen = !cfgOpen"
+      :title="source === 'track' ? 'Backing track settings' : 'MIDI settings'">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z" />
+        <circle cx="12" cy="12" r="3" />
       </svg>
-      <input type="file" accept="audio/*,.ogx,.mogg,.mid,.midi,audio/midi,.zip,.tar.gz,.tgz,.gz" multiple @change="onLoadTrack" :disabled="!cw || upload.active" hidden />
-    </label>
+    </IconToggle>
     <!-- upload / server-side processing (multitrack split) in progress -->
     <UploadChip v-if="upload.active" :name="upload.name" :pct="upload.pct" :phase="upload.phase"
       :idx="upload.idx" :count="upload.count" />
+    <span class="vsep"></span>
     <span v-if="meta.has_tab" class="segtoggle seg-view" title="View">
       <button :class="{ on: !tabMode }" @click="tabMode && toggleTab()">♪ Chords</button>
       <button :class="{ on: tabMode }" :disabled="transposeNow !== 0" :title="tabToggleTitle"
@@ -1184,8 +1186,8 @@ function tokenizeRow(row) {
       <button :class="{ on: chordsMode === 'auto' }" @click="chordsMode = 'auto'"
         title="Unmarked bars take the harmony inferred from the played notes">auto</button>
     </span>
-    <span class="vsep"></span>
-    <!-- top row, section 2: everything tempo — count-in, metronome, bpm, snapshots -->
+    <span class="vsep" v-if="meta.has_tab || hasInferredAlt"></span>
+    <!-- top row, section 3: everything tempo — count-in, metronome, bpm, snapshots -->
     <span class="temposec">
       <IconToggle :on="metronome" title="Metronome" @click="metronome = !metronome">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -1224,13 +1226,6 @@ function tokenizeRow(row) {
       </svg>
     </IconToggle>
     <QueueButton />
-    <IconToggle class="cfg-gear" :on="cfgOpen" @click="cfgOpen = !cfgOpen"
-      :title="source === 'track' ? 'Backing track settings' : 'MIDI settings'">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z" />
-        <circle cx="12" cy="12" r="3" />
-      </svg>
-    </IconToggle>
     <IconToggle class="help"
       title="Shortcuts&#10;Space  play / pause&#10;← →   bar&#10;↑ ↓   section&#10;Home  start&#10;M     metronome">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -2230,9 +2225,6 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .loadtrack.disabled { opacity: .4; cursor: not-allowed; }
 /* add-track file-input styled as a bar icon button (it's a <label>, not an atom,
    so it needs the icon-button rules the shared atoms carry themselves) */
-.playbar .loadtrack.ico { display: inline-flex; align-items: center; justify-content: center; padding: 5px; color: var(--muted); border: 1px solid transparent; border-radius: 7px; }
-.playbar .loadtrack.ico:hover { color: var(--fg); background: var(--border); }
-.playbar .loadtrack.ico svg { width: 18px; height: 18px; display: block; }
 .midi-badge { font-size: 10px; font-weight: 700; letter-spacing: .5px; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; }
 .midi-err { color: #e2555a; font-size: 12px; }
 /* on/off toggle button (humanizer) */
@@ -2455,7 +2447,6 @@ h3.fold.open .caret { transform: rotate(90deg); }
   .playbar .temposec { gap: 5px; }
   .playbar .segtoggle button { padding: 4px 8px; }
   .playbar .segtoggle:not(.seg-src),   /* chords/tab + GP/auto views */
-  .playbar .loadtrack.ico,
   .playbar .temposec .tempotabs,       /* speed snapshots */
   .playbar .morebtn,
   .playbar .queue-wrap,
