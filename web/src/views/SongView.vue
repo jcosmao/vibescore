@@ -125,6 +125,27 @@ async function refreshCache() {
   finally { recaching.value = false }
 }
 
+// raw song JSON (fresh from the API, as cached server-side), syntax-highlighted
+const jsonHtml = ref('')
+const jsonBusy = ref(false)
+const vFocus = { mounted: (el) => el.focus() }
+const escHtml = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+function highlightJson(text) {
+  return escHtml(text).replace(
+    /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
+    (m, str, colon, lit) => {
+      if (str) return colon ? `<span class="j-key">${str}</span>${colon}` : `<span class="j-str">${str}</span>`
+      return `<span class="${lit ? 'j-lit' : 'j-num'}">${m}</span>`
+    })
+}
+async function showJson() {
+  if (jsonBusy.value) return
+  jsonBusy.value = true
+  try { jsonHtml.value = highlightJson(JSON.stringify(await getSong(props.id, previewAs.value), null, 2)) }
+  catch (e) { error.value = String(e) }
+  finally { jsonBusy.value = false }
+}
+
 watch(() => [props.id, previewAs.value], () => load(props.id), { immediate: true })
 
 // Accept/reject the previewed setup, then land back on the plain song page.
@@ -195,6 +216,11 @@ async function rejectPreview() {
             <path d="M3 12a9 9 0 0 1 15-6.7L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-15 6.7L3 16" /><path d="M3 21v-5h5" />
           </svg>
         </button>
+        <button class="ico" @click="showJson" :disabled="jsonBusy" title="Show this song's JSON">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1" /><path d="M16 21h1a2 2 0 0 0 2-2v-5a2 2 0 0 1 2-2 2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1" />
+          </svg>
+        </button>
         <span v-if="auth.canWrite" class="share-wrap">
           <button class="ico" :class="{ on: shareToken }" @click="createOrCopyShare" :title="shareToken ? 'Public share link' : 'Create public read-only link'">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -234,9 +260,35 @@ async function rejectPreview() {
       @transpose="setTransposeLocal"
     />
   </template>
+  <Teleport to="body">
+    <div v-if="jsonHtml" class="json-back" @click.self="jsonHtml = ''" @keydown.esc="jsonHtml = ''" tabindex="-1" v-focus>
+      <div class="json-box">
+        <div class="json-head">
+          <span>Song JSON</span>
+          <button class="json-x" @click="jsonHtml = ''" title="Close">×</button>
+        </div>
+        <pre class="json-pre" v-html="jsonHtml"></pre>
+      </div>
+    </div>
+  </Teleport>
 </template>
 
 <style scoped>
+.json-back { position: fixed; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(3px); outline: none; }
+.json-box { width: min(1000px, 94vw); height: 85vh; display: flex; flex-direction: column;
+  background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45); }
+.json-head { display: flex; align-items: center; padding: 10px 14px; font-weight: 600; color: var(--fg);
+  border-bottom: 1px solid var(--border); }
+.json-x { margin-left: auto; background: none; border: none; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
+.json-x:hover { color: var(--fg); }
+.json-pre { flex: 1; margin: 0; padding: 12px 14px; overflow: auto; font-size: 12px; line-height: 1.45;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--fg); background: var(--bg); }
+.json-pre :deep(.j-key) { color: var(--deg-3); }
+.json-pre :deep(.j-str) { color: var(--deg-6); }
+.json-pre :deep(.j-num) { color: var(--deg-5); }
+.json-pre :deep(.j-lit) { color: var(--deg-4); font-weight: 600; }
 .preview-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
   margin: 10px 0 0; padding: 9px 14px; border-radius: 10px; font-size: 13px;
   border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
