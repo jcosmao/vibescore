@@ -459,7 +459,7 @@ const {
   setMidiPedal, resetMidiChannel,
   channelPresets, saveChannelPresetAs, removeChannelPreset, applyChannelPreset,
   soundfontSel, loadSoundfonts, // font label + global default (no per-song switcher)
-  soundfontCatalog, setChannelInstrument, shortFont,
+  soundfontCatalog, loadCatalog, setChannelInstrument, shortFont,
   loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
   togglePlay, restart, onBarClick, navBar, navSection,
   playheadFrac, currentBarIdx, flatBars, livePosIndex,
@@ -662,7 +662,9 @@ const instOptions = computed(() => {
   })
   return out
 })
-function openInstPicker(ch) { instPickCh.value = ch }
+// refetch on every open: the catalog lives in the app-wide player, so fonts
+// added/deleted in /config or /midi since it was built would otherwise linger
+function openInstPicker(ch) { instPickCh.value = ch; loadSoundfonts(); loadCatalog() }
 function closeInstPicker() { instPickCh.value = null }
 function pickInst(opt) {
   if (instPickCh.value) {

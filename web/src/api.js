@@ -394,6 +394,7 @@ export function soundfontInfo() {
   return getJSON('/api/soundfont/info', 'soundfont info failed')
 }
 export function renameSoundfont(from, to) {
+  presetCache.delete(from)
   return getJSON('/api/soundfont/rename', 'soundfont rename failed', jsonOpts({ from, to })) // { files, selected, tags }
 }
 // Admin: classify a font. kind 'gm' = full set (default-eligible), 'specific' =
@@ -443,6 +444,7 @@ export function soundfontJobs() {
   return getJSON('/api/soundfont/jobs', 'soundfont jobs failed') // { jobs: [{ name, state, error, started, done }] }
 }
 export function deleteSoundfont(name) {
+  presetCache.delete(name)
   return getJSON(soundfontFileUrl(name), 'soundfont delete failed', { method: 'DELETE' })
 }
 // Fetch the SELECTED soundfont's bytes (see cachedBuffer). Refetches if the
