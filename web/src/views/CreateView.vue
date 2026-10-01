@@ -20,6 +20,7 @@ import IconToggle from '../components/transport/IconToggle.vue'
 import TempoStepper from '../components/transport/TempoStepper.vue'
 import MetronomeSettings from '../components/transport/MetronomeSettings.vue'
 import TimeReadout from '../components/transport/TimeReadout.vue'
+import { askConfirm } from '../dialog.js'
 
 // --- persisted drone params (bourdon voice), like the old synth panel -------
 const params = ref(loadJSON('createDrone', {
@@ -43,8 +44,8 @@ function newStruct() {
   structures.value = [...structures.value, s]
   selId.value = s.id
 }
-function delStruct(id) {
-  if (!confirm('Delete this structure?')) return
+async function delStruct(id) {
+  if (!await askConfirm('Delete this structure?')) return
   structures.value = structures.value.filter((s) => s.id !== id)
   if (selId.value === id) selId.value = structures.value[0]?.id || null
   stop()
@@ -613,7 +614,6 @@ onUnmounted(() => stop())
 .sfbadge.ready { color: #10b981; border-color: #10b981; }
 .sfbadge.boot { color: var(--accent); border-color: var(--accent); }
 .sfbadge.failed { color: #e2555a; border-color: #e2555a; }
-.ovfxrow { overflow-x: auto; }
 .bar.pick { cursor: pointer; }
 .ovrow .ovinst { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   background: var(--card); color: var(--fg); text-align: left; cursor: pointer;

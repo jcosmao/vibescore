@@ -7,6 +7,7 @@ import { listChannelPresets, saveChannelPreset, deleteChannelPreset } from '../a
 import { fetchPublicSoundfont, publicMidiUrl } from '../api.js'
 import { createMidiPlayer, midiBoot } from '../midiPlayer.js'
 import { parseSig, normPedal, shortFont, autoPan } from './utils.js'
+import { showAlert } from '../dialog.js'
 
 // The MIDI engine: the spessasynth player (build/teardown/clock/warp), its
 // per-channel mixer (mutes, sends, instruments, pedalboard, persistence), the
@@ -921,7 +922,7 @@ export function createMidi(pb) {
       dropMidiPlayer()
       hasMidi.value = true
       pb.source.value = 'midi'
-    } catch (err) { alert(String(err)) }
+    } catch (err) { showAlert(String(err)) }
   }
   async function genMidi(opts = {}) {
     // stop playback before (re)generating: the .mid is being replaced, so the
@@ -941,7 +942,7 @@ export function createMidi(pb) {
       pb.source.value = 'midi'
     } catch (err) {
       midiErr.value = String(err)
-      if (!opts.silent) alert(String(err))
+      if (!opts.silent) showAlert(String(err))
     } finally {
       midiLoading.value = false
     }
@@ -949,7 +950,7 @@ export function createMidi(pb) {
   async function removeMidi() {
     stopMidi()
     dropMidiPlayer()
-    try { await deleteMidi(pb.props.songId) } catch (err) { alert(String(err)) }
+    try { await deleteMidi(pb.props.songId) } catch (err) { showAlert(String(err)) }
     hasMidi.value = false
     if (pb.source.value === 'midi') pb.source.value = pb.hasBacking.value ? 'track' : 'midi'
   }

@@ -6,6 +6,7 @@ import UploadChip from '../components/UploadChip.vue'
 import { useUploads } from '../useUploads.js'
 import { reindex, reindexStatus, clearCache, prefetchSoundfont, soundfontInfo, selectSoundfont, setSoundfontKind, uploadSoundfont, deleteSoundfont, soundfontJobs, getMidiConfig, setMidiConfig, fetchAuditLog, auditDownloadUrl, listPrefRequests, rejectPrefRequest } from '../api.js'
 import { auth } from '../auth.js'
+import { showAlert, askConfirm } from '../dialog.js'
 
 // --- MIDI generation defaults ----------------------------------------------
 const midiCfg = ref({ engine: 'auto', humanizer: 'on', musescore: false })
@@ -13,7 +14,7 @@ async function loadMidiCfg() { try { midiCfg.value = await getMidiConfig() } cat
 onMounted(loadMidiCfg)
 async function saveMidiCfg() {
   try { await setMidiConfig({ engine: midiCfg.value.engine, humanizer: midiCfg.value.humanizer }) }
-  catch (e) { alert(String(e)) }
+  catch (e) { showAlert(String(e)) }
 }
 
 // --- "promote my setup" requests (accept happens on the song page, after
@@ -25,7 +26,7 @@ async function rejectReq(r) {
   try {
     await rejectPrefRequest(r.song_id, r.user)
     prefReqs.value = prefReqs.value.filter((x) => !(x.song_id === r.song_id && x.user === r.user))
-  } catch (e) { alert(String(e)) }
+  } catch (e) { showAlert(String(e)) }
 }
 const reqDate = (ts) => new Date(ts * 1000).toLocaleString()
 
@@ -40,7 +41,7 @@ async function loadAudit(reset) {
     audit.value = reset ? (r.entries || []) : audit.value.concat(r.entries || [])
     auditTotal.value = r.total || 0
     if (r.users) auditUsers.value = r.users
-  } catch (e) { alert(String(e)) }
+  } catch (e) { showAlert(String(e)) }
 }
 // changing the user filter reloads from the top.
 function onAuditUser() { loadAudit(true) }
@@ -73,7 +74,7 @@ onMounted(() => { refreshSf(); pollJobs() })
 onUnmounted(() => jobPoll && clearInterval(jobPoll))
 async function onSelectSf(e) {
   try { await selectSoundfont(e.target.value); await refreshSf(); prefetchSoundfont() }
-  catch (err) { alert(String(err)) }
+  catch (err) { showAlert(String(err)) }
 }
 // every picked file uploads at once, one progress chip each
 async function onUploadSf(e) {
@@ -82,13 +83,13 @@ async function onUploadSf(e) {
   const { results, errors } = await runSfUploads(files, (f, onProgress) => uploadSoundfont(f, convertSf2.value, undefined, onProgress))
   await refreshSf()
   if (results.some((r) => r && r.converting)) pollJobs() // background jobs started — show their progress
-  if (errors.length) alert(errors.join('\n'))
+  if (errors.length) showAlert(errors.join('\n'))
 }
 async function onDeleteSf(name) {
   const target = name || sf.value.selected
-  if (!target || !confirm('Delete soundfont ' + target + '?')) return
+  if (!target || !await askConfirm('Delete soundfont ' + target + '?')) return
   try { await deleteSoundfont(target); await refreshSf(); prefetchSoundfont() }
-  catch (err) { alert(String(err)) }
+  catch (err) { showAlert(String(err)) }
 }
 // a font's effective kind: 'gm' (full set, default-eligible) or 'specific'
 // (subset, override-only). Only GM fonts appear in the default selector.
@@ -96,7 +97,7 @@ const kindOf = (f) => (sf.value.kinds && sf.value.kinds[f]) || 'gm'
 const gmFiles = computed(() => (sf.value.files || []).filter((f) => kindOf(f) === 'gm'))
 async function onSetKind(name, kind) {
   try { await setSoundfontKind(name, kind); await refreshSf(); prefetchSoundfont() }
-  catch (err) { alert(String(err)) }
+  catch (err) { showAlert(String(err)) }
 }
 
 // --- reindex ---------------------------------------------------------------
@@ -105,12 +106,12 @@ const idxStats = ref(null)
 let poll = null
 async function startReindex(full = false) {
   if (indexing.value) return
-  if (full && !confirm('Full reindex: re-parse every file and clear caches. Continue?')) return
+  if (full && !await askConfirm('Full reindex: re-parse every file and clear caches. Continue?')) return
   try {
     await reindex(full)
     indexing.value = true
     poll = setInterval(checkStatus, 1000)
-  } catch (e) { alert(String(e)) }
+  } catch (e) { showAlert(String(e)) }
 }
 async function checkStatus() {
   try {
@@ -121,9 +122,9 @@ async function checkStatus() {
 }
 const clearing = ref(false)
 async function doClearCache() {
-  if (clearing.value || !confirm('Clear all cached song JSON?')) return
+  if (clearing.value || !await askConfirm('Clear all cached song JSON?')) return
   clearing.value = true
-  try { await clearCache() } catch (e) { alert(String(e)) } finally { clearing.value = false }
+  try { await clearCache() } catch (e) { showAlert(String(e)) } finally { clearing.value = false }
 }
 onUnmounted(() => poll && clearInterval(poll))
 </script>

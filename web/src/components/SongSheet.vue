@@ -32,6 +32,7 @@ import {
   putAnnotation, deleteAnnotation, putChordOverride, deleteChordOverride, fetchTab, getPublicTab,
   requestPromote, cancelPromote, sfLoads, publishSong, setTrackPublished,
 } from '../api.js'
+import { showAlert, askConfirm, askPrompt } from '../dialog.js'
 
 // Renders the converted song JSON like reference/viewer.html: a chord-diagram
 // strip, then one row per section (bar-chord grid aligned with its lyrics).
@@ -239,7 +240,7 @@ async function saveAnn() {
     if (!ann.text && !ann.diagram) delete annMap[bar]
     else annMap[bar] = { bar, ...ann }
   } catch (e) {
-    alert(String(e))
+    showAlert(String(e))
   }
   if (openBar.value === bar) closeEdit()
 }
@@ -250,7 +251,7 @@ async function removeAnn() {
     await deleteAnnotation(props.songId, bar)
     delete annMap[bar]
   } catch (e) {
-    alert(String(e))
+    showAlert(String(e))
   }
   if (openBar.value === bar) closeEdit()
 }
@@ -316,7 +317,7 @@ async function saveChord(name) {
     })
     emit('changed')
   } catch (e) {
-    alert(String(e))
+    showAlert(String(e))
   }
   closeChordEdit()
 }
@@ -325,7 +326,7 @@ async function resetChord(name) {
     await deleteChordOverride(props.songId, name)
     emit('changed')
   } catch (e) {
-    alert(String(e))
+    showAlert(String(e))
   }
   closeChordEdit()
 }
@@ -664,7 +665,7 @@ function openInstPicker(ch) { instPickCh.value = ch }
 function closeInstPicker() { instPickCh.value = null }
 function pickInst(opt) {
   if (instPickCh.value) {
-    if (opt.preset) applyChannelPreset(instPickCh.value.g, opt.preset).catch((e) => alert(String(e)))
+    if (opt.preset) applyChannelPreset(instPickCh.value.g, opt.preset).catch((e) => showAlert(String(e)))
     else onInst(instPickCh.value, opt.key)
   }
   closeInstPicker()
@@ -804,7 +805,7 @@ async function togglePromoteRequest() {
     else await requestPromote(props.songId)
     reqPending.value = !reqPending.value
   } catch (e) {
-    alert(String(e?.message || e)) // e.g. "you have no saved setup on this song yet"
+    showAlert(String(e?.message || e)) // e.g. "you have no saved setup on this song yet"
   }
 }
 // admin: users with a pending request on this song (chips linking to the preview)
@@ -819,13 +820,13 @@ const publishing = ref(false)
 async function publishSetup() {
   const n = draftTracks.value.length
   const what = n ? n + ' piste(s) en brouillon deviennent visibles par tous, et ton' : 'Ton'
-  if (!confirm(what + ' setup (mix, sync, volumes, transpose) devient le défaut du morceau. Publier ?')) return
+  if (!await askConfirm(what + ' setup (mix, sync, volumes, transpose) devient le défaut du morceau. Publier ?')) return
   publishing.value = true
   try {
     await publishSong(props.songId)
     emit('changed')
   } catch (e) {
-    alert(String(e?.message || e))
+    showAlert(String(e?.message || e))
   } finally {
     publishing.value = false
   }
@@ -836,7 +837,7 @@ async function unpublishTrack(tid) {
     await setTrackPublished(props.songId, tid, false)
     emit('changed')
   } catch (e) {
-    alert(String(e?.message || e))
+    showAlert(String(e?.message || e))
   }
 }
 
@@ -867,8 +868,8 @@ function patchPedal(ch, stage, part) {
   const cur = pedalCfg(ch)
   setMidiPedal(ch.g, { ...cur, [stage]: { ...cur[stage], ...part } })
 }
-function onResetChannel(ch) {
-  if (!confirm(`Reset "${ch.trackName}" to defaults (instrument, octave, volume, pan, pedalboard)?`)) return
+async function onResetChannel(ch) {
+  if (!await askConfirm(`Reset "${ch.trackName}" to defaults (instrument, octave, volume, pan, pedalboard)?`)) return
   resetMidiChannel(ch.g)
 }
 // global channel presets (instrument + fx) — picker in the pedalboard row
@@ -879,20 +880,20 @@ watch(pedalOpenG, (v) => { presetSel.value = ''; fxEditing.value = v !== null })
 async function onApplyPreset(ch) {
   const p = channelPresets.value.find((x) => x.id === presetSel.value)
   if (!p) return
-  try { await applyChannelPreset(ch.g, p) } catch (err) { alert(String(err)) }
+  try { await applyChannelPreset(ch.g, p) } catch (err) { showAlert(String(err)) }
 }
 async function onSavePreset(ch) {
   const cur = channelPresets.value.find((x) => x.id === presetSel.value)
-  const name = prompt('Preset name (instrument + fx, reusable on every song):', cur ? cur.name : ch.name)
+  const name = await askPrompt('Preset name (instrument + fx, reusable on every song):', cur ? cur.name : ch.name)
   if (name == null || !name.trim()) return
   // same name as the selected preset = overwrite it; otherwise a new one
   const id = cur && cur.name === name.trim() ? cur.id : ''
-  try { await saveChannelPresetAs(name.trim(), ch.g, id) } catch (err) { alert(String(err)) }
+  try { await saveChannelPresetAs(name.trim(), ch.g, id) } catch (err) { showAlert(String(err)) }
 }
 async function onDeletePreset() {
   const p = channelPresets.value.find((x) => x.id === presetSel.value)
-  if (!p || !confirm(`Delete preset "${p.name}"?`)) return
-  try { await removeChannelPreset(p.id); presetSel.value = '' } catch (err) { alert(String(err)) }
+  if (!p || !await askConfirm(`Delete preset "${p.name}"?`)) return
+  try { await removeChannelPreset(p.id); presetSel.value = '' } catch (err) { showAlert(String(err)) }
 }
 // MIDI mixer row drag-reorder (mirrors the backing stems).
 const midiDragIdx = ref(null)
@@ -905,14 +906,14 @@ function parseTempoInput(str, base) {
   const p = parseFloat(m.replace('%', ''))
   return p > 0 ? p / 100 : 0
 }
-function newVariant() {
+async function newVariant() {
   const base = tempoBase.value || trackBpm.value || 120
-  const inp = prompt(`New tempo snapshot — % of original (e.g. 80) or a tempo (e.g. 90bpm).\nOriginal ≈ ${base} bpm:`, '80')
+  const inp = await askPrompt(`New tempo snapshot — % of original (e.g. 80) or a tempo (e.g. 90bpm).\nOriginal ≈ ${base} bpm:`, '80')
   if (inp == null) return
   const s = parseTempoInput(inp, base)
   if (!(s > 0)) return
   const def = `${Math.round(s * base)}bpm`
-  const name = prompt('Snapshot name?', def)
+  const name = await askPrompt('Snapshot name?', def)
   if (name === null) return
   addVariant(name || def, s)
 }

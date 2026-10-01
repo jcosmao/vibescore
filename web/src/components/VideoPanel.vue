@@ -7,6 +7,7 @@
 import { ref, computed, watch } from 'vue'
 import { uploadVideo, renameVideo, deleteVideo, videoFileUrl, publicVideoFileUrl } from '../api.js'
 import { auth } from '../auth.js'
+import { askConfirm } from '../dialog.js'
 
 const props = defineProps({
   songId: { type: [String, Number], default: null },
@@ -68,7 +69,7 @@ async function onRename(v, name) {
   try { await renameVideo(props.songId, v.id, name) } catch (e2) { err.value = String(e2?.message || e2) }
 }
 async function onDelete(v) {
-  if (!confirm('Delete video “' + (v.name || 'clip') + '”?')) return
+  if (!await askConfirm('Delete video “' + (v.name || 'clip') + '”?')) return
   try {
     await deleteVideo(props.songId, v.id)
     list.value = list.value.filter((x) => x.id !== v.id)

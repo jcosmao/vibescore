@@ -5,6 +5,7 @@ import { prefetchSoundfont } from './api.js'
 import { auth, loadAuth } from './auth.js'
 import { initPlayer, player, queue } from './player.js'
 import PlayerBar from './components/PlayerBar.vue'
+import AppDialog from './components/AppDialog.vue'
 
 // Create the global background player once, here in the app root's setup, so the
 // audio engine (and its keyboard/warm listeners) lives for the whole app session
@@ -104,6 +105,7 @@ const allTab = computed(() => route.path === '/' && route.query.starred === '0')
     <RouterView />
   </main>
   <PlayerBar v-if="showPlayerBar" />
+  <AppDialog />
 </template>
 
 <style scoped>

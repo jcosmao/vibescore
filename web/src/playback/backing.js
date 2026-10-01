@@ -7,6 +7,7 @@ import {
 } from '../api.js'
 import { uploadMidi, publicBackingAudioUrl } from '../api.js'
 import { computeMakeup, fmtTime } from './utils.js'
+import { showAlert } from '../dialog.js'
 
 // Backing tracks: one or more real-audio stems synced to the bar grid. Every
 // stem of a song shares the same timeline (offset/bpm/markers); they play
@@ -610,14 +611,14 @@ export function createBacking(pb) {
       if (mids.length && !audio.length) pb.source.value = 'midi'
       pb.emit('changed') // reload to pick up the new track(s)
     } catch (err) {
-      alert(String(err))
+      showAlert(String(err))
     } finally {
       upload.active = false
     }
   }
   async function removeTrack(tid) {
     if (pb.usingBacking) stopBacking()
-    try { await deleteBackingTrack(pb.props.songId, tid); pb.emit('changed') } catch (err) { alert(String(err)) }
+    try { await deleteBackingTrack(pb.props.songId, tid); pb.emit('changed') } catch (err) { showAlert(String(err)) }
   }
   async function detectTempo() {
     const t0 = backingStems.value[0]
@@ -628,7 +629,7 @@ export function createBacking(pb) {
       if (!buf) return
       const res = await guess(buf)
       if (res && res.bpm) pb.trackBpm.value = Math.round(res.bpm)
-    } catch (err) { alert('Tempo detection failed: ' + err) }
+    } catch (err) { showAlert('Tempo detection failed: ' + err) }
   }
 
   return {

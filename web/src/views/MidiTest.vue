@@ -11,6 +11,7 @@ import {
   renameSoundfont, setSoundfontTags,
 } from '../api.js'
 import { createAuditioner } from '../midiPlayer.js'
+import { showAlert, askConfirm, askPrompt } from '../dialog.js'
 
 // --- soundfont library -----------------------------------------------------
 const sf = ref({ present: false, selected: '', files: [] })
@@ -56,7 +57,7 @@ async function pollJobs() {
 }
 async function onSelectDefault(e) {
   try { await selectSoundfont(e.target.value); await refreshSf(); prefetchSoundfont() }
-  catch (err) { alert(String(err)) }
+  catch (err) { showAlert(String(err)) }
 }
 // every picked file uploads at once, one progress chip each
 async function onUpload(e) {
@@ -65,24 +66,24 @@ async function onUpload(e) {
   const { results, errors } = await runSfUploads(files, (f, onProgress) => uploadSoundfont(f, convertSf2.value, sfQuality.value, onProgress))
   await refreshSf()
   if (results.some((r) => r && r.converting)) pollJobs() // background jobs started — show their progress
-  if (errors.length) alert(errors.join('\n'))
+  if (errors.length) showAlert(errors.join('\n'))
 }
 async function onDelete(name) {
-  if (!confirm('Delete soundfont ' + name + '?')) return
+  if (!await askConfirm('Delete soundfont ' + name + '?')) return
   try { await deleteSoundfont(name); await refreshSf(); if (testFont.value === name) testFont.value = '' }
-  catch (err) { alert(String(err)) }
+  catch (err) { showAlert(String(err)) }
 }
 // rename (keeps the extension) — per-song patches referencing the old name
 // fall back to the main font until re-picked.
 async function onRename(name) {
   const base = name.replace(/\.(sf2|sf3|dls)$/i, '')
-  const to = prompt('Rename soundfont (extension is kept):', base)
+  const to = await askPrompt('Rename soundfont (extension is kept):', base)
   if (to == null || !to.trim() || to.trim() === base) return
   try {
     await renameSoundfont(name, to.trim())
     await refreshSf()
     if (testFont.value === name) testFont.value = ''
-  } catch (err) { alert(String(err)) }
+  } catch (err) { showAlert(String(err)) }
 }
 // tags: shown as a comma-separated field, committed on Enter/blur. They feed
 // the fuzzy instrument search in the song mixer.
@@ -91,7 +92,7 @@ async function onTags(name, val) {
   const tags = String(val).split(',').map((t) => t.trim()).filter(Boolean)
   if (tags.join(',') === ((sf.value.tags || {})[name] || []).join(',')) return
   try { await setSoundfontTags(name, tags); await refreshSf() }
-  catch (err) { alert(String(err)) }
+  catch (err) { showAlert(String(err)) }
 }
 
 // --- instrument tester -----------------------------------------------------
