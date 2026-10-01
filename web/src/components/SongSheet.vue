@@ -2237,7 +2237,8 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .iconbtn.danger:hover:not(:disabled) { border-color: #e2555a; }
 .iconbtn:disabled { opacity: .4; cursor: not-allowed; }
 /* colour | M | S | VU | instrument | octave | volume | pan | reverb | chorus */
-.midi-mixer, .midi-headrow { max-width: 940px; }
+/* channel rows stay compact; the pedalboard row (.fxrow) takes the full panel width */
+.midi-mixer .mrow, .midi-mixer > .trow, .midi-headrow { max-width: 940px; }
 .midi-mixer { display: flex; flex-direction: column; gap: 2px; }
 /* every column is fixed or 1fr (never content-`auto`) so empty cells on the drum
    row don't collapse and misalign it. track + instrument share the flexible space. */
