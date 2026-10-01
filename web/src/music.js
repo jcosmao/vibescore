@@ -110,7 +110,6 @@ export function chordIsMinor(name) {
 // The seven diatonic modes as rotations of the major (Ionian) scale. Index =
 // which major-scale degree becomes the tonic. Major/Minor stay the common names
 // for Ionian/Aeolian.
-export const MODES = ['Major', 'Dorian', 'Phrygian', 'Lydian', 'Mixolydian', 'Minor', 'Locrian']
 const MODE_INDEX = {
   major: 0, ionian: 0, dorian: 1, phrygian: 2, lydian: 3,
   mixolydian: 4, minor: 5, aeolian: 5, locrian: 6,

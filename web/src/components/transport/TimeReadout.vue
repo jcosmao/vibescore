@@ -1,6 +1,6 @@
 <script setup>
 // The dark monospace transport readout box. Content is slotted so each view fills
-// it (song: bar.beat + elapsed/total; create: bar X / Y). `big` = the song's
+// it (song: bar.beat + elapsed/total; player bar: elapsed/total). `big` = the song's
 // larger masterrow size.
 defineProps({ big: Boolean })
 </script>

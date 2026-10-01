@@ -28,7 +28,6 @@ const BENIGN = [
   'no soundfont installed',
   'The AudioContext was not allowed to start',
   'was not allowed to start',
-  'Tone.js',
 ]
 const isBenign = (s) => BENIGN.some((b) => s.includes(b))
 

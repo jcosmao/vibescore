@@ -32,7 +32,7 @@ export function usePlayback({ props, view, meta, emit }) {
     // Two playback sources: a real backing track (audio, uses `trackBpm` for the
     // mapping/metronome) or a per-song MIDI file (spessasynth). The metronome is
     // independent and can play over either. (The old generated-drone "synth" source
-    // was removed — imported songs use MIDI/track; the drone now lives in /create.)
+    // was removed — imported songs use MIDI/track.)
     playing: ref(false),
     source: ref('midi'),    // 'track' | 'midi'
     bpm: ref(90),           // generic tempo fallback (no dedicated source)
@@ -543,8 +543,5 @@ export function usePlayback({ props, view, meta, emit }) {
     togglePlay, restart, onBarClick, navBar, navSection,
     // song swap (global player): point the engine at a new current song
     loadSong,
-    // the engine's AudioContext, for engines that must share it (create's
-    // pattern synth rides the SAME context/worklet as the song player)
-    ensureCtx: pb.ensureCtx, getCtx: () => pb.actx,
   }
 }

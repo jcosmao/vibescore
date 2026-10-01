@@ -1,5 +1,5 @@
 <script setup>
-// Big round play / pause button, shared by the song sheet and the create bar.
+// Big round play / pause button, shared by the song sheet and the player bar.
 defineProps({ playing: Boolean, busy: Boolean, title: String })
 defineEmits(['click'])
 </script>

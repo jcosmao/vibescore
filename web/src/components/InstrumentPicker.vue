@@ -1,8 +1,8 @@
 <script setup>
 // The instrument picker modal — fuzzy search over a flat option list (GM
 // programs, soundfont presets, channel presets), starred favourites pinned on
-// top. Extracted from the song sheet's MIDI mixer so /create opens the EXACT
-// same picker. Pure UI: the owner supplies `options` [{key, name, font, tags,
+// top. Extracted from the song sheet's MIDI mixer. Pure UI: the owner
+// supplies `options` [{key, name, font, tags,
 // preset?}] and applies the choice on @pick.
 import { ref, computed, watch, nextTick } from 'vue'
 

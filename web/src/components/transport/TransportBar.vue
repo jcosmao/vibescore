@@ -1,5 +1,5 @@
 <script setup>
-// The floating transport shell shared by the song sheet and the create grid: a
+// The floating transport shell of the song sheet: a
 // fixed, frosted bar docked to the bottom of the viewport. Column-reverse stacks
 // any docked strips + config panel ABOVE the bar (later DOM child = higher up).
 //
@@ -9,7 +9,7 @@
 //
 //   default slot -> the .playbar row(s)
 //   #strips      -> docked strips above the bar (song: tab tracks / metronome)
-//   #panel       -> the config panel (song: mixer; create: drone)
+//   #panel       -> the config panel (mixer)
 //
 // `barClass` carries the source/view tint classes (mode-midi / mode-track / …).
 defineProps({ barClass: { type: String, default: '' } })

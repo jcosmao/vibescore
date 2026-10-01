@@ -38,7 +38,6 @@ const logoSrc = computed(() => theme.value === 'dark' ? '/logo-dark.png' : '/log
 
 const route = useRoute()
 // Active tab is driven by the query, which vue-router ignores for active-class.
-const createTab = computed(() => route.path === '/create')
 const midiTab = computed(() => route.path === '/midi')
 const configTab = computed(() => route.path === '/config')
 // public share pages show only the song — no app menu/header
@@ -49,10 +48,7 @@ const onCurrentSongPage = computed(() =>
   (route.name === 'song' && String(route.params.id) === String(player.currentSongId)) ||
   (route.name === 'share' && route.params.token === player.currentPublicToken && !!player.currentPublicToken))
 // visible when something is loaded OR the playlist has songs waiting to be played.
-// Hidden on /create too: that page has its OWN fixed transport (the grid player),
-// and the two bars stacked on top of each other made create's play unreachable.
-const showPlayerBar = computed(() =>
-  (player.hasSong || queue.length > 0) && !onCurrentSongPage.value && route.path !== '/create')
+const showPlayerBar = computed(() => (player.hasSong || queue.length > 0) && !onCurrentSongPage.value)
 // Starred is the DEFAULT tab: bare `/` (and `?starred=1`) show the starred
 // list; the full search sits behind `?starred=0`.
 const starredTab = computed(() => route.path === '/' && route.query.starred !== '0')
@@ -66,7 +62,6 @@ const allTab = computed(() => route.path === '/' && route.query.starred === '0')
     <nav class="nav">
       <RouterLink to="/" :class="{ active: starredTab }">★ Starred</RouterLink>
       <RouterLink :to="{ path: '/', query: { starred: 0 } }" :class="{ active: allTab }">Search</RouterLink>
-      <RouterLink to="/create" :class="{ active: createTab }">✎ Create</RouterLink>
       <RouterLink to="/midi" :class="{ active: midiTab }">
         <svg class="navico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <rect x="3" y="5" width="18" height="14" rx="1.5" /><line x1="9" y1="5" x2="9" y2="13" /><line x1="15" y1="5" x2="15" y2="13" />

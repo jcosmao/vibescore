@@ -333,7 +333,7 @@ async function resetChord(name) {
 }
 
 // Degree colour + filled chord tiles (theme-aware, minor-darkened, auto-contrast
-// text). Shared with the create grid — see chordTiles.js.
+// text) — see chordTiles.js.
 const { tileStyle, chordColor } = useChordTiles(() => meta.value.key)
 
 // Always 4 bars per line regardless of time signature: each bar gets an equal
@@ -1443,7 +1443,7 @@ function tokenizeRow(row) {
           <button @click="onSavePreset(ch)" title="Save this track's instrument + fx as a preset">Save…</button>
           <button v-if="presetSel" class="del" @click="onDeletePreset()" title="Delete the selected preset">×</button>
         </div>
-        <!-- pedal cards, in signal-chain order (shared with /create) -->
+        <!-- pedal cards, in signal-chain order -->
         <PedalBoard :cfg="pedalCfg(ch)" @patch="(st, part) => patchPedal(ch, st, part)" />
       </div>
       </template>
@@ -1752,7 +1752,7 @@ function tokenizeRow(row) {
     </div>
   </Teleport>
 
-  <!-- instrument picker: the shared fuzzy modal (same as /create) -->
+  <!-- instrument picker: the fuzzy modal -->
   <DefaultsPicker v-if="defaultsOpen && songId != null" :song-id="songId"
     @close="defaultsOpen = false" @changed="emit('changed')" />
 

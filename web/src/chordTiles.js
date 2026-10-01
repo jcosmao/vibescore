@@ -1,4 +1,4 @@
-// Filled chord-tile styling, shared by the song sheet and the create grid.
+// Filled chord-tile styling for the song sheet chord grid.
 //
 // A chord grid renders each chord as a SOLID degree-coloured tile: minor chords
 // use a deeper, more saturated shade of the same hue so major/minor read at a

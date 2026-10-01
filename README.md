@@ -11,8 +11,7 @@ aligned above the lyrics — all colored by scale degree.
 - **Search**: title, artist, album, tempo, time signature, key, tags — with
   facets, sorting, pagination, and a "Starred" tab.
 - **Pattern library**: bass/drum patterns under `_patterns/<type>/` are
-  indexed apart from the songs: kept out of the library and its filters,
-  listed and looped only on the Create page.
+  indexed apart from the songs: kept out of the library and its filters.
 - **Public read-only sharing**: `/share/<token>` links (chart + playback
   only). See [`PUBLIC_SHARE.md`](PUBLIC_SHARE.md).
 - **Multi-user practice state**: each user keeps their own starred list, MIDI
@@ -45,8 +44,6 @@ aligned above the lyrics — all colored by scale degree.
   synced and loudness-matched.
 - **Global tempo map**: a waveform sync editor (offset/tempo/section
   markers, START/END points) drives MIDI and MP3 playback together.
-- **Create**: build a chord grid over a drone with bass/drum pattern
-  overlays, kept in the browser.
 - **Per-song extras**: favourite, bar annotations, fingering overrides,
   display transposition, markdown note.
 - **MIDI generation** on demand via MuseScore when no `.mid` exists.

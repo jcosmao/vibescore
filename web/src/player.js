@@ -42,7 +42,7 @@ export const player = reactive({
 
 // --- the queue (Phase 2) --------------------------------------------------- //
 // An ordered playlist of light song refs, persisted per-device in localStorage
-// (mirrors the /create structures pattern — no server-side playlists). Enqueue
+// (no server-side playlists). Enqueue
 // never interrupts; the current song is whichever the engine holds. Prev/next and
 // auto-advance walk this order.
 const QKEY = 'vibescore.queue'

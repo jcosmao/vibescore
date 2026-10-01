@@ -1,7 +1,7 @@
 <script setup>
 // The per-channel FX pedalboard (comp -> TS -> amp -> mod -> eq -> vol ->
-// delay + reverb), extracted from the song sheet's MIDI mixer so the /create
-// mixer shows the EXACT same board. Pure UI: `cfg` is the pedal config object
+// delay + reverb), extracted from the song sheet's MIDI mixer.
+// Pure UI: `cfg` is the pedal config object
 // (see PEDAL_DEF), every knob/toggle emits patch(stage, part) and the owner
 // pushes the merged config to its player (setChannelPedal / setMidiPedal).
 import Knob from './Knob.vue'
@@ -111,8 +111,7 @@ function patch(stage, part) { emit('patch', stage, part) }
 </template>
 
 <script>
-// Default pedal config — one source of truth for every consumer (song sheet
-// rows, create overlay strips). Deep-copied by callers before mutation.
+// Default pedal config for song sheet mixer rows without their own pedal.
 export const PEDAL_DEF = {
   comp: { on: false, amount: 50, sustain: 40 },
   drive: { on: false, model: 'deluxe', drive: 50, tone: 60, level: 50 },
