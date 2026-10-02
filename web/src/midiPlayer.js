@@ -285,11 +285,9 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       delay.connect(fb)
       fb.connect(delay)
       delay.connect(wet)
-      // reverb stage: convolution (decaying-noise impulse, regenerated on Size
-      // changes), parallel wet path like the delay
-      const rev = ctx.createConvolver()
+      // reverb stage: a send into a SHARED convolver (see revBus), parallel
+      // wet path like the delay
       const revWet = ctx.createGain()
-      rev.connect(revWet)
       // modulation stage: one always-running LFO drives three swappable effects
       // (chorus / tremolo / phaser). The active effect is (re)routed between
       // modIn and modOut by buildMod; modDry/modWet blend it against the clean
@@ -352,7 +350,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
         modIn, modOut, modDry, modWet, lfo, chorusDelay, chorusLfoGain,
         tremGain, tremLfoGain, phaserAp, phaserLfoGain, modType: null,
         eqIn, eqMid, eqOut,
-        delay, fb, wet, rev, revWet, revSize: -1, revType: '', out, routed: false,
+        delay, fb, wet, revWet, revKey: '', out, routed: false,
       }
       pedals.set(idx, p)
     }
@@ -371,17 +369,54 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       try { synth.worklet.disconnect(p.input, idx) } catch { /* already gone */ }
       p.routed = false
     }
+    releaseRev(p, idx)
     try { p.lfo.stop() } catch { /* never started */ }
     for (const n of [
       p.input, p.comp, p.compMakeup, ...p.ts.nodes, ...p.amp.nodes, p.vol, p.dry,
       p.modIn, p.modOut, p.modDry, p.modWet, p.lfo, p.chorusDelay, p.chorusLfoGain,
       p.tremGain, p.tremLfoGain, p.phaserLfoGain, p.eqIn, p.eqMid, p.eqOut,
-      p.delay, p.fb, p.wet, p.rev, p.revWet, p.out, ...p.phaserAp,
+      p.delay, p.fb, p.wet, p.revWet, p.out, ...p.phaserAp,
     ]) {
       try { n.disconnect() } catch { /* already disconnected */ }
     }
-    p.rev.buffer = null // release the impulse response
     pedals.delete(idx)
+  }
+
+  // Shared reverb buses. A convolver with a multi-second stereo impulse is the
+  // priciest node on the board; one per channel made the cost grow with every
+  // track that engaged the pedal. Channels with the same type + Size bucket now
+  // send (through their own revWet = Mix) into ONE convolver, which returns to
+  // the master bus. Gain before a convolution equals gain after it, so the mix
+  // is unchanged. A bus is dropped when its last channel leaves.
+  const revBuses = new Map() // 'type|bucket' -> { conv, users: Set<idx> }
+  function acquireRev(p, idx, type, bucket) {
+    const key = type + '|' + bucket
+    if (p.revKey === key) return
+    releaseRev(p, idx)
+    let b = revBuses.get(key)
+    if (!b) {
+      const size = bucket / 12
+      const conv = ctx.createConvolver()
+      conv.buffer = makeImpulse(ctx, 0.4 + size * 3.6, 2 + size * 1.5, type)
+      conv.connect(busGain)
+      b = { conv, users: new Set() }
+      revBuses.set(key, b)
+    }
+    b.users.add(idx)
+    p.revKey = key
+  }
+  function releaseRev(p, idx) {
+    if (!p.revKey) return
+    try { p.revWet.disconnect() } catch { /* not routed */ }
+    const key = p.revKey
+    const b = revBuses.get(key)
+    p.revKey = ''
+    if (!b) return
+    b.users.delete(idx)
+    if (b.users.size) return
+    try { b.conv.disconnect() } catch { /* ignore */ }
+    b.conv.buffer = null
+    revBuses.delete(key)
   }
 
   // Decode a hand-picked instrument's samples BEFORE it is first played.
@@ -428,7 +463,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     // stage inputs (modIn, eqIn) keep their internal fan-out (buildMod / the eq
     // series), and their incoming links are torn from the source side. The
     // comp->makeup and delay->fb/wet intra-stage links are rebuilt just below;
-    // the TS/amp/eq internals, fb->delay, rev->revWet, mod internals are static.
+    // the TS/amp/eq internals, fb->delay, mod internals are static.
     for (const n of [p.input, p.comp, p.compMakeup, p.ts.output, p.amp.output, p.modOut, p.eqOut, p.vol, p.dry, p.wet, p.delay, p.revWet]) {
       try { n.disconnect() } catch { /* ignore */ }
     }
@@ -445,7 +480,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     cur.connect(p.dry)
     p.dry.connect(p.out) // dry-through (gain compensates the wet energy)
     if (cfg.delay && cfg.delay.on) { cur.connect(p.delay); p.wet.connect(p.out) }
-    if (cfg.reverb && cfg.reverb.on) { cur.connect(p.rev); p.revWet.connect(p.out) }
+    if (cfg.reverb && cfg.reverb.on && p.revKey) { cur.connect(p.revWet); p.revWet.connect(revBuses.get(p.revKey).conv) }
   }
 
   midiBoot.stage = 'séquenceur'
@@ -664,15 +699,10 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       if (c.reverb && c.reverb.on) {
         const size = k01(c.reverb.size, 50)
         const rtype = c.reverb.type || 'hall'
-        const bucket = Math.round(size * 12)
-        if (p.revSize !== bucket || p.revType !== rtype) { // regenerate on Size/type moves
-          p.rev.buffer = makeImpulse(ctx, 0.4 + size * 3.6, 2 + size * 1.5, rtype)
-          p.revSize = bucket
-          p.revType = rtype
-        }
+        acquireRev(p, idx, rtype, Math.round(size * 12)) // switches bus on Size/type moves
         p.revWet.gain.value = k01(c.reverb.mix, 35) * 0.9
         wetSum += p.revWet.gain.value
-      }
+      } else releaseRev(p, idx)
       // gain staging: the wet paths ADD energy on top of the dry signal, so the
       // dry level backs off as wets stack — engaging more pedals must not read
       // as simply louder.

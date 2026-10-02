@@ -11,6 +11,8 @@
 // The voicings are ear-tuned approximations of each amp's character (mid scoop,
 // chime, mid hump, speaker roll-off), not circuit models.
 
+import { lightAudio } from './device.js'
+
 const CURVE_N = 4096
 
 // symmetric soft clip, gain g: the TS's diode pair in the op-amp feedback loop
@@ -102,6 +104,12 @@ function chain(nodes) {
   for (let i = 0; i + 1 < nodes.length; i++) nodes[i].connect(nodes[i + 1])
 }
 
+// Oversampling of the saturating WaveShapers. 4x cost noticeably more on the
+// audio thread (one board per channel), for little audible gain over 2x; a phone
+// skips it entirely. The TS's clean and clipped paths MUST use the same setting
+// (see createTubeScreamer).
+const OVERSAMPLE = lightAudio ? 'none' : '2x'
+
 // Tube Screamer: the clean signal plus a clipped branch that only sees what is
 // above ~720 Hz (the TS's gain-leg high-pass), so the lows stay clean and tight
 // and the distortion sits in the mids. Knobs: drive, tone (low-pass), level.
@@ -112,14 +120,14 @@ export function createTubeScreamer(ctx) {
   // path without that delay cancels the clipped one around 600-700 Hz.
   const clean = ctx.createWaveShaper()
   clean.curve = new Float32Array([-1, 1])
-  clean.oversample = '4x'
+  clean.oversample = OVERSAMPLE
   // 1st-order 720 Hz high-pass (the TS's RC gain leg). A 2nd-order biquad
   // turns the phase ~150 degrees under the corner, and the clipped branch then
   // cancels the clean one on low notes.
   const k = Math.tan((Math.PI * 720) / ctx.sampleRate)
   const hp = ctx.createIIRFilter([1 / (1 + k), -1 / (1 + k)], [1, (k - 1) / (k + 1)])
   const clip = ctx.createWaveShaper()
-  clip.oversample = '4x'
+  clip.oversample = OVERSAMPLE
   const clipAmt = ctx.createGain()
   const sum = ctx.createGain()
   const tone = biquad(ctx, 'lowpass', 3000, 0.5)
@@ -154,12 +162,12 @@ export function createAmp(ctx) {
   const input = ctx.createGain()
   const inHp = biquad(ctx, 'highpass', 90, 0.7)
   const pre = ctx.createWaveShaper()
-  pre.oversample = '4x'
+  pre.oversample = OVERSAMPLE
   const dc = biquad(ctx, 'highpass', 20, 0.7)
   const stack = [0, 1, 2].map(() => biquad(ctx, 'peaking', 1000, 0.7))
   const powerIn = ctx.createGain() // pad: the power stage only bites when the preamp is hot
   const power = ctx.createWaveShaper()
-  power.oversample = '2x'
+  power.oversample = OVERSAMPLE
   const tone = biquad(ctx, 'highshelf', 2500, 0.7)
   const cabHp = biquad(ctx, 'highpass', 90, 0.7)
   const cabRes = [0, 1].map(() => biquad(ctx, 'peaking', 1000, 1))
