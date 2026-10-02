@@ -49,9 +49,11 @@ export function createTimeline(pb) {
   })
   function idxOfBar(absBar) { return flatBars.value.findIndex((b) => b.absBar === absBar) }
 
-  // Center a bar in the chords/lyrics view (fired every bar by the playback
-  // clock). `:not(.syl)` skips the tab lyric syllables, which also carry data-bar:
-  // in tab mode this then matches nothing, so TabView owns its own (per-line)
+  // Keep the playing bar's section (verse/chorus/...) as high on screen as
+  // possible, so the rest of the grid/lyrics is visible ahead (fired every bar
+  // by the playback clock). `:not(.syl)` skips the tab lyric syllables, which
+  // also carry data-bar: in tab mode this then matches nothing, so TabView owns
+  // its own (per-line)
   // scrolling — otherwise the two fought and the page bounced up/down every bar.
   // Scoped to `.sheet-current` (set by SongSheet only when it IS the player's
   // current song): with background playback, the viewed sheet may be a DIFFERENT
@@ -59,24 +61,27 @@ export function createTimeline(pb) {
   function scrollToBar(absBar) {
     const el = document.querySelector(`.sheet-current [data-bar="${absBar}"]:not(.syl)`)
     if (!el) return
-    // Don't touch the scroll while the bar is comfortably in view: re-issuing a
-    // smooth scrollIntoView on every bar change made the page rock up and down
-    // on phones (each new smooth scroll interrupts the previous one mid-flight,
-    // and block:'center' fights the fixed transport covering the lower part).
     const r = el.getBoundingClientRect()
     const bar = document.querySelector('.transport')
-    const limit = bar ? bar.getBoundingClientRect().top : window.innerHeight
-    if (r.top >= 70 && r.bottom <= limit - 8) return
-    // centre the bar in the VISIBLE band (below the header, above the fixed
-    // transport) — scrollIntoView's block:'center' centres on the full viewport
-    // and keeps landing bars underneath the transport.
-    const mid = 70 + (limit - 70) / 2
+    const header = document.querySelector('.app-header')
+    const top = (header ? header.getBoundingClientRect().bottom : 0) + 8
+    const limit = (bar ? bar.getBoundingClientRect().top : window.innerHeight) - 8
+    // section heading at the top of the visible band (below the sticky header,
+    // above the fixed transport); a section taller than the band falls back to
+    // the bar's own line at the top once the bar would drop out of view
+    const sec = el.closest('.section')
+    const secTop = sec ? sec.getBoundingClientRect().top : r.top
+    let delta = secTop - top
+    if (r.bottom - delta > limit) delta = r.top - top
+    // already there (a few px of slack): don't touch the scroll, re-issuing a
+    // smooth scroll every bar made the page rock up and down on phones
+    if (Math.abs(delta) < 4) return
     // Instant on a phone. A smooth scroll animates for a few hundred ms, and
     // repainting a long sheet for that long lands right on the bar change —
     // where the CPU is already busy starting the next chord's voices, and where
     // the stutter was worst. One repaint instead of a run of them.
     window.scrollTo({
-      top: Math.max(0, window.scrollY + r.top + r.height / 2 - mid),
+      top: Math.max(0, window.scrollY + delta),
       behavior: coarsePointer ? 'auto' : 'smooth',
     })
   }

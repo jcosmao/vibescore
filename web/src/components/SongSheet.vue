@@ -146,6 +146,7 @@ function onDocPointerDown(e) {
 onMounted(() => document.addEventListener('pointerdown', onDocPointerDown))
 onUnmounted(() => document.removeEventListener('pointerdown', onDocPointerDown))
 function showChordPop(ev, bar, chord, voicings) {
+  if (playingHere.value) return // no popovers while following playback
   if (togglePopAnchor(ev.currentTarget)) return
   const diagrams = popDiagrams(bar, chord, voicings)
   const text = annMap[bar] && annMap[bar].text
@@ -189,6 +190,7 @@ function onTabChordClick(ev, c) { showChordPop(ev, c.bar, c.name, c.voicings) }
 // this is the score's own fingering at that beat, not the bar's named chord, so
 // a bar holding two voicings of one chord shows each of them under its notes.
 function onTabVoicingClick(ev, v) {
+  if (playingHere.value) return
   if (togglePopAnchor(ev.currentTarget)) return
   const r = ev.currentTarget.getBoundingClientRect()
   chordPop.value = {
@@ -474,6 +476,8 @@ const isCurrent = computed(() => player.currentKey === keyOf(props.songId, props
 const barHere = computed(() => (isCurrent.value ? currentBar.value : 0))
 const startHere = computed(() => (isCurrent.value ? startBar.value : 0))
 const playingHere = computed(() => isCurrent.value && playing.value)
+// starting playback closes any chord popover and turns auto-scroll back on
+watch(playingHere, (on) => { if (on) { closeChordPop(); autoscroll.value = true } })
 function posHere() { return isCurrent.value ? livePosIndex() : 0 }
 // make THIS song the current player song and start it.
 function playThis() { playSong(props.song, props.songId, props.publicToken) }
@@ -1595,7 +1599,7 @@ function tokenizeRow(row) {
   <template v-if="!tabMode">
   <!-- sheet-current: the playback clock's autoscroll (scrollToBar) only targets
        the sheet of the CURRENT player song, never a merely-viewed one -->
-  <div class="section" :class="{ 'sheet-current': isCurrent }" v-for="(sec, si) in view.sections" :key="si">
+  <div class="section" :class="{ 'sheet-current': isCurrent, 'sheet-playing': playingHere }" v-for="(sec, si) in view.sections" :key="si">
     <h2>
       {{ sec.name }} <span class="muted">(bar {{ sec.start_bar }})</span>
     </h2>
@@ -2078,7 +2082,7 @@ h3.fold.open .caret { transform: rotate(90deg); }
    .playing outline already marks the current bar; a second yellow ring on the
    same bar just read as noise. */
 .bar.pick { cursor: pointer; user-select: none; }
-.bar.pick:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.section:not(.sheet-playing) .bar.pick:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
 /* loop region (committed) + live drag selection: tint + yellow ring; the red
    .playing ring wins on the bar being played */
 .bar.loop { background: color-mix(in srgb, var(--accent) 18%, transparent); }
@@ -2381,8 +2385,8 @@ h3.fold.open .caret { transform: rotate(90deg); }
   line-height: 0;
 }
 .annot-btn svg { width: 11px; height: 11px; display: block; }
-.bar:hover .annot-btn { opacity: .45; }
-.bar:hover .annot-btn:hover { opacity: 1; }
+.section:not(.sheet-playing) .bar:hover .annot-btn { opacity: .45; }
+.section:not(.sheet-playing) .bar:hover .annot-btn:hover { opacity: 1; }
 .annot-btn.has { opacity: 1; color: var(--accent); }
 .annot-pop {
   position: absolute;
