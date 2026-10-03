@@ -530,6 +530,7 @@ export function usePlayback({ props, view, meta, emit }) {
     setMidiPedal: pb.setMidiPedal, resetMidiChannel: pb.resetMidiChannel,
     channelPresets: pb.channelPresets, saveChannelPresetAs: pb.saveChannelPresetAs,
     removeChannelPreset: pb.removeChannelPreset, applyChannelPreset: pb.applyChannelPreset,
+    renameChannelPreset: pb.renameChannelPreset, midiDirty: pb.midiDirty, saveMidiMix: pb.saveMidiMix,
     soundfontList: pb.soundfontList, soundfontSel: pb.soundfontSel, soundfontBusy: pb.soundfontBusy,
     loadSoundfonts: pb.loadSoundfonts, switchSoundfont: pb.switchSoundfont,
     soundfontCatalog: pb.soundfontCatalog, loadCatalog: pb.loadCatalog,
