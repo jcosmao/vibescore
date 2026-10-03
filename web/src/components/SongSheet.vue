@@ -1181,6 +1181,12 @@ function tokenizeRow(row) {
         <circle cx="12" cy="12" r="3" />
       </svg>
     </IconToggle>
+    <!-- the ONE place to save the MIDI mix: edits stay local until saved, a
+         reload of the song brings back the saved mix -->
+    <button v-if="source === 'midi' && midiChannels.length && !publicToken" class="savemix" :class="{ dirty: midiDirty }"
+      :disabled="!midiDirty || mixSaving" @click="onSaveMix"
+      :title="midiDirty ? 'Save the MIDI mix (instruments, FX, volumes...). Unsaved changes are lost on reload.' : 'MIDI mix saved'">
+      {{ mixSaving ? 'Saving…' : midiDirty ? 'Save mix' : 'Saved' }}</button>
     <!-- upload / server-side processing (multitrack split) in progress -->
     <UploadChip v-if="upload.active" :name="upload.name" :pct="upload.pct" :phase="upload.phase"
       :idx="upload.idx" :count="upload.count" />
@@ -1350,7 +1356,6 @@ function tokenizeRow(row) {
         <button class="chbtn" :class="{ on: ch.solo }" @click="toggleMidiSolo(ch.g)" title="Solo">S</button>
       </div>
       <span v-if="!midiChannels.length" class="muted">Press Play to load the MIDI tracks</span>
-      <button v-if="midiDirty" class="savebtn" :disabled="mixSaving" @click="onSaveMix">{{ mixSaving ? 'Saving…' : 'Save mix' }}</button>
     </template>
     <template v-else>
       <div class="ptrow" v-for="t in tracks" :key="t.id" :class="{ off: trackMuted[t.id] }">
@@ -1383,10 +1388,6 @@ function tokenizeRow(row) {
     <div class="trow fields" v-if="midiLoading || midiErr">
       <span v-if="midiLoading" class="muted">Loading soundfont…</span>
       <span v-if="midiErr" class="midi-err">{{ midiErr }}</span>
-    </div>
-    <div class="trow mixsave" v-if="midiDirty">
-      <span>Unsaved mix changes: reloading the song reverts them.</span>
-      <button class="savebtn" :disabled="mixSaving" @click="onSaveMix">{{ mixSaving ? 'Saving…' : 'Save mix' }}</button>
     </div>
     <div class="midi-headrow"><span></span><span></span><span></span><span></span><span>track</span><span>instrument</span><span>oct</span><span>vol</span><span>pan</span><span>fx</span><span></span><span>audio</span></div>
     <!-- per-instrument mixer: colour / mute / solo / VU / instrument / octave / volume / pan / FX pedalboard / audio override -->
@@ -2146,6 +2147,8 @@ h3.fold.open .caret { transform: rotate(90deg); }
 /* the track picker under the "Play this song" bar: a card of its own, not docked */
 .readstrip { border: 1px solid var(--border); border-radius: 8px; margin: -4px 0 12px; }
 .playbar .help { margin-left: 2px; }
+.playbar .savemix { padding: 4px 10px; font-size: 12px; border-radius: 7px; color: var(--muted); }
+.playbar .savemix.dirty { background: var(--accent); color: #1a1a1a; border-color: var(--accent); font-weight: 600; }
 .playbar label { display: flex; align-items: center; gap: 5px; }
 .playbar .hint { font-size: 11px; opacity: 0.7; }
 /* the ⋯ more button is phone-only (see the @media block) */
@@ -2315,8 +2318,6 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .midi-mixer .moct button { width: 18px; height: 18px; padding: 0; line-height: 1; border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 4px; cursor: pointer; }
 .midi-mixer .moct button:disabled { opacity: .3; cursor: default; }
 .midi-mixer .moct b { min-width: 12px; text-align: center; }
-.cfgpanel .mixsave { gap: 10px; color: var(--fg); }
-.phonetracks .savebtn, .cfgpanel .mixsave .savebtn { background: var(--accent); color: #1a1a1a; border-color: var(--accent); font-weight: 600; }
 .midi-headrow { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .3px; padding: 2px 0; }
 .midi-headrow span { text-align: center; }
 /* VU meter — shared by the MIDI and backing-track mixers */

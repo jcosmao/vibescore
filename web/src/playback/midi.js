@@ -771,8 +771,6 @@ export function createMidi(pb) {
       const pending = unsavedMix
       unsavedMix = null
       applyMidiMixData(pending || (pb.props.song && pb.props.song.midi_mix))
-      if (!pending) savedMixSnap = JSON.stringify(midiMixData())
-      midiDirty.value = !!pending
       pushMasterFx()
       // A fresh player starts with its VU taps unpatched; if the mixer is
       // already open (song swap, soundfont change) the watcher above will not
@@ -791,6 +789,10 @@ export function createMidi(pb) {
       // (re)apply the full mix so nothing is left on the reset defaults.
       await ensureFonts()
       reapplyEverything()
+      // reference for midiDirty, taken once applyMidiMix has filled the defaults
+      // (auto pan, base sends) so a freshly loaded mix does not read as edited
+      if (!pending) savedMixSnap = JSON.stringify(midiMixData())
+      markMixDirty()
       if (!pb.pubTok) { loadSoundfonts(); loadCatalog(); loadChannelPresets() } // owner-only extras
     } finally {
       midiLoading.value = false
