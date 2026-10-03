@@ -646,11 +646,6 @@ async function onInst(ch, val) {
 const instPickCh = ref(null) // mixer row whose instrument is being picked
 const instOptions = computed(() => {
   const out = []
-  // Named channel presets first: full sound bundles (font/instrument + synth
-  // sends + pedalboard), applied in one pick.
-  for (const p of channelPresets.value) {
-    out.push({ key: 'preset:' + p.id, name: p.name, font: 'PRESET', tags: 'preset', preset: p })
-  }
   // The 128 General MIDI programs are rendered by the DEFAULT font (that's
   // what a plain program-change plays), so badge them with its name — "GM"
   // stays a searchable keyword, and the default font's tags apply too.
@@ -671,27 +666,7 @@ const instOptions = computed(() => {
 // added/deleted in /config or /midi since it was built would otherwise linger
 function openInstPicker(ch) { instPickCh.value = ch; loadSoundfonts(); loadCatalog() }
 function closeInstPicker() { instPickCh.value = null }
-function pickInst(opt) {
-  if (instPickCh.value) {
-    if (opt.preset) applyChannelPreset(instPickCh.value.g, opt.preset).catch((e) => showAlert(String(e)))
-    else onInst(instPickCh.value, opt.key)
-  }
-}
-// preset management from the picker's preset rows
-async function onPickerRename(o) {
-  const name = await askPrompt('Rename preset:', o.preset.name)
-  if (name == null || !name.trim() || name.trim() === o.preset.name) return
-  try { await renameChannelPreset(o.preset, name.trim()) } catch (err) { showAlert(String(err)) }
-}
-async function onPickerUpdate(o) {
-  const ch = instPickCh.value
-  if (!ch || !await askConfirm(`Overwrite preset "${o.preset.name}" with the current sound of "${ch.trackName}" (instrument + fx)?`)) return
-  try { await saveChannelPresetAs(o.preset.name, ch.g, o.preset.id) } catch (err) { showAlert(String(err)) }
-}
-async function onPickerDelete(o) {
-  if (!await askConfirm(`Delete preset "${o.preset.name}"?`)) return
-  try { await removeChannelPreset(o.preset.id); if (presetSel.value === o.preset.id) presetSel.value = '' } catch (err) { showAlert(String(err)) }
-}
+function pickInst(opt) { if (instPickCh.value) onInst(instPickCh.value, opt.key) }
 const mixSaving = ref(false)
 async function onSaveMix() {
   mixSaving.value = true
@@ -911,12 +886,25 @@ async function onApplyPreset(ch) {
   try { await applyChannelPreset(ch.g, p) } catch (err) { showAlert(String(err)) }
 }
 async function onSavePreset(ch) {
-  const cur = channelPresets.value.find((x) => x.id === presetSel.value)
-  const name = await askPrompt('Preset name (instrument + fx, reusable on every song):', cur ? cur.name : ch.name)
+  const name = await askPrompt('New preset name (instrument + fx, reusable on every song):', ch.name)
   if (name == null || !name.trim()) return
-  // same name as the selected preset = overwrite it; otherwise a new one
-  const id = cur && cur.name === name.trim() ? cur.id : ''
-  try { await saveChannelPresetAs(name.trim(), ch.g, id) } catch (err) { showAlert(String(err)) }
+  try {
+    await saveChannelPresetAs(name.trim(), ch.g)
+    const p = channelPresets.value.find((x) => x.name === name.trim())
+    if (p) presetSel.value = p.id
+  } catch (err) { showAlert(String(err)) }
+}
+async function onOverwritePreset(ch) {
+  const p = channelPresets.value.find((x) => x.id === presetSel.value)
+  if (!p || !await askConfirm(`Overwrite preset "${p.name}" with the current sound of "${ch.trackName}" (instrument + fx)?`)) return
+  try { await saveChannelPresetAs(p.name, ch.g, p.id) } catch (err) { showAlert(String(err)) }
+}
+async function onRenamePreset() {
+  const p = channelPresets.value.find((x) => x.id === presetSel.value)
+  if (!p) return
+  const name = await askPrompt('Rename preset:', p.name)
+  if (name == null || !name.trim() || name.trim() === p.name) return
+  try { await renameChannelPreset(p, name.trim()) } catch (err) { showAlert(String(err)) }
 }
 async function onDeletePreset() {
   const p = channelPresets.value.find((x) => x.id === presetSel.value)
@@ -1470,8 +1458,10 @@ function tokenizeRow(row) {
             <option v-for="p in channelPresets" :key="p.id" :value="p.id">{{ p.name }}</option>
           </select>
           <button :disabled="!presetSel" @click="onApplyPreset(ch)" title="Apply the preset to this track">Apply</button>
-          <button @click="onSavePreset(ch)" title="Save this track's instrument + fx as a preset">Save…</button>
-          <button v-if="presetSel" class="del" @click="onDeletePreset()" title="Delete the selected preset">×</button>
+          <button @click="onSavePreset(ch)" title="Save this track's instrument + fx as a new preset">Save as…</button>
+          <button :disabled="!presetSel" @click="onOverwritePreset(ch)" title="Replace the selected preset with this track's instrument + fx">Overwrite</button>
+          <button :disabled="!presetSel" @click="onRenamePreset()" title="Rename the selected preset">Rename</button>
+          <button :disabled="!presetSel" class="del" @click="onDeletePreset()" title="Delete the selected preset">Delete</button>
         </div>
         <!-- pedal cards, in signal-chain order -->
         <PedalBoard :cfg="pedalCfg(ch)" @patch="(st, part) => patchPedal(ch, st, part)" />
@@ -1787,9 +1777,8 @@ function tokenizeRow(row) {
     @close="defaultsOpen = false" @changed="emit('changed')" />
 
   <InstrumentPicker v-if="instPickCh != null" :title="'Instrument — ' + instPickCh.trackName"
-    :options="instOptions" :current-key="instKey(instPickCh)" :manage-presets="!publicToken"
-    @pick="pickInst" @close="closeInstPicker"
-    @rename="onPickerRename" @update="onPickerUpdate" @delete="onPickerDelete" />
+    :options="instOptions" :current-key="instKey(instPickCh)"
+    @pick="pickInst" @close="closeInstPicker" />
 
 </template>
 
@@ -2285,11 +2274,10 @@ h3.fold.open .caret { transform: rotate(90deg); }
   background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
 /* (the pedal-card styles live in PedalBoard.vue with the markup) */
 /* channel presets picker (instrument + fx bundles, global) */
-.midi-mixer .fxpresets { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.midi-mixer .fxpresets { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .midi-mixer .fxpresets .fxpsel { max-width: 150px; background: var(--bg); color: var(--fg);
   border: 1px solid var(--border); border-radius: 6px; padding: 2px 5px; font-size: 12px; }
-.midi-mixer .fxpresets .del { border: none; background: none; color: var(--muted); cursor: pointer; }
-.midi-mixer .fxpresets .del:hover { color: #e2555a; }
+.midi-mixer .fxpresets .del:hover:not(:disabled) { color: #e2555a; border-color: #e2555a; }
 /* colored track-name pill + drag grip, like the backing stems */
 .midi-mixer .grip { cursor: grab; color: var(--muted); user-select: none; text-align: center; font-size: 13px; }
 .midi-mixer .grip:active { cursor: grabbing; }
