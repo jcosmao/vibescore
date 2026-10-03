@@ -73,6 +73,13 @@ jobs:
       - name: npm audit (fail on high)
         working-directory: web
         run: npm audit --audit-level=high
+      # Deleting a container full of node_modules outlasts the runner's cleanup
+      # deadline, and the job's docker network then leaks (one per push, until
+      # the runner's address pools are exhausted). Empty it before teardown.
+      - name: drop node_modules (fast container cleanup)
+        if: always()
+        working-directory: web
+        run: rm -rf node_modules
 
   # --- Cross-ecosystem: one scan over go.sum AND package-lock.json ----------
   osv:
