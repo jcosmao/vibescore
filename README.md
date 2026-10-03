@@ -33,7 +33,9 @@ aligned above the lyrics — all colored by scale degree.
   soundfonts, optional server-side `.sf3` compression, a pedalboard FX chain
   per channel (compressor, Tube Screamer, amp sim with Fender Deluxe Reverb /
   Blues Junior / Vox AC30 / Marshall Plexi voicings and cabinet, modulation,
-  EQ, delay, reverb), savable named presets.
+  EQ, delay, reverb), named presets (save, rename, overwrite, delete). The
+  instrument picker applies each pick live and stays open; mixer edits are
+  kept only once saved ("Save mix"), a reload brings back the saved mix.
 - **Multitrack import**: a multichannel file (`.ogx`, unencrypted Rock Band
   `.mogg`, any audio with more than 2 channels) is split server-side with
   ffmpeg into one stem per instrument: silent channels dropped, stereo pairs

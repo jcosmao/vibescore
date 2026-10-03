@@ -459,7 +459,8 @@ const {
   midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
   setMidiVolume, setMidiPan, setMidiOctave, setMidiProgram, gmInstruments, refreshMidiChannels, moveMidiChannel,
   setMidiPedal, resetMidiChannel,
-  channelPresets, saveChannelPresetAs, removeChannelPreset, applyChannelPreset,
+  channelPresets, saveChannelPresetAs, renameChannelPreset, removeChannelPreset, applyChannelPreset,
+  midiDirty, saveMidiMix,
   soundfontSel, loadSoundfonts, // font label + global default (no per-song switcher)
   soundfontCatalog, loadCatalog, setChannelInstrument, shortFont,
   loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
@@ -675,7 +676,26 @@ function pickInst(opt) {
     if (opt.preset) applyChannelPreset(instPickCh.value.g, opt.preset).catch((e) => showAlert(String(e)))
     else onInst(instPickCh.value, opt.key)
   }
-  closeInstPicker()
+}
+// preset management from the picker's preset rows
+async function onPickerRename(o) {
+  const name = await askPrompt('Rename preset:', o.preset.name)
+  if (name == null || !name.trim() || name.trim() === o.preset.name) return
+  try { await renameChannelPreset(o.preset, name.trim()) } catch (err) { showAlert(String(err)) }
+}
+async function onPickerUpdate(o) {
+  const ch = instPickCh.value
+  if (!ch || !await askConfirm(`Overwrite preset "${o.preset.name}" with the current sound of "${ch.trackName}" (instrument + fx)?`)) return
+  try { await saveChannelPresetAs(o.preset.name, ch.g, o.preset.id) } catch (err) { showAlert(String(err)) }
+}
+async function onPickerDelete(o) {
+  if (!await askConfirm(`Delete preset "${o.preset.name}"?`)) return
+  try { await removeChannelPreset(o.preset.id); if (presetSel.value === o.preset.id) presetSel.value = '' } catch (err) { showAlert(String(err)) }
+}
+const mixSaving = ref(false)
+async function onSaveMix() {
+  mixSaving.value = true
+  try { await saveMidiMix() } catch (err) { showAlert(String(err)) } finally { mixSaving.value = false }
 }
 
 // --- loop region drag-selection over bars -------------------------------- //
@@ -809,7 +829,7 @@ watch(() => props.song, (s) => { reqPending.value = !!(s && s.my_pref_request) }
 async function togglePromoteRequest() {
   try {
     if (reqPending.value) await cancelPromote(props.songId)
-    else await requestPromote(props.songId)
+    else { if (midiDirty.value) await saveMidiMix(); await requestPromote(props.songId) }
     reqPending.value = !reqPending.value
   } catch (e) {
     showAlert(String(e?.message || e)) // e.g. "you have no saved setup on this song yet"
@@ -830,6 +850,7 @@ async function publishSetup() {
   if (!await askConfirm(what + ' setup (mix, sync, volumes, transpose) devient le défaut du morceau. Publier ?')) return
   publishing.value = true
   try {
+    if (midiDirty.value) await saveMidiMix() // publish promotes the SAVED mix
     await publishSong(props.songId)
     emit('changed')
   } catch (e) {
@@ -1341,6 +1362,7 @@ function tokenizeRow(row) {
         <button class="chbtn" :class="{ on: ch.solo }" @click="toggleMidiSolo(ch.g)" title="Solo">S</button>
       </div>
       <span v-if="!midiChannels.length" class="muted">Press Play to load the MIDI tracks</span>
+      <button v-if="midiDirty" class="savebtn" :disabled="mixSaving" @click="onSaveMix">{{ mixSaving ? 'Saving…' : 'Save mix' }}</button>
     </template>
     <template v-else>
       <div class="ptrow" v-for="t in tracks" :key="t.id" :class="{ off: trackMuted[t.id] }">
@@ -1373,6 +1395,10 @@ function tokenizeRow(row) {
     <div class="trow fields" v-if="midiLoading || midiErr">
       <span v-if="midiLoading" class="muted">Loading soundfont…</span>
       <span v-if="midiErr" class="midi-err">{{ midiErr }}</span>
+    </div>
+    <div class="trow mixsave" v-if="midiDirty">
+      <span>Unsaved mix changes: reloading the song reverts them.</span>
+      <button class="savebtn" :disabled="mixSaving" @click="onSaveMix">{{ mixSaving ? 'Saving…' : 'Save mix' }}</button>
     </div>
     <div class="midi-headrow"><span></span><span></span><span></span><span></span><span>track</span><span>instrument</span><span>oct</span><span>vol</span><span>pan</span><span>fx</span><span></span><span>audio</span></div>
     <!-- per-instrument mixer: colour / mute / solo / VU / instrument / octave / volume / pan / FX pedalboard / audio override -->
@@ -1761,8 +1787,9 @@ function tokenizeRow(row) {
     @close="defaultsOpen = false" @changed="emit('changed')" />
 
   <InstrumentPicker v-if="instPickCh != null" :title="'Instrument — ' + instPickCh.trackName"
-    :options="instOptions" :current-key="instKey(instPickCh)"
-    @pick="pickInst" @close="closeInstPicker" />
+    :options="instOptions" :current-key="instKey(instPickCh)" :manage-presets="!publicToken"
+    @pick="pickInst" @close="closeInstPicker"
+    @rename="onPickerRename" @update="onPickerUpdate" @delete="onPickerDelete" />
 
 </template>
 
@@ -2300,6 +2327,8 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .midi-mixer .moct button { width: 18px; height: 18px; padding: 0; line-height: 1; border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 4px; cursor: pointer; }
 .midi-mixer .moct button:disabled { opacity: .3; cursor: default; }
 .midi-mixer .moct b { min-width: 12px; text-align: center; }
+.cfgpanel .mixsave { gap: 10px; color: var(--fg); }
+.phonetracks .savebtn, .cfgpanel .mixsave .savebtn { background: var(--accent); color: #1a1a1a; border-color: var(--accent); font-weight: 600; }
 .midi-headrow { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .3px; padding: 2px 0; }
 .midi-headrow span { text-align: center; }
 /* VU meter — shared by the MIDI and backing-track mixers */

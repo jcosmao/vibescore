@@ -48,7 +48,7 @@ export function createMidi(pb) {
   watch(midiFx, () => {
     if (pb.ovrBus) pb.ovrBus.gain.value = midiFx.gain // MP3 overrides ride the MIDI master
     if (pb.midiPlayer) pushMasterFx()
-    persistMidiMix()
+    markMixDirty()
   }, { deep: true })
 
   // --- MIDI timeline (bar/beat times from the file's own ticks) ------------ //
@@ -359,7 +359,7 @@ export function createMidi(pb) {
     const [x] = order.splice(fromIdx, 1)
     order.splice(toIdx, 0, x)
     midiOrder.value = order
-    applyMidiMix(); persistMidiMix()
+    applyMidiMix(); markMixDirty()
   }
   function applyMidiMixData(d) {
     // reset everything to defaults first, so nothing leaks between songs
@@ -433,25 +433,38 @@ export function createMidi(pb) {
       }
     }
   }
-  let midiMixTimer = null
-  function persistMidiMix() {
-    if (!pb.midiPlayer || pb.props.songId == null || pb.pubTok) return // read-only public view never persists
-    clearTimeout(midiMixTimer)
-    midiMixTimer = setTimeout(() => { setMidiMix(pb.props.songId, midiMixData()).catch(() => {}) }, 500)
+  // The mix is saved explicitly (saveMidiMix), not on every change: edits stay
+  // local until then, and a reload of the page/song brings back the saved mix.
+  // midiDirty compares the live mix against the last saved one, so undoing an
+  // edit by hand (or a load echoing through the midiFx watch) is not "dirty".
+  const midiDirty = ref(false)
+  let savedMixSnap = null // JSON of the saved mix, as midiMixData() renders it
+  let unsavedMix = null   // live edits carried across a player rebuild (same song)
+  function markMixDirty() {
+    if (!pb.midiPlayer || pb.props.songId == null || pb.pubTok) return // read-only public view never saves
+    midiDirty.value = JSON.stringify(midiMixData()) !== savedMixSnap
+  }
+  async function saveMidiMix() {
+    if (!pb.midiPlayer || pb.props.songId == null || pb.pubTok) return
+    const d = midiMixData()
+    await setMidiMix(pb.props.songId, d)
+    if (pb.props.song) pb.props.song.midi_mix = d // rebuilds (regenerate, font switch) start from it
+    savedMixSnap = JSON.stringify(d)
+    midiDirty.value = false
   }
 
   function toggleMidiMute(g) {
     midiMute.has(g) ? midiMute.delete(g) : midiMute.add(g)
-    applyMidiMix(); persistMidiMix()
+    applyMidiMix(); markMixDirty()
   }
   function toggleMidiSolo(g) {
     midiSoloSet.has(g) ? midiSoloSet.delete(g) : midiSoloSet.add(g)
-    applyMidiMix(); persistMidiMix()
+    applyMidiMix(); markMixDirty()
   }
   function midiUnmuteAll() {
     midiMute.clear()
     midiSoloSet.clear()
-    applyMidiMix(); persistMidiMix()
+    applyMidiMix(); markMixDirty()
   }
   // One shape for every per-channel knob: clamp, remember in its map, push to
   // the synth, patch the mixer row in place (no full refresh), persist. `method`
@@ -462,7 +475,7 @@ export function createMidi(pb) {
     pb.midiPlayer[method](g, val)
     const row = midiChannels.value.find((r) => r.g === g)
     if (row) row[rowKey] = val
-    persistMidiMix()
+    markMixDirty()
   }
   const ccVal = (v) => Math.max(0, Math.min(127, Math.round(v))) // clamp to MIDI CC range
   function setMidiVolume(g, v) {
@@ -500,6 +513,10 @@ export function createMidi(pb) {
     const r = await saveChannelPreset(name, captureChannelPreset(g), id)
     channelPresets.value = r.presets || []
   }
+  async function renameChannelPreset(preset, name) {
+    const r = await saveChannelPreset(name, preset.data, preset.id)
+    channelPresets.value = r.presets || []
+  }
   async function removeChannelPreset(id) {
     const r = await deleteChannelPreset(id)
     channelPresets.value = r.presets || []
@@ -525,7 +542,7 @@ export function createMidi(pb) {
     // the patch's font may not be loaded yet (font load resets the synth)
     if (await ensureFonts()) reapplyEverything()
     else applyMidiMix()
-    persistMidiMix()
+    markMixDirty()
   }
 
   // Reset ONE channel to its defaults: file instrument (patch/program), unity
@@ -543,7 +560,7 @@ export function createMidi(pb) {
     pb.midiPlayer.clearChannelPatch(g)
     pb.midiPlayer.setChannelPedal(g, null)
     applyMidiMix()
-    persistMidiMix()
+    markMixDirty()
   }
   function setMidiPedal(g, cfg) {
     if (!pb.midiPlayer) return
@@ -552,7 +569,7 @@ export function createMidi(pb) {
     pb.midiPlayer.setChannelPedal(g, midiPedal[g] || null)
     const row = midiChannels.value.find((r) => r.g === g)
     if (row) row.pedal = midiPedal[g] || null
-    persistMidiMix()
+    markMixDirty()
   }
   function setMidiProgram(g, p) {
     if (!pb.midiPlayer) return
@@ -562,7 +579,7 @@ export function createMidi(pb) {
     pb.midiPlayer.primeChannel(g, `${g}|main|${val}`) // same reason as applyChannelPatch
     const row = midiChannels.value.find((r) => r.g === g)
     if (row) { row.program = val; row.name = pb.midiPlayer.gmNames[val] || row.name }
-    persistMidiMix()
+    markMixDirty()
   }
 
   // --- cross-font instruments: pick any preset from any uploaded soundfont ----- //
@@ -644,7 +661,7 @@ export function createMidi(pb) {
       applyChannelPatch(g)
       if (preset && row) { row.patch = midiPatch[g]; row.name = `${shortFont(font)}: ${preset.name}` }
     }
-    persistMidiMix()
+    markMixDirty()
   }
   watch(midiTempo, (v) => {
     if (pb.midiPlayer && v > 0) {
@@ -685,6 +702,7 @@ export function createMidi(pb) {
   // soundfont. Safe to call when nothing is built.
   function dropMidiPlayer() {
     if (!pb.midiPlayer) return
+    unsavedMix = midiDirty.value ? midiMixData() : null
     try { pb.midiPlayer.destroy() } catch { /* ignore */ }
     pb.midiPlayer = null
   }
@@ -750,7 +768,11 @@ export function createMidi(pb) {
       }
       // restore the per-song saved mixer (master + per-channel), then push master
       // settings to the fresh player.
-      applyMidiMixData(pb.props.song && pb.props.song.midi_mix)
+      const pending = unsavedMix
+      unsavedMix = null
+      applyMidiMixData(pending || (pb.props.song && pb.props.song.midi_mix))
+      if (!pending) savedMixSnap = JSON.stringify(midiMixData())
+      midiDirty.value = !!pending
       pushMasterFx()
       // A fresh player starts with its VU taps unpatched; if the mixer is
       // already open (song swap, soundfont change) the watcher above will not
@@ -957,7 +979,7 @@ export function createMidi(pb) {
 
   // Reset per-song MIDI state on a song swap (the engine is a singleton now). The
   // player already called dropMidiPlayer() before this, so pb.midiPlayer is null —
-  // which means the midiFx watch's persistMidiMix() is a no-op here (it guards on a
+  // which means the midiFx watch's markMixDirty() is a no-op here (it guards on a
   // live player), so resetting the master fx can't overwrite the new song's saved
   // mix before ensureMidi() loads it.
   function resetMidiSong() {
@@ -975,6 +997,9 @@ export function createMidi(pb) {
     midiOrder.value = []
     Object.assign(midiFx, MIDI_FX_DEFAULTS)
     midiGenFailed = false
+    midiDirty.value = false
+    savedMixSnap = null
+    unsavedMix = null
   }
 
   return {
@@ -987,7 +1012,8 @@ export function createMidi(pb) {
     toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
     setMidiVolume, setMidiReverb, setMidiChorus, setMidiBrightness, setMidiDecay,
     setMidiPan, setMidiOctave, setMidiProgram, setMidiPedal, resetMidiChannel,
-    channelPresets, saveChannelPresetAs, removeChannelPreset, applyChannelPreset,
+    channelPresets, saveChannelPresetAs, renameChannelPreset, removeChannelPreset, applyChannelPreset,
+    midiDirty, saveMidiMix,
     loadSoundfonts, switchSoundfont, loadCatalog, setChannelInstrument,
     ensureMidi, dropMidiPlayer, stopMidiClock, midiLiveSeek, applyMidiSpeedFactor,
     startMidi, startOrResumeMidi, pauseMidi, stopMidi,

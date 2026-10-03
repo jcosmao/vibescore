@@ -10,8 +10,11 @@ const props = defineProps({
   title: { type: String, default: 'Instrument' },
   options: { type: Array, required: true },
   currentKey: { type: String, default: '' }, // highlighted as the active choice
+  managePresets: Boolean, // show rename / update / delete on preset rows
 })
-const emit = defineEmits(['pick', 'close'])
+// pick does NOT close the picker: the owner applies the choice live so the
+// user can try instruments one after another, then close (x / Esc / outside)
+const emit = defineEmits(['pick', 'close', 'rename', 'update', 'delete'])
 
 const query = ref('')
 const idx = ref(0)
@@ -102,6 +105,11 @@ function enter() {
               @click="emit('pick', o)" @mousemove="idx = i">
               <span class="inst-font">{{ o.font }}</span>{{ o.name }}
               <span v-if="o.tags && !o.preset" class="inst-tags">{{ o.tags }}</span>
+              <span v-if="o.preset && managePresets" class="inst-acts">
+                <span title="Rename preset" @click.stop="emit('rename', o)">✎</span>
+                <span title="Overwrite preset with this track's current sound" @click.stop="emit('update', o)">⤓</span>
+                <span class="del" title="Delete preset" @click.stop="emit('delete', o)">×</span>
+              </span>
               <span class="inst-star" :class="{ on: stars.has(o.key) }"
                 title="Star — keep at the top of the list"
                 @click.stop="toggleStar(o.key)">★</span>
@@ -109,6 +117,7 @@ function enter() {
           </li>
           <li v-if="!filtered.length" class="ovr-modal-empty">No match.</li>
         </ul>
+        <div class="inst-hint">Click an instrument to hear it; Esc or × closes.</div>
       </div>
     </div>
   </Teleport>
@@ -144,4 +153,9 @@ function enter() {
 .inst-list .inst-tags + .inst-star, .inst-list .inst-item.preset .inst-star { margin-left: 6px; }
 .inst-list .inst-item:hover .inst-star, .inst-list .inst-item.sel .inst-star { opacity: 0.6; }
 .inst-list .inst-star.on { opacity: 1 !important; color: var(--accent); }
+.inst-list .inst-acts { margin-left: auto; display: inline-flex; gap: 2px; }
+.inst-list .inst-acts span { padding: 0 5px; border-radius: 5px; color: var(--muted); font-size: 13px; }
+.inst-list .inst-acts span:hover { color: var(--fg); background: var(--border); }
+.inst-list .inst-acts span.del:hover { color: #e2555a; }
+.inst-hint { padding: 6px 14px 10px; font-size: 11px; color: var(--muted); border-top: 1px solid var(--border); }
 </style>
