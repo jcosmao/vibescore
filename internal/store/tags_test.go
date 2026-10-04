@@ -62,7 +62,7 @@ func TestSetAndGetTags(t *testing.T) {
 	}
 }
 
-func TestSearchTagsAND(t *testing.T) {
+func TestSearchTagsOR(t *testing.T) {
 	st := newTestStore(t)
 	a := mustUpsert(t, st, "a.gp", "A") // acoustic, chant
 	b := mustUpsert(t, st, "b.gp", "B") // acoustic
@@ -86,18 +86,24 @@ func TestSearchTagsAND(t *testing.T) {
 		t.Fatalf("acoustic -> %d songs, want 2", len(songs))
 	}
 
-	// AND: both tags -> only the song carrying both.
+	// OR: each selected tag adds its songs; a song carrying both is listed once.
 	songs, _, err = st.Search(SearchParams{Tags: []string{"acoustic", "chant"}})
 	if err != nil {
-		t.Fatalf("Search AND: %v", err)
+		t.Fatalf("Search OR: %v", err)
 	}
-	if len(songs) != 1 || songs[0].ID != a {
-		t.Fatalf("acoustic AND chant -> %v, want [A]", songs)
+	if len(songs) != 3 {
+		t.Fatalf("acoustic OR chant -> %d songs, want 3", len(songs))
 	}
 
 	// Search results carry their tags.
-	if len(songs[0].Tags) != 2 {
-		t.Fatalf("song.Tags = %v, want 2", songs[0].Tags)
+	var sa *Song
+	for i := range songs {
+		if songs[i].ID == a {
+			sa = &songs[i]
+		}
+	}
+	if sa == nil || len(sa.Tags) != 2 {
+		t.Fatalf("song A Tags = %v, want 2", sa)
 	}
 }
 

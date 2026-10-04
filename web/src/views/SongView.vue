@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { getSong, getAnnotations, setStar, setTranspose, setNote, putMyPref, deleteMyPref, recacheSong, createShare, revokeShare, acceptPrefRequest, rejectPrefRequest } from '../api.js'
 import { auth } from '../auth.js'
+import { enqueue } from '../player.js'
 import SongSheet from '../components/SongSheet.vue'
 
 const props = defineProps({ id: { type: [String, Number], required: true } })
@@ -125,6 +126,16 @@ async function refreshCache() {
   finally { recaching.value = false }
 }
 
+// add to the playlist without touching current playback; brief check as confirmation
+const queued = ref(false)
+let queuedTimer = null
+function addToQueue() {
+  enqueue({ ...song.value, id: Number(props.id) })
+  queued.value = true
+  clearTimeout(queuedTimer)
+  queuedTimer = setTimeout(() => { queued.value = false }, 1200)
+}
+
 // raw song JSON (fresh from the API, as cached server-side), syntax-highlighted
 const jsonHtml = ref('')
 const jsonBusy = ref(false)
@@ -214,6 +225,15 @@ async function rejectPreview() {
         <button v-if="auth.canWrite" class="ico" :class="{ spin: recaching }" @click="refreshCache" :disabled="recaching" title="Re-parse this song (clear its cache)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 12a9 9 0 0 1 15-6.7L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-15 6.7L3 16" /><path d="M3 21v-5h5" />
+          </svg>
+        </button>
+        <button class="ico" :class="{ on: queued }" @click="addToQueue"
+          :title="queued ? 'Added to the playlist' : 'Add to playlist (plays after the current song)'">
+          <svg v-if="!queued" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 6h12" /><path d="M3 12h12" /><path d="M3 18h8" /><path d="M18 14v8" /><path d="M14 18h8" />
+          </svg>
+          <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="4 12 10 18 20 6" />
           </svg>
         </button>
         <button class="ico" @click="showJson" :disabled="jsonBusy" title="Show this song's JSON">

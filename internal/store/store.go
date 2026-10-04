@@ -524,7 +524,7 @@ type SearchParams struct {
 	User        string // identity for the Starred filter (per-user starred list)
 	Category    string // "pattern" = only patterns; anything else = exclude patterns
 	PatternType string // when listing patterns: filter by "bass" | "drum"
-	Tags        []string // AND filter: song must carry every listed tag
+	Tags        []string // OR filter: song must carry at least one listed tag
 	Sort        string // title|artist|album|tempo|bars (optionally with " desc")
 	Limit       int
 	Offset      int
@@ -585,15 +585,14 @@ func (p SearchParams) where() (string, []any) {
 		conds = append(conds, "id IN (SELECT song_id FROM user_starred WHERE user = ?)")
 		args = append(args, p.User)
 	}
-	// Tags: AND semantics — the song must carry every requested tag. One grouped
-	// subquery counts the distinct matching tags and compares to the request size.
+	// Tags: OR semantics — each selected tag adds its songs (the song must carry
+	// at least one requested tag).
 	if len(p.Tags) > 0 {
 		ph := strings.TrimSuffix(strings.Repeat("?,", len(p.Tags)), ",")
-		conds = append(conds, "id IN (SELECT song_id FROM song_tags WHERE tag IN ("+ph+") GROUP BY song_id HAVING COUNT(DISTINCT tag) = ?)")
+		conds = append(conds, "id IN (SELECT song_id FROM song_tags WHERE tag IN ("+ph+"))")
 		for _, t := range p.Tags {
 			args = append(args, t)
 		}
-		args = append(args, len(p.Tags))
 	}
 	// Bass/drum patterns belong to the Create page only: they're listed when
 	// asked for explicitly (category=pattern) and kept out of the library.

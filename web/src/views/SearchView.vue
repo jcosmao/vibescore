@@ -31,7 +31,7 @@ const uploading = ref(false)
 const error = ref('')
 const facets = ref({ signatures: [], keys: [], pattern_types: [], tags: [], tempo_min: 0, tempo_max: 0, count: 0 })
 
-// Tag filter (AND: a song must carry every selected tag). Sent as repeated `tag`
+// Tag filter (OR: each selected tag adds its songs). Sent as repeated `tag`
 // query params. Kept out of `filters` so it can be an array watched on its own.
 const selectedTags = ref([])
 function toggleTagFilter(name) {
