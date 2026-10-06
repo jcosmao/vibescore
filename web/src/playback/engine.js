@@ -25,13 +25,15 @@ function loadEq() {
 //   backing stems -> masterGain ┐
 //   MIDI mix (its own chain)    ├─> masterEq ┐
 //   MP3 overrides (ovrBus)      ┘            ├─> masterLimiter -> safetyClip -> destination
-//   metronome + count-in  ───────────────────┘
+//   count-in  ───────────────────────────────┘                    ^
+//   metronome  ──────────────────────────────────────────────────┘
 // Without this, the MIDI mix, the metronome clicks and the backing stems each
 // reached actx.destination on their own path and summed past 1.0 there, hard-
 // clipping in the hardware mixer (the "saturé" distortion). Routing them all
 // through one brickwall fixes it without cutting any individual volume. The
-// metronome/count-in tap the limiter POST masterGain, so master-mute still
-// leaves the clicks audible.
+// metronome/count-in tap POST masterGain, so master-mute still leaves the
+// clicks audible. The metronome skips the limiter (straight to the soft-clip
+// ceiling) so raising it doesn't just duck the whole bus.
 //
 // The master EQ sits ahead of the limiter so its boosts are caught by it; the
 // clicks bypass it and stay crisp whatever the EQ does. Settings are global

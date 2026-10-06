@@ -24,47 +24,49 @@ export function createMetronome(pb) {
   let schedTimer = null
   let lastScheduled = -Infinity // highest beat index already scheduled
   // Woodblock-style click: a pitched "tock" (triangle partials with a fast pitch
-  // drop) plus a short noise transient for the attack edge, run through a bandpass
-  // so it stays present in a dense mix without the buzzy "digital" square-wave beep.
+  // drop) plus a highpassed noise snap for the attack edge. It taps the chain
+  // AFTER the limiter (straight into the soft-clip ceiling): through the limiter
+  // a louder click only made it duck the whole bus, click included, so the
+  // volume knob never got it above the music.
   function scheduleClick(when, accent) {
     const ctx = pb.actx
-    const base = accent ? 1100 : 820 // body pitch; downbeat a touch higher
-    const vol = Math.pow(10, (metroVol.value || -14) / 20) * (accent ? 1 : 0.6)
-    const tail = accent ? 0.09 : 0.07
+    const out = pb.safetyClip || ctx.destination
+    const base = accent ? 1200 : 900 // body pitch; downbeat a touch higher
+    const vol = Math.pow(10, (metroVol.value ?? -14) / 20) * (accent ? 1 : 0.7)
 
+    // body: bandpassed pitched tock
     const g = ctx.createGain()
     g.gain.setValueAtTime(0.0001, when)
-    g.gain.exponentialRampToValueAtTime(vol, when + 0.002)
-    g.gain.exponentialRampToValueAtTime(0.0001, when + tail)
-
-    // bandpass keeps the click in the presence band so it cuts through the mix
+    g.gain.exponentialRampToValueAtTime(vol, when + 0.001)
+    g.gain.exponentialRampToValueAtTime(0.0001, when + (accent ? 0.07 : 0.05))
     const bp = ctx.createBiquadFilter()
     bp.type = 'bandpass'
     bp.frequency.value = base * 1.8
-    bp.Q.value = 1.2
-    // Feed the shared brickwall (post masterGain) so clicks sum with the music
-    // safely AND survive master-mute (which only zeroes masterGain).
-    bp.connect(g).connect(pb.masterLimiter || ctx.destination)
-
-    // two triangle partials with a quick downward pitch sweep → wooden "tock"
+    bp.Q.value = 0.8
+    bp.connect(g).connect(out)
     for (const mult of [1, 2]) {
       const o = ctx.createOscillator()
       o.type = 'triangle'
       o.frequency.setValueAtTime(base * mult * 1.5, when)
-      o.frequency.exponentialRampToValueAtTime(base * mult, when + 0.012)
+      o.frequency.exponentialRampToValueAtTime(base * mult, when + 0.01)
       o.connect(bp)
       o.start(when)
-      o.stop(when + 0.12)
+      o.stop(when + 0.1)
     }
 
-    // noise burst for the attack "click" edge (fast decay)
-    const dur = 0.05
+    // snap: very short highpassed noise burst, louder than the body
+    const dur = 0.02
     const nb = ctx.createBuffer(1, Math.max(1, Math.floor(ctx.sampleRate * dur)), ctx.sampleRate)
     const nd = nb.getChannelData(0)
-    for (let i = 0; i < nd.length; i++) nd[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / nd.length, 8)
+    for (let i = 0; i < nd.length; i++) nd[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / nd.length, 6)
     const noise = ctx.createBufferSource()
     noise.buffer = nb
-    noise.connect(bp)
+    const hp = ctx.createBiquadFilter()
+    hp.type = 'highpass'
+    hp.frequency.value = 2500
+    const ng = ctx.createGain()
+    ng.gain.value = vol * 1.5
+    noise.connect(hp).connect(ng).connect(out)
     noise.start(when)
     noise.stop(when + dur)
   }
