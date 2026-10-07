@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/beevik/etree"
@@ -64,8 +65,33 @@ func parseTabNote(n *etree.Element) (TabNote, bool) {
 	if n.FindElement(".//Property[@name='Muted']") != nil {
 		note.Dead = true
 	}
-	if n.FindElement(".//Property[@name='Slide']") != nil {
-		note.Slide = true
+	if f := n.FindElement(".//Property[@name='Slide']/Flags"); f != nil {
+		note.Slide = atoi(text(f))
+	}
+	note.PalmMute = n.FindElement(".//Property[@name='PalmMuted']") != nil
+	note.LetRing = n.SelectElement("LetRing") != nil
+	note.Hopo = n.FindElement(".//Property[@name='HopoOrigin']") != nil
+	note.Tapped = n.FindElement(".//Property[@name='Tapped']") != nil || n.FindElement(".//Property[@name='LeftHandTapped']") != nil
+	note.Vibrato = strings.ToLower(text(n.SelectElement("Vibrato")))
+	note.Accent = atoi(text(n.SelectElement("Accent")))
+	if h := n.FindElement(".//Property[@name='HarmonicType']/HType"); h != nil {
+		note.Harmonic = strings.ToLower(text(h))
+	} else if n.FindElement(".//Property[@name='Harmonic']") != nil {
+		note.Harmonic = "natural"
+	}
+	if n.FindElement(".//Property[@name='Bended']") != nil {
+		val := func(name string) float64 {
+			v, _ := strconv.ParseFloat(text(n.FindElement(".//Property[@name='"+name+"']/Float")), 64)
+			return v
+		}
+		b := &TabBend{Origin: val("BendOriginValue"), Dest: val("BendDestinationValue")}
+		b.Middle = b.Dest
+		if n.FindElement(".//Property[@name='BendMiddleValue']") != nil {
+			b.Middle = val("BendMiddleValue")
+		}
+		if b.Origin > 0 || b.Middle > 0 || b.Dest > 0 {
+			note.Bend = b
+		}
 	}
 	return note, true
 }
@@ -171,7 +197,10 @@ func (gpifParser) ParseTab(doc []byte) (Tab, error) {
 			off := 0.0
 			for _, b := range voiceBeats(barFor(mb, pos)) {
 				dur := duration(attr(b.SelectElement("Rhythm"), "ref"))
-				tb := TabBeat{Bar: bi, Start: off, Dur: dur}
+				tb := TabBeat{Bar: bi, Start: off, Dur: dur, Grace: b.SelectElement("GraceNotes") != nil}
+				if lg := b.SelectElement("Legato"); lg != nil && attr(lg, "origin") == "true" {
+					tb.Legato = true
+				}
 				for _, nid := range fields(findtext(b, "Notes")) {
 					nn := notes[nid]
 					if nn == nil {
@@ -187,7 +216,9 @@ func (gpifParser) ParseTab(doc []byte) (Tab, error) {
 					anyNote = true
 				}
 				tt.Beats = append(tt.Beats, tb)
-				off += dur
+				if !tb.Grace {
+					off += dur
+				}
 			}
 		}
 		if anyNote {

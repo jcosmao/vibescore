@@ -47,6 +47,14 @@
   /* the light theme's degree hues are saturated and dark — label goes pale */
   --dot-ink: #fdfbf6;
 }
+/* SMuFL music font for the tab's rhythm lane and articulations (Steinberg,
+   OFL, see assets/bravura-LICENSE.txt). Shipped unmodified: the OFL reserves
+   the name, so a subset could not be called Bravura. */
+@font-face {
+  font-family: 'Bravura';
+  src: url('./assets/bravura.woff2') format('woff2');
+  font-display: block;
+}
 /* squarish monospace for the transport timecode (bundled, no CDN — OFL) */
 @font-face {
   font-family: 'Share Tech Mono';

@@ -2,12 +2,14 @@
 // Graphical tablature with a playback cursor (UG-style). Renders one or more
 // selected fretted tracks overlaid on a shared staff: fret numbers placed within
 // each bar by musical time as circles coloured by their interval in the chord
-// sounding under them, a rhythm lane (stems + beams grouped per beat, like UG),
-// and a vertical cursor that glides
+// sounding under them, a rhythm lane in engraved notes (Bravura), the playing
+// techniques GP stores (arcs, slides, bends, vibrato, P.M. ...), and a vertical
+// cursor that glides
 // across the current bar driven by the playback head. GP string index 0 is the
 // LOWEST string (drawn at the bottom).
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { chordToneDegreeIndex, chordToneLabel } from '../music.js'
+import { GLYPH, noteValue, beamsOf, headOf } from '../notation.js'
 
 const props = defineProps({
   tracks: { type: Array, default: () => [] }, // selected track objects (.tuning, .beats)
@@ -161,30 +163,21 @@ function beatLines(bar) {
 }
 function stringTop(s) { return ((staffStrings.value - 1 - s) + 0.5) / staffStrings.value * 100 }
 
-// --- rhythm lane (UG-style) ------------------------------------------------- //
-// GP hands us a duration in quarters and nothing else — no note value, no dot,
-// no tuplet flag — so the WRITING is derived from that duration: 0.75 of a
-// quarter is a dotted eighth, a third of one is a triplet eighth (an eighth
-// squeezed to 2/3). Longest value first so a dotted eighth (0.75) is not read as
-// a triplet quarter (0.666) by a sloppy tolerance.
-const VALUES = [4, 2, 1, 0.5, 0.25, 0.125, 0.0625] // whole … 64th, in quarters
-function noteValue(dur) {
-  for (const v of VALUES) {
-    const tol = v * 0.03
-    if (Math.abs(dur - v) < tol) return { v, dot: false, tup: 1 }
-    if (Math.abs(dur - v * 1.5) < tol) return { v, dot: true, tup: 1 }
-    if (Math.abs(dur - v * 2 / 3) < tol) return { v, dot: false, tup: 3 }
-  }
-  return { v: dur, dot: false, tup: 1 } // unwritable duration: draw it plain
-}
-// Beams/flags for a note value: eighth 1, 16th 2, 32nd 3; quarter and longer 0.
-// Reads the VALUE, not the duration — a triplet eighth lasts a third of a
-// quarter but is still written with one beam, which the old duration-based
-// count got wrong (it drew two, i.e. a 16th).
-function beamsOf(v) { return v >= 1 ? 0 : Math.round(Math.log2(0.5 / v)) + 1 }
-// The rest glyph for a value (Unicode musical symbols, as the bar grid already
-// uses 𝄽 for a chordless bar). "" when the value has no glyph.
-const REST_GLYPH = { 4: '𝄻', 2: '𝄼', 1: '𝄽', 0.5: '𝄾', 0.25: '𝄿', 0.125: '𝅀' }
+// --- rhythm lane --------------------------------------------------------- //
+// Real notes from the Bravura music font (SMuFL): a head on a notional line,
+// the stem going up, beams at the stem tips next to the tab. Sizes follow the
+// SMuFL engraving defaults at a 6px staff space: beams half a space thick and a
+// quarter space apart. SVG with % x (bar-relative onset) and px y; px offsets
+// from the onset go in a translate.
+const SP = 6
+const HW = 1.18 * SP          // notehead width
+const SW = 1.3                // stem width
+const BT = SP * 0.5           // beam thickness
+const BG = SP * 0.25          // gap between beams
+const STUB = SP * 1.3         // partial beam of a lone 16th inside a group
+const R_LINE = 36             // notehead baseline in the 46px lane
+const R_TOP = 15              // stem tips / top beam
+const STEM_OFF = HW / 2 - SW  // stem's left edge from the onset (head centred on it)
 // Build the rhythm for a bar from the PRIMARY (first) selected track: a mark per
 // beat (stem + beams/flags, augmentation dot, hollow head for half and whole
 // values, a rest glyph where nothing is struck) plus a "3" over each triplet run.
@@ -211,15 +204,15 @@ const lineLyrics = computed(() => lines.value.map((ln) => {
   return out
 }))
 function rhythm(bar) {
-  const beats = bar.layers[0] ? bar.layers[0].beats : []
+  const beats = bar.layers[0] ? bar.layers[0].beats.filter((b) => !b.grace) : []
   const stems = beats.map((b) => {
     const nv = noteValue(b.dur)
     return {
-      x: beatLeft(bar, b), rest: b.rest, dot: nv.dot, tup: nv.tup,
-      beams: beamsOf(nv.v),
-      head: nv.v >= 2,            // half and whole carry a hollow head
-      stem: nv.v < 4,             // a whole note is a head with no stem
-      glyph: b.rest ? (REST_GLYPH[nv.v] || '𝄽') : '',
+      x: beatLeft(bar, b), rest: b.rest, v: nv.v, dot: nv.dot, tup: nv.tup,
+      beams: beamsOf(nv.v), head: headOf(nv.v), stem: nv.v < 4, flag: '',
+      glyph: b.rest ? (GLYPH.rest[nv.v] || GLYPH.rest[1]) : '',
+      // whole rest hangs from the line, half rest sits on it
+      restDy: nv.v >= 4 ? -SP : nv.v >= 2 ? 2 : 0,
     }
   })
   // Beam groups: consecutive beamed notes inside the same quarter beat. A run of
@@ -231,35 +224,160 @@ function rhythm(bar) {
     const q = Math.floor(b.start + 1e-6)
     const st = stems[i]
     if (st.beams > 0 && !b.rest) {
-      if (cur && cur.q === q && cur.tup === st.tup) { cur.idx.push(i); cur.level = Math.max(cur.level, st.beams) }
-      else { cur = { q, tup: st.tup, idx: [i], level: st.beams }; groups.push(cur) }
-    } else { cur = null }
+      if (cur && cur.q === q && cur.tup === st.tup) cur.idx.push(i)
+      else { cur = { q, tup: st.tup, idx: [i] }; groups.push(cur) }
+    } else cur = null
   })
+  // Per beam level, a beam joins two neighbours that both carry it; a note alone
+  // at that level (the 16th after a dotted eighth) gets a short stub pointing at
+  // its partner instead of the level running across the whole group.
   const beams = []
+  const stubs = []
   for (const g of groups) {
-    if (g.idx.length < 2) continue // single short note -> flags (drawn on the stem)
-    const x0 = stems[g.idx[0]].x
-    const x1 = stems[g.idx[g.idx.length - 1]].x
-    for (let l = 0; l < g.level; l++) beams.push({ x0, x1, l })
+    if (g.idx.length < 2) continue
+    const lv = Math.max(...g.idx.map((i) => stems[i].beams))
+    for (let l = 0; l < lv; l++) {
+      const y = R_TOP + l * (BT + BG)
+      g.idx.forEach((i, k) => {
+        const a = stems[i]
+        if (a.beams <= l) return
+        const nx = k + 1 < g.idx.length ? stems[g.idx[k + 1]] : null
+        const pv = k > 0 ? stems[g.idx[k - 1]] : null
+        if (nx && nx.beams > l) beams.push({ x0: a.x, x1: nx.x, y })
+        else if (!(pv && pv.beams > l)) stubs.push({ x: a.x, y, dx: k === 0 ? STEM_OFF : STEM_OFF + SW - STUB })
+      })
+    }
   }
-  // mark which short stems are lone (need flags rather than a beam)
-  const grouped = new Set()
-  for (const g of groups) if (g.idx.length >= 2) g.idx.forEach((i) => grouped.add(i))
-  stems.forEach((s, i) => { s.flags = (s.beams > 0 && !grouped.has(i)) ? s.beams : 0 })
-  // One "3" per triplet GROUP — the same grouping the beams use, so a bar of
-  // nine triplet eighths reads as three marked groups, not one long run.
-  const tuplets = []
-  for (const g of groups) {
-    if (g.tup !== 3) continue
-    const x0 = stems[g.idx[0]].x
-    const x1 = stems[g.idx[g.idx.length - 1]].x
-    tuplets.push({ x0, x1, x: (x0 + x1) / 2, n: 3, bracket: g.idx.length >= 2 })
-  }
-  // triplets long enough to carry no beam (a triplet quarter or half) are never
-  // grouped, so they get their own number and no bracket to draw
-  stems.forEach((st) => { if (st.tup === 3 && st.beams === 0) tuplets.push({ x0: st.x, x1: st.x, x: st.x, n: 3, bracket: false }) })
-  return { stems, beams, tuplets }
+  // lone short notes carry flags
+  const grouped = new Set(groups.filter((g) => g.idx.length > 1).flatMap((g) => g.idx))
+  stems.forEach((s, i) => { if (s.beams > 0 && !grouped.has(i)) s.flag = GLYPH.flag[s.v] || GLYPH.flag[0.125] })
+  // one "3" per triplet group, centred over its stems; a triplet too long to be
+  // beamed (quarter, half) gets its own
+  const tuplets = groups.filter((g) => g.tup === 3)
+    .map((g) => ({ x: (stems[g.idx[0]].x + stems[g.idx[g.idx.length - 1]].x) / 2 }))
+  stems.forEach((st) => { if (st.tup === 3 && st.beams === 0 && !st.rest) tuplets.push({ x: st.x }) })
+  return { stems, beams, stubs, tuplets }
 }
+
+// --- playing techniques ---------------------------------------------------- //
+// Drawn from the PRIMARY track (the one the rhythm lane reads), in an SVG laid
+// over each bar's grid: arcs, slides and vibrato on the strings; bends,
+// articulations, harmonic / tap labels and the P.M. / let ring spans in a lane
+// above the staff, shown only on lines that need it. Bars of a line share its
+// width equally, so a mark reaching into the next bar just runs past 100%.
+const ROW = 24      // px per string (matches .grid)
+const FX_LANE = 40  // the effects lane above the staff
+const FX_LABEL = 10 // lane rows (text baselines): labels / bend amounts
+const FX_ART = 23   //   articulations
+const FX_SPAN = 34  //   P.M. / let ring
+const HARM_LABEL = { natural: 'N.H.', artificial: 'A.H.', pinch: 'P.H.', semi: 'S.H.', feedback: 'Fdbk.', tap: 'T.H.' }
+const QUARTER = { 0.25: '¼', 0.5: '½', 0.75: '¾' }
+// bend amount in hundredths of a tone -> "¼", "½", "full", "1½"
+function bendLabel(v) {
+  const q = Math.round(v / 25) / 4
+  if (q === 1) return 'full'
+  const w = Math.floor(q)
+  return (w ? String(w) : '') + (QUARTER[q - w] || '')
+}
+function stringY(s) { return (staffStrings.value - 1 - s + 0.5) * ROW }
+function playedBeats(barIdx) {
+  const bar = bars.value[barIdx]
+  return bar && bar.layers[0] ? bar.layers[0].beats.filter((b) => !b.grace) : []
+}
+// x of a beat of bar k, in % of bar `from`: the next bar starts at 100% when it
+// sits on the same line; across a line break the mark stops at the barline.
+function xFrom(from, k, beat) {
+  if (k === from) return beatLeft(bars.value[k], beat)
+  return lineOf(k) === lineOf(from) ? 100 + beatLeft(bars.value[k], beat) : 100
+}
+// the next struck note on string s after beat bi of bar barIdx (this bar or the next)
+function nextOnString(barIdx, bi, s) {
+  for (let k = barIdx; k <= barIdx + 1; k++) {
+    const bt = playedBeats(k)
+    for (let j = k === barIdx ? bi + 1 : 0; j < bt.length; j++) {
+      const n = (bt[j].notes || []).find((m) => m.string === s)
+      if (n) return { n, x: xFrom(barIdx, k, bt[j]) }
+    }
+  }
+  return null
+}
+function nextBeat(barIdx, bi) {
+  const bt = playedBeats(barIdx)
+  if (bi + 1 < bt.length) return { b: bt[bi + 1], x: beatLeft(bars.value[barIdx], bt[bi + 1]) }
+  const nb = playedBeats(barIdx + 1)
+  return nb.length ? { b: nb[0], x: xFrom(barIdx, barIdx + 1, nb[0]) } : null
+}
+const topNote = (b) => (b.notes || []).reduce((t, n) => (!t || n.string > t.string ? n : t), null)
+const hasFlag = (b, key) => !!b && (b.notes || []).some((n) => n[key])
+function barFx(bar) {
+  const out = { arcs: [], slides: [], ends: [], bends: [], vibs: [], marks: [], spans: [], graces: [], lane: false }
+  const layer = bar.layers[0]
+  if (!layer) return out
+  const played = playedBeats(bar.idx)
+  for (const b of layer.beats) {
+    if (!b.grace) continue
+    const x = beatLeft(bar, b)
+    for (const n of b.notes || []) out.graces.push({ x, y: stringY(n.string) })
+  }
+  played.forEach((b, bi) => {
+    const x = beatLeft(bar, b)
+    const end = Math.min(100, ((b.start + b.dur) / bar.len) * 100)
+    const ns = b.notes || []
+    let slurred = false
+    for (const n of ns) {
+      const y = stringY(n.string)
+      if (n.hopo || (n.slide & 3)) {
+        const nx = nextOnString(bar.idx, bi, n.string)
+        if (nx) {
+          const label = n.hopo ? (nx.n.fret > n.fret ? 'h' : nx.n.fret < n.fret ? 'p' : '') : ''
+          if (n.hopo || (n.slide & 2)) { out.arcs.push({ x1: x, x2: nx.x, y, label }); slurred = true }
+          if (n.slide & 3) out.slides.push({ x1: x, x2: nx.x, y, d: nx.n.fret >= n.fret ? 5 : -5 })
+        }
+      }
+      for (const k of [4, 8, 16, 32]) if (n.slide & k) out.ends.push({ x, y, k })
+      if (n.bend) {
+        const peak = Math.max(n.bend.origin, n.bend.middle, n.bend.dest)
+        if (peak > 0) {
+          out.bends.push({ x, y, label: bendLabel(peak), pre: n.bend.origin >= peak, release: n.bend.dest < peak })
+          out.lane = true
+        }
+      }
+      if (n.vibrato) out.vibs.push({ x1: x, x2: Math.max(x + 4, end), y, wide: n.vibrato === 'wide' })
+    }
+    // a phrasing slur (beat legato) between the top notes, unless h/p already drew one
+    if (b.legato && !slurred) {
+      const nx = nextBeat(bar.idx, bi)
+      const t1 = topNote(b)
+      const t2 = nx && topNote(nx.b)
+      if (t1 && t2) out.arcs.push({ x1: x, x2: nx.x, y: Math.min(stringY(t1.string), stringY(t2.string)), label: '' })
+    }
+    const acc = ns.reduce((a, n) => a | (n.accent || 0), 0)
+    const art = acc & 4 ? GLYPH.marcato : acc & 8 ? GLYPH.accent : acc & 1 ? GLYPH.staccato : ''
+    const harm = ns.find((n) => n.harmonic)
+    const txt = [harm ? (HARM_LABEL[harm.harmonic] || 'Harm.') : '', ns.some((n) => n.tapped) ? 'T' : ''].filter(Boolean).join(' ')
+    if (art || txt) { out.marks.push({ x, art, txt }); out.lane = true }
+  })
+  // P.M. / let ring: runs of consecutive beats carrying the flag. The label only
+  // where the run starts, the closing tick only where it ends; a run that goes on
+  // into the next bar runs to the barline.
+  for (const [key, label] of [['palmMute', 'P.M.'], ['letRing', 'let ring']]) {
+    const prevBar = playedBeats(bar.idx - 1)
+    let run = null
+    played.forEach((b, bi) => {
+      if (hasFlag(b, key)) {
+        if (!run) run = { x1: beatLeft(bar, b), label: (bi > 0 ? hasFlag(played[bi - 1], key) : hasFlag(prevBar[prevBar.length - 1], key)) ? '' : label, open: false }
+        run.x2 = Math.min(100, ((b.start + b.dur) / bar.len) * 100)
+        if (bi === played.length - 1 && hasFlag(playedBeats(bar.idx + 1)[0], key)) { run.x2 = 100; run.open = true }
+      } else if (run) { out.spans.push(run); run = null }
+    })
+    if (run) out.spans.push(run)
+  }
+  if (out.spans.length) out.lane = true
+  return out
+}
+const fxByBar = computed(() => bars.value.map((bar) => barFx(bar)))
+// lines that carry the effects lane (every bar of the line gets it, aligned)
+const lineLane = computed(() => lines.value.map((ln) => ln.some((bar) => fxByBar.value[bar.idx].lane)))
 
 const lineOf = (barIdx) => Math.floor(barIdx / props.barsPerLine)
 // whether the song exposes any structure tags at all (else the lane is hidden)
@@ -553,6 +671,10 @@ const vLyricfit = {
   <div class="tabview" v-if="tracks.length" ref="rootEl">
     <!-- single playback cursor for the whole tab, moved imperatively -->
     <i class="cursor" ref="cursorEl" style="display: none" />
+    <svg class="defs" aria-hidden="true">
+      <pattern id="tvVibS" width="6" height="6" patternUnits="userSpaceOnUse"><path class="vibp" d="M0,3 Q1.5,0 3,3 T6,3" /></pattern>
+      <pattern id="tvVibW" width="8" height="8" patternUnits="userSpaceOnUse"><path class="vibp wide" d="M0,4 Q2,-0.5 4,4 T8,4" /></pattern>
+    </svg>
     <div class="line" v-for="(ln, li) in lines" :key="li">
       <div class="staff" :style="{ '--strings': staffStrings }"
         @pointerdown="onStaffDown" @pointermove="onStaffMove" @pointerup="onStaffUp" @pointerleave="onStaffUp">
@@ -571,6 +693,9 @@ const vLyricfit = {
               class="chord" :style="{ left: (c.frac * 100) + '%', color: c.color || 'var(--accent)' }"
               @click="emit('chord-click', $event, c)">{{ c.name }}</span>
           </div>
+          <!-- effects lane spacer: bends, articulations, P.M. / let ring (drawn by
+               the .fx overlay below); present on every bar of a line that needs it -->
+          <div v-if="lineLane[li]" class="fxlane" />
           <div class="grid">
             <!-- measure number tucked at the top-left of each bar -->
             <span class="barnum">{{ bar.idx + 1 }}</span>
@@ -587,36 +712,91 @@ const vLyricfit = {
               <template v-for="(beat, bi) in layer.beats" :key="bi">
                 <span
                   v-for="(n, ni) in beat.notes" :key="ni"
-                  class="fret" :class="{ tied: n.tie, dead: n.dead, wide: n.fret >= 10 }"
+                  class="fret" :class="{ tied: n.tie, dead: n.dead, wide: n.fret >= 10, harm: n.harmonic, grace: beat.grace }"
                   :data-bstart="beat.start"
-                  :style="{ left: beatLeft(bar, beat) + '%', top: stringTop(n.string) + '%',
+                  :style="{ left: beat.grace ? `calc(${beatLeft(bar, beat)}% - 15px)` : beatLeft(bar, beat) + '%', top: stringTop(n.string) + '%',
                             '--dc': noteDegColor(bar, layer, beat, n) }"
                   :title="isStack(layer, beat) ? null : noteTitle(bar, layer, beat, n)"
                   @click="onNoteClick($event, bar, layer, beat, n)"
                 >{{ fretLabel(n) }}</span>
               </template>
             </template>
+            <!-- playing techniques (memoised per bar), over the grid and the
+                 effects lane above it; % x, px y from the lane top -->
+            <svg class="fx" :style="{ top: -(lineLane[li] ? FX_LANE : 0) + 'px', height: `calc(100% + ${lineLane[li] ? FX_LANE : 0}px)` }">
+              <g :transform="`translate(0 ${lineLane[li] ? FX_LANE : 0})`">
+                <template v-for="(a, ai) in fxByBar[bar.idx].arcs" :key="'a' + ai">
+                  <svg :x="a.x1 + '%'" :width="Math.max(0.1, a.x2 - a.x1) + '%'" :y="a.y - 21" height="12"
+                    viewBox="0 0 100 12" preserveAspectRatio="none" overflow="visible">
+                    <path d="M0,12 Q50,-4 100,12" class="fxs" vector-effect="non-scaling-stroke" />
+                  </svg>
+                  <text v-if="a.label" class="fxt" :x="(a.x1 + a.x2) / 2 + '%'" :y="a.y - 19" text-anchor="middle">{{ a.label }}</text>
+                </template>
+                <line v-for="(sl, si) in fxByBar[bar.idx].slides" :key="'s' + si" class="fxs"
+                  :x1="sl.x1 + '%'" :x2="sl.x2 + '%'" :y1="sl.y + sl.d" :y2="sl.y - sl.d" />
+                <svg v-for="(e, ei) in fxByBar[bar.idx].ends" :key="'e' + ei" :x="e.x + '%'" overflow="visible">
+                  <line class="fxs" :x1="e.k >= 16 ? -22 : 11" :x2="e.k >= 16 ? -11 : 22"
+                    :y1="e.y + ({ 16: 8, 32: -8, 4: 3, 8: -3 })[e.k]" :y2="e.y + ({ 16: 3, 32: -3, 4: 8, 8: -8 })[e.k]" />
+                </svg>
+                <svg v-for="(g, gi) in fxByBar[bar.idx].graces" :key="'g' + gi" :x="g.x + '%'" overflow="visible">
+                  <path class="fxs" :d="`M-15,${g.y - 7} Q-8,${g.y - 15} -2,${g.y - 10}`" />
+                </svg>
+                <!-- vibrato: from just right of the dot to the note's end -->
+                <svg v-for="(v, vi) in fxByBar[bar.idx].vibs" :key="'v' + vi" :x="v.x1 + '%'"
+                  :width="(v.x2 - v.x1) + '%'" :y="v.y - (v.wide ? 17 : 15)" :height="v.wide ? 8 : 6" overflow="hidden">
+                  <rect x="12" width="100%" height="100%" :fill="v.wide ? 'url(#tvVibW)' : 'url(#tvVibS)'" />
+                </svg>
+                <svg v-for="(bd, bi) in fxByBar[bar.idx].bends" :key="'b' + bi" :x="bd.x + '%'" overflow="visible">
+                  <template v-if="bd.pre">
+                    <path class="fxs" :d="`M14,${bd.y - 10} V${-FX_LANE + FX_LABEL + 7}`" />
+                    <path class="ink" :d="`M10.5,${-FX_LANE + FX_LABEL + 8} L14,${-FX_LANE + FX_LABEL + 3} L17.5,${-FX_LANE + FX_LABEL + 8} Z`" />
+                    <text class="fxt" x="14" :y="-FX_LANE + FX_LABEL" text-anchor="middle">{{ bd.label }}</text>
+                  </template>
+                  <template v-else>
+                    <path class="fxs" :d="`M9,${bd.y} Q18,${bd.y} 18,${-FX_LANE + FX_LABEL + 7}`" />
+                    <path class="ink" :d="`M14.5,${-FX_LANE + FX_LABEL + 8} L18,${-FX_LANE + FX_LABEL + 3} L21.5,${-FX_LANE + FX_LABEL + 8} Z`" />
+                    <text class="fxt" x="18" :y="-FX_LANE + FX_LABEL" text-anchor="middle">{{ bd.label }}</text>
+                  </template>
+                  <template v-if="bd.release">
+                    <path class="fxs" :d="`M${bd.pre ? 16 : 20},${-FX_LANE + FX_LABEL + 6} Q32,${-FX_LANE + FX_LABEL + 6} 32,${bd.y - 9}`" />
+                    <path class="ink" :d="`M28.5,${bd.y - 10} L32,${bd.y - 5} L35.5,${bd.y - 10} Z`" />
+                  </template>
+                </svg>
+                <template v-for="(m, mi) in fxByBar[bar.idx].marks" :key="'m' + mi">
+                  <text v-if="m.txt" class="fxt" :x="m.x + '%'" :y="-FX_LANE + FX_LABEL" text-anchor="middle">{{ m.txt }}</text>
+                  <text v-if="m.art" class="mus" :x="m.x + '%'" :y="-FX_LANE + FX_ART" text-anchor="middle">{{ m.art }}</text>
+                </template>
+                <template v-for="(sp, spi) in fxByBar[bar.idx].spans" :key="'p' + spi">
+                  <text v-if="sp.label" class="fxt" :x="sp.x1 + '%'" :y="-FX_LANE + FX_SPAN + 3.5" :transform="'translate(-6 0)'">{{ sp.label }}</text>
+                  <svg :x="sp.x1 + '%'" :width="Math.max(0.1, sp.x2 - sp.x1) + '%'" overflow="visible">
+                    <line class="fxd" :x1="sp.label ? sp.label.length * 5.6 + 2 : 0" x2="100%" :y1="-FX_LANE + FX_SPAN" :y2="-FX_LANE + FX_SPAN" />
+                  </svg>
+                  <line v-if="!sp.open" class="fxs thin" :x1="sp.x2 + '%'" :x2="sp.x2 + '%'" :y1="-FX_LANE + FX_SPAN - 4" :y2="-FX_LANE + FX_SPAN + 4" />
+                </template>
+              </g>
+            </svg>
           </div>
-          <!-- rhythm lane (memoised per bar): stem + beams/flags per note, a dot
-               for dotted values, a hollow head for half and whole notes, the
-               matching rest glyph where nothing is struck, "3" over triplets -->
-          <div class="rhythm">
+          <!-- rhythm lane (memoised per bar): Bravura heads, stems up, beams at the
+               stem tips, flags, dots, rests and "3" over triplets -->
+          <svg class="rhythm">
             <template v-for="(st, si) in rhythmByBar[bar.idx].stems" :key="si">
-              <b v-if="st.rest" class="rest" :style="{ left: st.x + '%' }">{{ st.glyph }}</b>
+              <text v-if="st.rest" class="mus rest" :x="st.x + '%'" :y="R_LINE + st.restDy" text-anchor="middle">{{ st.glyph }}</text>
               <template v-else>
-                <i v-if="st.stem" class="stem" :style="{ left: st.x + '%' }" />
-                <i v-if="st.head" class="head" :style="{ left: st.x + '%' }" />
-                <i v-if="st.dot" class="augdot" :style="{ left: st.x + '%' }" />
-                <i v-for="f in st.flags" :key="'f' + f" class="flag" :style="{ left: st.x + '%', bottom: (4 + (f - 1) * 5) + 'px' }" />
+                <text class="mus" :x="st.x + '%'" :y="R_LINE" :transform="`translate(${-HW / 2} 0)`">{{ st.head }}</text>
+                <text v-if="st.dot" class="mus" :x="st.x + '%'" :y="R_LINE" :transform="`translate(${HW / 2 + 2.7} 0)`">{{ GLYPH.dot }}</text>
+                <rect v-if="st.stem" class="ink" :x="st.x + '%'" :y="R_TOP" :width="SW" :height="R_LINE - 1 - R_TOP" :transform="`translate(${STEM_OFF} 0)`" />
+                <text v-if="st.flag" class="mus" :x="st.x + '%'" :y="R_TOP" :transform="`translate(${STEM_OFF} 0)`">{{ st.flag }}</text>
               </template>
             </template>
-            <i v-for="(bm, bi) in rhythmByBar[bar.idx].beams" :key="'b' + bi" class="beam"
-              :style="{ left: bm.x0 + '%', width: (bm.x1 - bm.x0) + '%', bottom: (4 + bm.l * 5) + 'px' }" />
-            <template v-for="(tp, ti) in rhythmByBar[bar.idx].tuplets" :key="'t' + ti">
-              <i v-if="tp.bracket" class="tupbracket" :style="{ left: tp.x0 + '%', width: (tp.x1 - tp.x0) + '%' }" />
-              <b class="tup" :style="{ left: tp.x + '%' }">{{ tp.n }}</b>
-            </template>
-          </div>
+            <svg v-for="(bm, bmi) in rhythmByBar[bar.idx].beams" :key="'b' + bmi" :x="bm.x0 + '%'" :width="(bm.x1 - bm.x0) + '%'" overflow="visible">
+              <rect class="ink" :x="STEM_OFF" :y="bm.y" width="100%" :height="BT" />
+              <rect class="ink" x="100%" :y="bm.y" :width="SW" :height="BT" :transform="`translate(${STEM_OFF} 0)`" />
+            </svg>
+            <rect v-for="(sb, sbi) in rhythmByBar[bar.idx].stubs" :key="'s' + sbi" class="ink"
+              :x="sb.x + '%'" :y="sb.y" :width="STUB" :height="BT" :transform="`translate(${sb.dx} 0)`" />
+            <text v-for="(tp, ti) in rhythmByBar[bar.idx].tuplets" :key="'t' + ti" class="mus tup"
+              :x="tp.x + '%'" :y="R_TOP - 3" text-anchor="middle" :transform="`translate(${STEM_OFF + SW / 2} 0)`">{{ GLYPH.tuplet3 }}</text>
+          </svg>
         </div>
       </div>
       <!-- lyric lane for the whole line: onset-placed words, de-overlapped by
@@ -695,37 +875,38 @@ const vLyricfit = {
 /* the beat currently under the cursor: the dot's colour slot is taken by the
    degree, so it is ringed in the theme foreground instead of recoloured. */
 .fret.on { outline: 2px solid var(--fg); outline-offset: 1px; }
+/* harmonic: a diamond instead of a circle */
+.fret.harm { width: 22px; height: 22px; border-radius: 0;
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+/* grace note: a small dot just before the note it ornaments */
+.fret.grace { width: 12px; height: 12px; font-size: 8.5px; }
 /* playback cursor: a 2px vertical line with a soft glow. Degree I's dots are
    red too now, but they are round and static — the glowing moving line reads
    apart from them. */
 .cursor { position: absolute; top: 0; left: 0; width: 2px; background: #ff2f2f;
   box-shadow: 0 0 7px rgba(255, 47, 47, 0.65); border-radius: 2px;
   pointer-events: none; will-change: transform; z-index: 1; }
-/* Dedicated rhythm lane under the grid: stems hang down, beams join groups,
-   and the written value of each beat is spelt out — dot, hollow head, rest
-   glyph, triplet bracket+number. Bigger and higher-contrast (--fg, not --muted)
-   than the old lane so the shapes read without leaning on the legend every
-   time; 34px tall clears the taller stems and leaves the bracket room at top. */
-.rhythm { position: relative; height: 34px; }
-.stem { position: absolute; bottom: 4px; width: 1px; height: 19px; background: var(--fg); transform: translateX(-50%); }
-.beam { position: absolute; height: 1px; background: var(--fg); border-radius: 1px; }
-/* a curved corner reads as a flag far better than the old rotated sliver did */
-.flag { position: absolute; width: 5px; height: 4px; border-radius: 0 0 0 4px; background: var(--fg); }
-/* half / whole note: hollow head at the foot of the stem (a whole has no stem) */
-.head { position: absolute; bottom: 0; width: 8px; height: 6px; border: 1px solid var(--fg);
-  border-radius: 50%; transform: translateX(-50%); }
-/* augmentation dot, just right of the stem */
-.augdot { position: absolute; bottom: 4px; margin-left: 3px; width: 3px; height: 3px;
-  border-radius: 50%; background: var(--fg); }
-/* rest: the value's own glyph, coloured apart from the stems so a silent beat
-   doesn't just read as another faded note */
-.rest { position: absolute; bottom: -2px; font-size: 16px; line-height: 1; font-weight: 400;
-  color: var(--accent); transform: translateX(-50%); }
-/* triplet bracket: a short overline across the grouped notes, "3" centred above
-   it; a lone triplet note (nothing to bracket) gets just the number */
-.tupbracket { position: absolute; top: 0; height: 8px; border-top: 1px solid var(--muted); }
-.tup { position: absolute; top: -2px; font-size: 10px; font-weight: 700; line-height: 1;
-  color: var(--muted); background: var(--bg); padding: 0 2px; transform: translateX(-50%); }
+/* Rhythm lane under the grid: Bravura glyphs (SMuFL) at a 6px staff space,
+   drawn as SVG (see rhythm()). Rests keep the accent colour so a silent beat
+   doesn't read as another note. */
+.rhythm { display: block; width: 100%; height: 46px; overflow: visible; }
+.mus { font-family: 'Bravura'; font-size: 24px; fill: var(--fg); }
+.mus.rest { fill: var(--accent); }
+.mus.tup { font-size: 17px; fill: var(--muted); }
+.ink { fill: var(--fg); }
+/* playing techniques overlay: under the note dots (z 1 vs 2), never clickable */
+.fxlane { height: 40px; }
+.fx { position: absolute; left: 0; width: 100%; overflow: visible; pointer-events: none; z-index: 1; }
+.fxs { fill: none; stroke: var(--fg); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.fxs.thin { stroke-width: 1; }
+.fxd { stroke: var(--fg); stroke-width: 1; stroke-dasharray: 3 3; opacity: .8; }
+/* labels (h / p, bend amounts, P.M., N.H., T): a halo in the page colour so a
+   string line running behind them doesn't strike through */
+.fxt { fill: var(--fg); font: italic 600 10.5px system-ui, sans-serif;
+  paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; }
+.vibp { fill: none; stroke: var(--fg); stroke-width: 1.3; }
+.vibp.wide { stroke-width: 1.6; }
+.defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 /* lyric lane spanning the whole line: onset-placed words, de-overlapped by
    fitLyrics across bar boundaries (28px = the staff's string-label gutter) */
 .linelyrics { position: relative; height: 20px; margin: 3px 0 0 28px; overflow: hidden; }

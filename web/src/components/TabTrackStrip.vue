@@ -5,7 +5,8 @@
 // strip's permanent chips and opened on demand so the row stays short. SongSheet
 // docks it above the transport when the song is the player's, and under the
 // "Play this song" bar when the song is only being read.
-import { ref, nextTick } from 'vue'
+import { ref, computed, nextTick } from 'vue'
+import { GLYPH } from '../notation.js'
 defineProps({
   tracks: { type: Array, required: true },
   selected: { type: Array, required: true }, // indices into tracks
@@ -27,6 +28,33 @@ const DEG_KEY = [
   { label: '5', name: 'Quinte' },
   { label: '6', name: 'Sixte (m6, M6)' },
   { label: '7', name: 'Septieme (m7, M7)' },
+]
+
+// Rhythm legend rows, drawn with the same Bravura glyphs as the tab's lane:
+// value in quarters (v), dotted, flag count via the value.
+const RHYTHM_KEY = [
+  { name: 'Ronde', len: '4 temps', v: 4 },
+  { name: 'Blanche', len: '2 temps', v: 2 },
+  { name: 'Noire', len: '1 temps', v: 1 },
+  { name: 'Croche', len: '1/2 temps', v: 0.5 },
+  { name: 'Double-croche', len: '1/4 temps', v: 0.25 },
+  { name: 'Note pointee', len: 'x1.5', v: 1, dot: true },
+]
+const REST_KEY = [
+  { name: 'Pause', v: 4 }, { name: 'Demi-pause', v: 2 }, { name: 'Soupir', v: 1 },
+  { name: 'Demi-soupir', v: 0.5 }, { name: 'Quart de soupir', v: 0.25 },
+]
+// technique marks drawn over the tab, as written there
+const FX_KEY = [
+  { mark: 'h / p', name: 'hammer-on / pull-off (arc)' },
+  { mark: '/', name: 'slide (trait, arc si lie)' },
+  { mark: 'full', name: 'bend (fleche, ¼ ½ full 1½) et relache' },
+  { mark: '~~~', name: 'vibrato (ample si large)' },
+  { mark: 'P.M.', name: 'palm mute' },
+  { mark: 'let ring', name: 'laisser sonner' },
+  { mark: 'N.H.', name: 'harmonique (note en losange ; A.H., P.H.)' },
+  { mark: 'T', name: 'tapping' },
+  { mark: GLYPH.accent + ' ' + GLYPH.marcato + ' ' + GLYPH.staccato, name: 'accent, accent fort, staccato', mus: true },
 ]
 
 // which legend panel is open: '' | 'notes' | 'rhythm' — only one at a time.
@@ -51,6 +79,13 @@ function updatePanelPos() {
   const right = Math.max(8, Math.min(vw - r.right, vw - PANEL_W - 8))
   panelPos.value = { right, bottom: window.innerHeight - r.top + 8 }
 }
+// opens upward: never taller than the room between the button row and the
+// sticky app header, so its top stays on screen (it scrolls inside instead)
+const panelStyle = computed(() => ({
+  right: panelPos.value.right + 'px',
+  bottom: panelPos.value.bottom + 'px',
+  maxHeight: `min(70vh, calc(100vh - ${panelPos.value.bottom}px - var(--header-h, 63px) - 8px))`,
+}))
 function togglePanel(name) {
   const next = openPanel.value === name ? '' : name
   openPanel.value = next
@@ -92,7 +127,7 @@ function togglePanel(name) {
          from the button row's rect (updatePanelPos) since a teleported node
          has no CSS link back to its trigger. -->
     <Teleport to="body">
-    <div v-if="openPanel === 'notes'" class="legendpanel" :style="{ right: panelPos.right + 'px', bottom: panelPos.bottom + 'px' }">
+    <div v-if="openPanel === 'notes'" class="legendpanel" :style="panelStyle">
       <h4>Couleur = degre de l'accord</h4>
       <div class="lgrow" v-for="(d, di) in DEG_KEY" :key="di">
         <b class="lgd" :style="{ '--c': 'var(--deg-' + di + ')' }">{{ d.label }}</b><span>{{ d.name }}</span>
@@ -102,20 +137,40 @@ function togglePanel(name) {
       <div class="lgrow"><b class="lgf">3</b><span>jouee</span></div>
       <div class="lgrow"><b class="lgf tied">3</b><span>tenue</span></div>
       <div class="lgrow"><b class="lgf dead">x</b><span>morte</span></div>
+      <div class="lgrow"><b class="lgf harm">5</b><span>harmonique</span></div>
+      <div class="lgsep" />
+      <h4>Techniques</h4>
+      <div class="lgrow" v-for="(f, fi) in FX_KEY" :key="fi"><b class="lgm" :class="{ mus: f.mus }">{{ f.mark }}</b><span>{{ f.name }}</span></div>
     </div>
 
-    <div v-if="openPanel === 'rhythm'" class="legendpanel" :style="{ right: panelPos.right + 'px', bottom: panelPos.bottom + 'px' }">
+    <div v-if="openPanel === 'rhythm'" class="legendpanel" :style="panelStyle">
       <h4>Valeurs</h4>
-      <div class="lgrow"><i class="ric"><i class="head hollow" /></i><span>Ronde</span><b>4 temps</b></div>
-      <div class="lgrow"><i class="ric"><i class="stem" /><i class="head hollow" /></i><span>Blanche</span><b>2 temps</b></div>
-      <div class="lgrow"><i class="ric"><i class="stem" /><i class="head" /></i><span>Noire</span><b>1 temps</b></div>
-      <div class="lgrow"><i class="ric"><i class="stem" /><i class="head" /><i class="flag" style="bottom:9px" /></i><span>Croche</span><b>1/2 temps</b></div>
-      <div class="lgrow"><i class="ric"><i class="stem" /><i class="head" /><i class="flag" style="bottom:9px" /><i class="flag" style="bottom:4px" /></i><span>Double-croche</span><b>1/4 temps</b></div>
-      <div class="lgrow"><i class="ric"><i class="stem" /><i class="head" /><i class="augdot" /></i><span>Note pointee</span><b>x1.5</b></div>
-      <div class="lgrow"><i class="ric"><i class="beam3" /><i class="stem3" style="left:5px" /><i class="stem3" style="left:15px" /><i class="stem3" style="left:25px" /><b class="tup3">3</b></i><span>Triolet</span><b>3 / 2 temps</b></div>
+      <div class="lgrow" v-for="r in RHYTHM_KEY" :key="r.name">
+        <svg class="ric" viewBox="0 0 30 34">
+          <text class="mus" x="11.5" y="28">{{ GLYPH.head[r.v >= 4 ? 4 : r.v >= 2 ? 2 : 1] }}</text>
+          <rect v-if="r.v < 4" class="ink" x="17.3" y="7" width="1.3" height="20" />
+          <text v-if="r.v < 1" class="mus" x="17.3" y="7">{{ GLYPH.flag[r.v] }}</text>
+          <text v-if="r.dot" class="mus" x="21.5" y="28">{{ GLYPH.dot }}</text>
+        </svg>
+        <span>{{ r.name }}</span><b>{{ r.len }}</b>
+      </div>
+      <div class="lgrow">
+        <svg class="ric" viewBox="0 0 30 34">
+          <text class="mus tup" x="15" y="6" text-anchor="middle">{{ GLYPH.tuplet3 }}</text>
+          <text v-for="k in 3" :key="k" class="mus" :x="(k - 1) * 10 + 1" y="28">{{ GLYPH.head[1] }}</text>
+          <rect v-for="k in 3" :key="'s' + k" class="ink" :x="(k - 1) * 10 + 6.8" y="9" width="1.3" height="18" />
+          <rect class="ink" x="6.8" y="9" width="21.3" height="3" />
+        </svg>
+        <span>Triolet</span><b>3 / 2 temps</b>
+      </div>
       <div class="lgsep" />
       <h4>Silences</h4>
-      <div class="lgrow"><i class="ric"><b class="rglyph">𝄽</b></i><span>Silence (croche 𝄾, double 𝄿)</span></div>
+      <div class="lgrow" v-for="r in REST_KEY" :key="r.name">
+        <svg class="ric" viewBox="0 0 30 34">
+          <text class="mus rest" x="15" :y="r.v >= 4 ? 15 : r.v >= 2 ? 23 : 21" text-anchor="middle">{{ GLYPH.rest[r.v] }}</text>
+        </svg>
+        <span>{{ r.name }}</span>
+      </div>
     </div>
     </Teleport>
   </div>
@@ -162,19 +217,17 @@ function togglePanel(name) {
   border: 2px solid var(--deg-0); color: var(--deg-0); }
 .lgf.dead { background: color-mix(in srgb, var(--muted) 20%, var(--bg));
   border: 2px solid var(--muted); color: var(--muted); }
-/* rhythm-symbol icon box: same shapes as TabView's rhythm lane, at legend scale */
-.ric { position: relative; width: 30px; height: 22px; flex: none; }
-.ric .stem { position: absolute; bottom: 2px; left: 10px; width: 2px; height: 16px; background: var(--fg); }
-.ric .head { position: absolute; bottom: 0; left: 10px; width: 9px; height: 7px; border-radius: 50%;
-  transform: translateX(-50%); background: var(--fg); }
-.ric .head.hollow { background: transparent; border: 1.5px solid var(--fg); }
-.ric .flag { position: absolute; left: 11px; width: 9px; height: 7px; border-radius: 0 0 0 7px; background: var(--fg); }
-.ric .augdot { position: absolute; bottom: 4px; left: 16px; width: 3px; height: 3px; border-radius: 50%; background: var(--fg); }
-.ric .beam3 { position: absolute; bottom: 12px; left: 2px; width: 24px; height: 3px; background: var(--fg); border-radius: 1px; }
-.ric .stem3 { position: absolute; bottom: 2px; width: 2px; height: 12px; background: var(--fg); }
-.ric .tup3 { position: absolute; top: -2px; left: 10px; font-size: 9px; font-weight: 700; color: var(--muted); }
-.ric .rglyph { position: absolute; bottom: 0; left: 10px; font-size: 16px; font-style: normal;
-  color: var(--fg); transform: translateX(-50%); }
+/* rhythm-symbol icon: the tab lane's Bravura glyphs at legend scale */
+.ric { width: 30px; height: 34px; flex: none; overflow: visible; }
+.ric .mus { font-family: 'Bravura'; font-size: 24px; fill: var(--fg); }
+.ric .mus.rest { fill: var(--accent); }
+.ric .mus.tup { font-size: 14px; fill: var(--muted); }
+.ric .ink { fill: var(--fg); }
+/* harmonic: the staff's diamond */
+.lgf.harm { border-radius: 0; width: 20px; height: 20px; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+/* technique mark, written as on the tab */
+.lgm { min-width: 52px; flex: none; font: italic 600 11px system-ui, sans-serif; color: var(--fg); }
+.lgm.mus { font-family: 'Bravura'; font-style: normal; font-size: 20px; line-height: 1; }
 /* non-standard tuning: icon + tinted text, deliberately NOT a pill (the track
    toggles right next to it are pills, and a bordered chip would read as one
    more track to click) */

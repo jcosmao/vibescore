@@ -18,15 +18,30 @@ type Metadata struct {
 }
 
 // TabNote is a single fretted note: which string (GPIF index, 0 = highest-pitched
-// string, drawn at the top) at which fret. Technique flags are parsed even when
-// not yet rendered, so the renderer can grow without re-parsing.
+// string, drawn at the top) at which fret, plus the playing techniques GP stores
+// on it.
 type TabNote struct {
-	String   int  `json:"string"`
-	Fret     int  `json:"fret"`
-	Dead     bool `json:"dead,omitempty"`     // muted "x" note
-	Tie      bool `json:"tie,omitempty"`      // continuation of the previous note (not restruck)
-	Slide    bool `json:"slide,omitempty"`    // (parsed, v1 unrendered)
-	PalmMute bool `json:"palmMute,omitempty"` // (parsed, v1 unrendered)
+	String   int      `json:"string"`
+	Fret     int      `json:"fret"`
+	Dead     bool     `json:"dead,omitempty"`     // muted "x" note
+	Tie      bool     `json:"tie,omitempty"`      // continuation of the previous note (not restruck)
+	Slide    int      `json:"slide,omitempty"`    // GP slide flags: 1 shift, 2 legato, 4 out down, 8 out up, 16 in from below, 32 in from above
+	PalmMute bool     `json:"palmMute,omitempty"` // P.M.
+	LetRing  bool     `json:"letRing,omitempty"`  // let ring
+	Hopo     bool     `json:"hopo,omitempty"`     // hammer-on / pull-off origin: slurred into the next note on this string
+	Bend     *TabBend `json:"bend,omitempty"`
+	Vibrato  string   `json:"vibrato,omitempty"`  // "slight" | "wide"
+	Harmonic string   `json:"harmonic,omitempty"` // GP harmonic type, lowercased: natural, artificial, pinch, semi, feedback
+	Tapped   bool     `json:"tapped,omitempty"`   // right- or left-hand tap
+	Accent   int      `json:"accent,omitempty"`   // GP articulation flags: 1 staccato, 4 heavy accent, 8 accent
+}
+
+// TabBend is a bend curve's three key points, in hundredths of a tone (100 = a
+// full-tone bend): pitch at the onset, at the middle point, at the end.
+type TabBend struct {
+	Origin float64 `json:"origin"`
+	Middle float64 `json:"middle"`
+	Dest   float64 `json:"dest"`
 }
 
 // TabBeat is one rhythmic event on a track: its position (master-bar index + bar-
@@ -37,6 +52,10 @@ type TabBeat struct {
 	Start float64   `json:"start"`          // bar-relative onset in quarter notes
 	Dur   float64   `json:"dur"`            // duration in quarter notes
 	Rest  bool      `json:"rest,omitempty"` // no notes (a rest)
+	// Grace note: drawn small before the next beat; takes no time on the bar
+	// timeline (Start is the onset of the beat it ornaments).
+	Grace  bool      `json:"grace,omitempty"`
+	Legato bool      `json:"legato,omitempty"` // a phrasing slur starts here and runs into the next beat
 	Notes []TabNote `json:"notes,omitempty"`
 }
 

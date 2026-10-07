@@ -23,7 +23,10 @@ aligned above the lyrics — all colored by scale degree.
   notated signature.
 - **Song view**: scale strip with fingerings, chords colored by degree, bar
   grid with diagrams lifted from the tab itself, a **tablature mode** with
-  per-note interval coloring, and a rhythm lane spelling note values.
+  per-note interval coloring, a rhythm lane in real engraved notes (Bravura
+  font), and the playing techniques stored in the file (hammer-on / pull-off,
+  slides, bends, vibrato, palm mute, let ring, harmonics, grace notes, tapping,
+  accents and staccato).
 - **Playback**: synth bass, a backing track synced to the bar grid,
   a meter-aware metronome and count-in (per-bar signatures, dotted pulse in
   6/8, 9/8, 12/8), auto-scroll, a floating transport with waveform seek and
