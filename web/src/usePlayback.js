@@ -297,6 +297,21 @@ export function usePlayback({ props, view, meta, emit }) {
     // pausedAt override) — restart must always drop it, not just on that path.
     pb.pausedAt = 0
   }
+  // Stop button: halt and park the cursor on the selection (the loop start, else
+  // the highlighted start bar), or on bar 1 when nothing is selected, and bring
+  // that bar into view.
+  function stop() {
+    const first = pb.flatBars.value[0] ? pb.flatBars.value[0].absBar : 0
+    const target = pb.hasLoop.value ? pb.loopStart.value : (pb.startBar.value || first)
+    restart()
+    pb.currentBarIdx.value = Math.max(0, pb.idxOfBar(target))
+    pb.playheadFrac.value = 0
+    if (target !== first) {
+      onBarClick(target)
+      if (pb.source.value === 'midi') pb.midiCur.value = pb.midiBarTime(target)
+    }
+    pb.scrollToBar(target)
+  }
   function pausePlayback() {
     pb.playEpoch++
     pb.cancelCountIn()
@@ -541,7 +556,7 @@ export function usePlayback({ props, view, meta, emit }) {
     midiFx: pb.midiFx, // master mastering: gain / reverb / chorus
     masterEq: pb.masterEq, resetEq: pb.resetEq, // global 5-band master EQ
     // transport actions
-    togglePlay, restart, onBarClick, navBar, navSection,
+    togglePlay, restart, stop, onBarClick, navBar, navSection,
     // song swap (global player): point the engine at a new current song
     loadSong,
   }

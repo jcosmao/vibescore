@@ -20,7 +20,7 @@ import QueueButton from './QueueButton.vue'
 const {
   playing, source, loading, midiLoading, metronome, countIn,
   songCur, songDur, songVol, setSongVol, songMuted, toggleSongMuted, seekSong,
-  togglePlay, restart, fmtTime,
+  togglePlay, stop, fmtTime,
 } = usePlayer()
 
 // spinner on Play while the backing audio or the MIDI engine is still loading.
@@ -86,7 +86,7 @@ const songLink = computed(() => {
             <polygon points="5 4 15 12 5 20 5 4" /><line x1="19" y1="5" x2="19" y2="19" />
           </svg>
         </IconToggle>
-        <IconToggle round @click="restart" title="Stop (back to bar 1)">
+        <IconToggle round @click="stop" title="Stop (back to the selected bar, else bar 1)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
             <rect x="6" y="6" width="12" height="12" rx="1" />
           </svg>
