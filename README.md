@@ -25,7 +25,8 @@ aligned above the lyrics — all colored by scale degree.
   grid with diagrams lifted from the tab itself, a **tablature mode** with
   per-note interval coloring, and a rhythm lane spelling note values.
 - **Playback**: synth bass, a backing track synced to the bar grid,
-  metronome, auto-scroll, a floating transport with waveform seek and
+  a meter-aware metronome and count-in (per-bar signatures, dotted pulse in
+  6/8, 9/8, 12/8), auto-scroll, a floating transport with waveform seek and
   looping, a 5-band master EQ, karaoke lyric highlighting, transposition.
 - **App-wide player and playlist**: playback survives navigation; a
   persistent player bar and playlist popover manage the queue.

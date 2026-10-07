@@ -6,7 +6,7 @@ import {
 import { listChannelPresets, saveChannelPreset, deleteChannelPreset } from '../api.js'
 import { fetchPublicSoundfont, publicMidiUrl } from '../api.js'
 import { createMidiPlayer, midiBoot } from '../midiPlayer.js'
-import { parseSig, normPedal, shortFont, autoPan } from './utils.js'
+import { parseSig, sigPulses, normPedal, shortFont, autoPan } from './utils.js'
 import { showAlert } from '../dialog.js'
 
 // The MIDI engine: the spessasynth player (build/teardown/clock/warp), its
@@ -67,14 +67,16 @@ export function createMidi(pb) {
     const fb = pb.flatBars.value
     // Accumulate ticks bar by bar so each bar's own time signature is honoured
     // (a 2/4 bar is half a 4/4 bar); the bar grid + metronome stay in sync.
-    // Empty sig means 4/4 (the parser leaves the default empty).
+    // Empty sig means 4/4 (the parser leaves the default empty). midiBeatTimes
+    // holds one entry per metronome pulse, parallel to pb.pulseGrid.
     let tick = 0
     for (let k = 0; k < fb.length; k++) {
       pb.midiBarTimes.push(pb.midiPlayer.ticksToSeconds(tick))
       const [num, den] = parseSig(fb[k].sig || '4/4')
-      const beatTicks = ppq * 4 / den
-      for (let j = 0; j < num; j++) pb.midiBeatTimes.push(pb.midiPlayer.ticksToSeconds(tick + j * beatTicks))
-      tick += num * beatTicks
+      const barTicks = num * ppq * 4 / den
+      const p = sigPulses(fb[k].sig)
+      for (let j = 0; j < p; j++) pb.midiBeatTimes.push(pb.midiPlayer.ticksToSeconds(tick + j * barTicks / p))
+      tick += barTicks
     }
   }
   function midiBarTime(absBar) {

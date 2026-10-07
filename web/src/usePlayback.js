@@ -71,7 +71,7 @@ export function usePlayback({ props, view, meta, emit }) {
     curSpeed: 1,           // speed captured when the running stems were started
     midiPlayer: null,      // the spessasynth player (built lazily)
     midiBarTimes: [],      // start time (s) of each play-order bar, from MIDI ticks
-    midiBeatTimes: [],     // start time (s) of each beat, from MIDI ticks (metronome)
+    midiBeatTimes: [],     // start time (s) of each metronome pulse, from MIDI ticks
     // Global tempo-map warp: when the song has backing audio, its sync map
     // (offset/trackBpm/markers) is the master timeline and the MIDI sequencer is
     // rate-warped bar by bar to follow it (see midiWarpRate). These track the live

@@ -24,6 +24,13 @@ export function parseSig(s) {
   return [p[0] > 0 ? p[0] : 4, p[1] > 0 ? p[1] : 4]
 }
 
+// metronome pulses per bar: compound meters (6/8, 9/8, 12/8, 6/16...) count the
+// dotted beat (num/3), everything else counts the denominator unit.
+export function sigPulses(s) {
+  const [num, den] = parseSig(s)
+  return den >= 8 && num > 3 && num % 3 === 0 ? num / 3 : num
+}
+
 export function fmtTime(t) {
   if (t == null) return '—'
   const m = Math.floor(t / 60)

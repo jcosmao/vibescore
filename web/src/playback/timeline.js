@@ -1,5 +1,5 @@
 import { computed, reactive, ref } from 'vue'
-import { parseSig, SECTION_PALETTE } from './utils.js'
+import { parseSig, sigPulses, SECTION_PALETTE } from './utils.js'
 import { coarsePointer } from '../device.js'
 
 // The song's bar grid and its mapping to the backing-audio timeline: play-order
@@ -7,15 +7,22 @@ import { coarsePointer } from '../device.js'
 // audio-time <-> bar-index conversions, the shared loop region, and the section
 // marks drawn on the transport seek bar.
 export function createTimeline(pb) {
-  // beats/bar from the FIRST bar's signature (empty = 4/4). meta.time_signatures
-  // is a sorted set, so its [0] can be a rare meter like "2/4" — don't use it.
-  // Read `view` (not flatBars, which is declared later) to avoid a TDZ on the
-  // immediate clicks watch in the metronome module.
-  const beatsPerBar = computed(() => {
-    const sec = (pb.view.value.sections || [])[0]
-    const first = sec && sec.bars && sec.bars[0]
-    return parseSig((first && first.sig) || '4/4')[0]
+  // reference meter: the most frequent bar signature (ties -> the earliest; empty
+  // = 4/4). Not bar 1, which is often a pickup or an intro in another meter, and
+  // not meta.time_signatures[0], a sorted set. Read `view` (not flatBars, which
+  // is declared later) to avoid a TDZ on the immediate clicks watch in the
+  // metronome module.
+  const refSig = computed(() => {
+    const cnt = new Map()
+    for (const sec of pb.view.value.sections || []) {
+      for (const b of sec.bars || []) cnt.set(b.sig || '4/4', (cnt.get(b.sig || '4/4') || 0) + 1)
+    }
+    let best = '4/4'
+    let n = 0
+    for (const [s, c] of cnt) if (c > n) { best = s; n = c }
+    return best
   })
+  const beatsPerBar = computed(() => parseSig(refSig.value)[0])
 
   // Bars in play order with the effective (carried) chord per bar.
   const flatBars = computed(() => {
@@ -48,6 +55,18 @@ export function createTimeline(pb) {
     return out
   })
   function idxOfBar(absBar) { return flatBars.value.findIndex((b) => b.absBar === absBar) }
+
+  // metronome pulses in play order: bar index + fraction, pulse-in-bar, and
+  // whether the bar is in the reference meter (so the click pattern applies).
+  const pulseGrid = computed(() => {
+    const out = []
+    flatBars.value.forEach((b, k) => {
+      const sig = b.sig || '4/4'
+      const p = sigPulses(sig)
+      for (let i = 0; i < p; i++) out.push({ pos: k + i / p, i, ref: sig === refSig.value })
+    })
+    return out
+  })
 
   // Keep the playing bar's section (verse/chorus/...) as high on screen as
   // possible, so the rest of the grid/lyrics is visible ahead (fired every bar
@@ -288,7 +307,7 @@ export function createTimeline(pb) {
   })
 
   return {
-    beatsPerBar, flatBars, idxOfBar, scrollToBar,
+    refSig, beatsPerBar, flatBars, pulseGrid, idxOfBar, scrollToBar,
     loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
     trackBpm, offset, markers, barDur, timeToIndex, indexToTime, avgBpm, endMarkerTime,
     markSection, clearMarker, setMarker, theoTime,

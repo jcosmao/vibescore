@@ -6,7 +6,7 @@ import {
   setBackingSync, backingTrackAudioUrl,
 } from '../api.js'
 import { uploadMidi, publicBackingAudioUrl } from '../api.js'
-import { computeMakeup, fmtTime } from './utils.js'
+import { computeMakeup, fmtTime, sigPulses } from './utils.js'
 import { showAlert } from '../dialog.js'
 
 // Backing tracks: one or more real-audio stems synced to the bar grid. Every
@@ -239,7 +239,8 @@ export function createBacking(pb) {
   const posText = computed(() => {
     const i = Math.max(0, posIdxF.value)
     const bar = Math.floor(i) + 1
-    const beat = Math.floor((i - Math.floor(i)) * pb.beatsPerBar.value) + 1
+    const fb = pb.flatBars.value[Math.floor(i)]
+    const beat = Math.floor((i - Math.floor(i)) * sigPulses(fb && fb.sig)) + 1
     return `bar ${bar} · beat ${beat} · ${fmtTime(posAudio.value)}`
   })
   let raf = null

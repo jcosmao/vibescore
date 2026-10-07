@@ -1,4 +1,5 @@
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { parseSig, sigPulses } from './utils.js'
 
 // Metronome + count-in: the per-beat click pattern, the look-ahead click
 // scheduler shared by the backing-track and MIDI sources, and the one-bar
@@ -7,9 +8,12 @@ export function createMetronome(pb) {
   // metronome: volume + per-beat click pattern (0 off, 1 click, 2 accent)
   const metroVol = ref(Number(localStorage.getItem('metroVol') ?? -14))
   watch(metroVol, (v) => localStorage.setItem('metroVol', v))
+  // the pattern covers the reference meter's pulses; bars in another meter
+  // click their own pulses with the default accent-then-click pattern.
+  const refPulses = computed(() => sigPulses(pb.refSig.value))
   const clicks = ref([])
-  watch(pb.beatsPerBar, () => {
-    const n = pb.beatsPerBar.value
+  watch(refPulses, () => {
+    const n = refPulses.value
     const cur = clicks.value
     clicks.value = Array.from({ length: n }, (_, i) => (cur[i] != null ? cur[i] : i === 0 ? 2 : 1))
   }, { immediate: true })
@@ -77,9 +81,11 @@ export function createMetronome(pb) {
     const midi = pb.source.value === 'midi' && !!pb.midiPlayer
     if (!pb.playing.value || !(pb.usingBacking || midi)) { schedTimer = null; return }
     if (pb.metronome.value && pb.actx) {
-      const bpb = pb.beatsPerBar.value
+      const grid = pb.pulseGrid.value
+      const P = refPulses.value
       let now, rate, firstBeat
       let beatTimeOf
+      let fromGrid = true
       if (midi) {
         now = pb.midiPlayer.currentTime
         // with the tempo-map warp active the sequencer runs at the warped rate,
@@ -97,12 +103,19 @@ export function createMetronome(pb) {
           const spb = 60 / pb.midiBpm.value
           beatTimeOf = (b) => b * spb
           firstBeat = Math.floor(now / spb)
+          fromGrid = false
         }
       } else {
         now = pb.currentPos()
         rate = pb.curSpeed
-        beatTimeOf = (b) => pb.indexToTime(b / bpb)
-        firstBeat = Math.ceil(pb.timeToIndex(now) * bpb)
+        // negative pulses = audio intro before bar 1, clicked in the reference meter
+        beatTimeOf = (b) => (b < 0 ? pb.indexToTime(b / P) : b < grid.length ? pb.indexToTime(grid[b].pos) : Infinity)
+        const ix = pb.timeToIndex(now)
+        if (ix < 0) firstBeat = Math.ceil(ix * P)
+        else {
+          firstBeat = 0
+          while (firstBeat < grid.length && grid[firstBeat].pos < ix) firstBeat++
+        }
       }
       const horizon = now + 0.15
       // derive the beat range from the *current* position each tick (so seeks /
@@ -112,8 +125,9 @@ export function createMetronome(pb) {
         const beatTime = beatTimeOf(beat)
         if (!(beatTime <= horizon)) break // also breaks on NaN
         if (beatTime >= now - 0.03) {
-          const bib = ((beat % bpb) + bpb) % bpb
-          const mode = clicks.value[bib] != null ? clicks.value[bib] : bib === 0 ? 2 : 1
+          // place in its own bar, so the accent resets on every downbeat
+          const { i, ref: inRef } = (fromGrid && grid[beat]) || { i: ((beat % P) + P) % P, ref: true }
+          const mode = inRef && clicks.value[i] != null ? clicks.value[i] : i === 0 ? 2 : 1
           if (mode > 0) scheduleClick(pb.actx.currentTime + Math.max(0, (beatTime - now) / rate), mode === 2)
         }
         lastScheduled = beat
@@ -151,20 +165,25 @@ export function createMetronome(pb) {
     src.connect(bp).connect(g).connect(pb.masterLimiter || ctx.destination)
     src.start(when); src.stop(when + dur)
   }
-  // Schedules a fixed 4-click count-in at the playback tempo, then calls done()
-  // on the beat after the 4th click (regardless of meter). Skips straight to
-  // done() when disabled, or when `atStart` is false — the count-in only makes
-  // sense from the top of the piece, not when starting mid-song.
+  // Schedules one bar of the reference meter's pulses (3 in 3/4, 2 in 6/8) at
+  // the playback tempo, then calls done() on the pulse after the last click.
+  // Skips straight to done() when disabled, or when `atStart` is false — the
+  // count-in only makes sense from the top of the piece, not when starting
+  // mid-song.
   function runCountIn(done, atStart = true) {
     cancelCountIn()
     if (!countIn.value || !atStart) { done(); return }
     pb.ensureCtx()
     const go = () => {
-      const spb = 60 / Math.max(20, Math.round(pb.tempo.value) || 90)
+      const [num, den] = parseSig(pb.refSig.value)
+      const total = refPulses.value
+      // tempo counts quarters for a bare MIDI file, but the meter's own unit
+      // when a sync map sets it (avgBpm sums each bar's numerator).
+      const unit = pb.hasBacking.value ? 1 : 4 / den
+      const spb = (60 / Math.max(20, Math.round(pb.tempo.value) || 90)) * unit * (num / total)
       const t0 = pb.actx.currentTime + 0.12
-      const total = 4
       for (let k = 0; k < total; k++) countStick(t0 + k * spb)
-      // The downbeat is the beat AFTER the 4th click — playback must sound there.
+      // The downbeat is the pulse AFTER the last click — playback must sound there.
       const downbeat = t0 + total * spb
       // Fire done() a hair EARLY so each engine's own start latency lands the
       // first note ON the downbeat, not a gap after it: backing pins its buffer
