@@ -1236,6 +1236,11 @@ function tokenizeRow(row) {
         </button>
         <button class="ttab add" @click="newVariant" :disabled="!cw" title="Save current tempo as a snapshot">+</button>
       </span>
+      <!-- phone only: the snapshot tabs don't fit, a native picker does -->
+      <select v-if="tabs.length > 1" class="tempopick" :value="activeVariant"
+        @change="selectVariant($event.target.value)" title="Tempo snapshot">
+        <option v-for="t in tabs" :key="t.id" :value="t.id">{{ t.name }}</option>
+      </select>
     </span>
     <span class="muted" v-if="hasLoop">Loop: bar {{ loopStart }}–{{ loopEnd }} <button class="linkbtn" @click="clearLoop" title="Clear loop">clear</button></span>
     <span class="spacer" />
@@ -1288,7 +1293,7 @@ function tokenizeRow(row) {
         </IconToggle>
       </span>
       <span class="vsep"></span>
-      <span class="mrgroup">
+      <span class="mrgroup eqg">
         <IconToggle :on="eqOpen" :class="{ eqlive: masterEq.on }" title="Master EQ" @click="eqOpen = !eqOpen">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" /><line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" /><line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" /><line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" />
@@ -2133,6 +2138,7 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .playbar .temposec { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .playbar .temposec .tempotabs { flex-wrap: nowrap; min-width: 0; overflow-x: auto; }
 .playbar .temposec .ttab { flex: none; }
+.playbar .tempopick { display: none; max-width: 110px; padding: 4px 6px; font: inherit; font-size: 12px; background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 7px; }
 /* segmented MIDI|Track and Chords|Tab toggle (the view toggle also sits in the
    "Play this song" bar, to read the tab without playing) */
 .playbar .segtoggle, .playthis-bar .segtoggle { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
@@ -2460,9 +2466,9 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .cfgpanel .mtime-edit:disabled { opacity: .5; cursor: not-allowed; }
 
 /* phone: the transport keeps ONLY the essentials (user's spec): the MIDI/Track
-   switch, the tempo stepper, back-to-start / play / stop, and the full-width
+   switch, the tempo stepper + snapshot picker, back-to-start / play / stop, master EQ, and the full-width
    seek bar + timecode. Every other switch (chords/tab view, GP/auto, metronome,
-   count-in, autoscroll, loop, mute/volume, speed snapshots, queue, gear, ⋯) is
+   count-in, autoscroll, loop, mute/volume, queue, gear, ⋯) is
    desktop-only — no hidden drawer, they're simply gone on a phone. */
 @media (max-width: 640px) {
   .playbar .muted { display: none; }   /* loop info text */
@@ -2470,12 +2476,13 @@ h3.fold.open .caret { transform: rotate(90deg); }
   .playbar .vsep { display: none; }
   .playbar .help { display: none; }
   .playbar .temposec { gap: 5px; }
+  .playbar .tempopick { display: inline-block; }
   .playbar .segtoggle button { padding: 4px 8px; }
   .playbar .segtoggle:not(.seg-src),   /* chords/tab + GP/auto views */
-  .playbar .temposec .tempotabs,       /* speed snapshots */
+  .playbar .temposec .tempotabs,       /* speed snapshot tabs (a select replaces them) */
   .playbar .morebtn,
   .playbar .queue-wrap,
-  .masterrow .mrgroup:not(.transportg),/* count-in · autoscroll · loop */
+  .masterrow .mrgroup:not(.transportg):not(.eqg),/* count-in · autoscroll · loop */
   .masterrow .mrbtn,                   /* mute */
   .masterrow .mrvol { display: none; }
   /* the gear opens the compact track list, not the desktop mixer */
