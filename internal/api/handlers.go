@@ -46,6 +46,7 @@ type Server struct {
 	reindex reindexState
 	sf3jobs sf3State
 	tabs    sync.Map // id -> tabCacheEntry (lazy, in-memory tablature cache)
+	midiGen sync.Map // id -> *sync.Mutex: one MuseScore run per song at a time
 	openapi []byte   // OpenAPI spec generated from the route table at Register time
 }
 
@@ -1025,7 +1026,7 @@ func (s *Server) generateMidi(c *echo.Context) error {
 	}
 	def := s.midiDefaults()
 	humanReq := orStr(c.QueryParam("humanizer"), def.Humanizer)
-	engine, herr := s.generateMidiFile(row, orStr(c.QueryParam("engine"), def.Engine), humanReq)
+	engine, herr := s.generateMidiFile(row, orStr(c.QueryParam("engine"), def.Engine), humanReq, false)
 	if herr != nil {
 		return herr
 	}
@@ -1043,7 +1044,12 @@ func (s *Server) generateMidi(c *echo.Context) error {
 //     percussion parts both on ch10) onto their own MIDI port so both sound and
 //     show as independent mixer rows instead of masking each other.
 //  2. Expressive: velocity + legato humanization (when enabled).
-func (s *Server) generateMidiFile(row store.Song, engineReq, humanReq string) (string, *echo.HTTPError) {
+//
+// Runs for one song are serialized (share pre-generation, public visitors and
+// /midi/generate can overlap). onlyIfMissing makes a caller that queued behind
+// another run reuse its output instead of regenerating. MuseScore writes to a
+// temp file renamed into place, so a reader never sees a half-processed .mid.
+func (s *Server) generateMidiFile(row store.Song, engineReq, humanReq string, onlyIfMissing bool) (string, *echo.HTTPError) {
 	if s.root == "" || s.backingDir == "" {
 		return "", echo.NewHTTPError(http.StatusServiceUnavailable, "server not configured for generation")
 	}
@@ -1055,7 +1061,15 @@ func (s *Server) generateMidiFile(row store.Song, engineReq, humanReq string) (s
 	if engine == "" {
 		return "", echo.NewHTTPError(http.StatusNotImplemented, "no MIDI converter available for this file")
 	}
-	out := s.midiPath(row.ID)
+	mu, _ := s.midiGen.LoadOrStore(row.ID, &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
+	final := s.midiPath(row.ID)
+	if onlyIfMissing && fileExists(final) {
+		return engine, nil
+	}
+	out := strings.TrimSuffix(final, ".mid") + ".gen.mid"
+	defer func() { _ = os.Remove(out) }() // gone after the rename; cleans up on failure
 	log.Printf("midi: generating id=%d %q via %s (humanizer=%s)", row.ID, in, engine, humanReq)
 	start := time.Now()
 	// MuseScore 4 is flaky (crashpad/Chromium init races can abort a run that
@@ -1091,6 +1105,9 @@ func (s *Server) generateMidiFile(row store.Song, engineReq, humanReq string) (s
 		if len(proc) >= 14 && string(proc[0:4]) == "MThd" {
 			_ = os.WriteFile(out, proc, 0o600) // #nosec G703 -- out is server-derived midiPath(id)
 		}
+	}
+	if err := os.Rename(out, final); err != nil {
+		return "", echo.NewHTTPError(http.StatusInternalServerError, "generation failed: "+err.Error())
 	}
 	log.Printf("midi: generated id=%d in %s", row.ID, time.Since(start))
 	return engine, nil

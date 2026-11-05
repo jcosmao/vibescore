@@ -45,7 +45,7 @@ func (s *Server) postShare(c *echo.Context) error {
 	if !fileExists(s.midiPath(id)) {
 		go func() {
 			def := s.midiDefaults()
-			if _, herr := s.generateMidiFile(row, def.Engine, def.Humanizer); herr != nil {
+			if _, herr := s.generateMidiFile(row, def.Engine, def.Humanizer, true); herr != nil {
 				log.Printf("share: pre-generate midi id=%d failed: %v", id, herr.Message)
 			}
 		}()
@@ -140,7 +140,7 @@ func (s *Server) publicMidi(c *echo.Context) error {
 	}
 	if !fileExists(s.midiPath(row.ID)) {
 		def := s.midiDefaults()
-		if _, herr := s.generateMidiFile(row, def.Engine, def.Humanizer); herr != nil {
+		if _, herr := s.generateMidiFile(row, def.Engine, def.Humanizer, true); herr != nil {
 			return echo.NewHTTPError(http.StatusNotFound, "no midi")
 		}
 	}
