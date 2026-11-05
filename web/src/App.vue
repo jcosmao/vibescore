@@ -112,7 +112,6 @@ main.has-playerbar { padding-bottom: calc(var(--playerbar-h, 110px) + 16px); }
 .nav a .navico { width: 13px; height: 13px; vertical-align: -1.5px; }
 .nav a.active { color: var(--fg); border-bottom-color: var(--accent); }
 .spacer { flex: 1; }
-.small { font-size: 12px; font-variant-numeric: tabular-nums; }
 .ident { font-size: 13px; color: var(--fg); display: inline-flex; align-items: center; gap: 6px; }
 .role-badge {
   font-size: 10px; font-weight: 700; letter-spacing: .5px;
@@ -128,14 +127,6 @@ main.has-playerbar { padding-bottom: calc(var(--playerbar-h, 110px) + 16px); }
 .ico:hover:not(:disabled) { color: var(--fg); background: var(--border); }
 .ico:disabled { opacity: .4; cursor: not-allowed; }
 .ico svg { width: 18px; height: 18px; display: block; }
-.ico.spin svg { animation: spin 1s linear infinite; }
-.sfcfg { display: inline-flex; align-items: center; gap: 4px; }
-.sfcfg select {
-  max-width: 150px; background: var(--card); color: var(--fg);
-  border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; font-size: 12px;
-}
-.sfcfg label.ico { cursor: pointer; }
-@keyframes spin { to { transform: rotate(360deg); } }
 
 /* phone: the header must NEVER exceed the viewport width — any overflow makes
    mobile Chrome lay the whole page out wider and zoom it out (tiny UI, taps

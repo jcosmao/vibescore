@@ -1,6 +1,6 @@
 import { reactive, computed, watch } from 'vue'
 import { transposeSong } from './chordlib.js'
-import { getSong, getPublicSong } from './api.js'
+import { getSong } from './api.js'
 import { usePlayback } from './usePlayback.js'
 
 // The global background player.
@@ -166,7 +166,7 @@ export function playSong(song, songId = null, publicToken = '') {
 async function onEmit(evt) {
   if (evt !== 'changed' || state.songId == null) return
   try {
-    const fresh = state.publicToken ? await getPublicSong(state.publicToken) : await getSong(state.songId)
+    const fresh = await getSong(state.songId) // public shares have no songId: returned above
     setCurrentSong(fresh, state.songId, state.publicToken)
   } catch { /* ignore — keep the current song */ }
 }

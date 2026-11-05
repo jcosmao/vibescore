@@ -393,7 +393,6 @@ type songEnvelope struct {
 	Starred        bool                 `json:"starred"`
 	Transpose      int                  `json:"transpose"`
 	Note           string               `json:"note,omitempty"`
-	Backing        string               `json:"backing"`
 	BackingTracks  []store.BackingTrack `json:"backing_tracks"`
 	BackingSync    json.RawMessage      `json:"backing_sync,omitempty"`
 	ChordOverrides []string             `json:"chord_overrides"`
@@ -542,7 +541,7 @@ func (s *Server) getSong(c *echo.Context) error {
 	}
 	return c.JSON(http.StatusOK, songEnvelope{
 		Song: song, Starred: sg[0].Starred, Transpose: transpose, Note: row.Note,
-		Backing: row.Backing, BackingTracks: tracks, BackingSync: backingSync,
+		BackingTracks: tracks, BackingSync: backingSync,
 		ChordOverrides: overridden, Format: row.Format, Filename: row.Filename,
 		Category: row.Category, PatternType: row.PatternType, MidiMix: midiMix,
 		HasMidi: fileExists(s.midiPath(id)), ShareToken: row.ShareToken, Videos: videos,
@@ -939,7 +938,6 @@ func (s *Server) deleteBackingTrack(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	if rest, err := s.st.BackingTracks(id); err == nil && len(rest) == 0 {
-		_ = s.st.SetBacking(id, "")
 		_ = s.st.SetBackingSync(id, "")
 	}
 	return c.NoContent(http.StatusNoContent)

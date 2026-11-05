@@ -222,7 +222,6 @@ export function createTimeline(pb) {
     if (t == null || !isFinite(t) || t < 0) { start.value = null; return }
     start.value = +t.toFixed(2)
   }
-  function clearStart() { start.value = null }
   // theoretical time of a bar from the tempo, with bar 1 at 0s
   function theoTime(absBar) {
     const i = idxOfBar(absBar)
@@ -311,7 +310,7 @@ export function createTimeline(pb) {
     loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
     trackBpm, offset, markers, barDur, timeToIndex, indexToTime, avgBpm, endMarkerTime,
     markSection, clearMarker, setMarker, theoTime,
-    start, setStart, clearStart,
+    start, setStart,
     sectionColors, sectionMarks, loopRange, loopFromRange, loopFromBars,
   }
 }

@@ -1,7 +1,7 @@
 import { reactive, ref, watch } from 'vue'
 import {
   uploadMidi, deleteMidi, generateMidi, songMidiUrl, fetchSoundfont, setMidiMix,
-  soundfontInfo, selectSoundfont, prefetchSoundfont, soundfontPresets, fetchSoundfontByName,
+  soundfontInfo, soundfontPresets, fetchSoundfontByName,
 } from '../api.js'
 import { listChannelPresets, saveChannelPreset, deleteChannelPreset } from '../api.js'
 import { fetchPublicSoundfont, publicMidiUrl } from '../api.js'
@@ -22,10 +22,7 @@ export function createMidi(pb) {
   const midiErr = ref('')
   const midiChannels = ref([]) // [{ g, name, drum, muted }] — the mixer rows
   const midiLevels = ref({})   // g -> RMS output level 0..1, for the VU meters
-  // Soundfont switcher (mirrors the global default; switching reloads the player).
-  const soundfontList = ref([])
-  const soundfontSel = ref('')
-  const soundfontBusy = ref(false)
+  const soundfontSel = ref('') // the global default soundfont's name
   // Cross-font instrument picker: every soundfont's preset list, so a channel can
   // borrow an instrument from a font other than the main one. [{ font, presets }].
   const soundfontCatalog = ref([])
@@ -479,15 +476,10 @@ export function createMidi(pb) {
     if (row) row[rowKey] = val
     markMixDirty()
   }
-  const ccVal = (v) => Math.max(0, Math.min(127, Math.round(v))) // clamp to MIDI CC range
   function setMidiVolume(g, v) {
     // unity is the ceiling: cut yes, boost no
     setChannelKnob(g, midiVol, 'setVolume', 'gain', Math.min(1, Math.max(0, v)))
   }
-  function setMidiReverb(g, v) { setChannelKnob(g, midiRev, 'setChannelReverb', 'reverb', ccVal(v)) }
-  function setMidiChorus(g, v) { setChannelKnob(g, midiChorusCh, 'setChannelChorus', 'chorus', ccVal(v)) }
-  function setMidiBrightness(g, v) { setChannelKnob(g, midiBright, 'setChannelBrightness', 'bright', ccVal(v)) }
-  function setMidiDecay(g, v) { setChannelKnob(g, midiDecay, 'setChannelDecay', 'decay', ccVal(v)) }
   function setMidiPan(g, v) { setChannelKnob(g, midiPan, 'setPan', 'pan', Math.max(-1, Math.min(1, v))) }
   function setMidiOctave(g, o) { setChannelKnob(g, midiOct, 'setOctave', 'octave', Math.max(-2, Math.min(2, Math.round(o)))) }
 
@@ -801,37 +793,14 @@ export function createMidi(pb) {
     }
   }
 
-  // Soundfont switcher: lists the server library and switches the global default,
-  // rebuilding the current player with the new soundfont (mix preserved).
+  // Mirrors the server's default soundfont name.
   async function loadSoundfonts() {
     try {
       const i = await soundfontInfo()
-      soundfontList.value = i.files || []
       soundfontSel.value = i.selected || ''
     } catch { /* ignore */ }
   }
-  async function switchSoundfont(name) {
-    if (!name || name === soundfontSel.value) return
-    soundfontBusy.value = true
-    try {
-      await selectSoundfont(name)
-      soundfontSel.value = name
-      prefetchSoundfont()
-      if (pb.midiPlayer) {
-        const snap = midiMixData() // keep the live mix across the rebuild
-        dropMidiPlayer()
-        pb.playing.value = false; pb.usingMidi = false; stopMidiClock(); pb.stopClicks()
-        await ensureMidi()
-        applyMidiMixData(snap)
-        if (await ensureFonts()) reapplyEverything()
-        else refreshMidiChannels()
-      }
-    } catch (e) {
-      midiErr.value = String(e?.message || e)
-    } finally {
-      soundfontBusy.value = false
-    }
-  }
+
 
   async function startMidi() {
     const epoch = ++pb.playEpoch // invalidate any other in-flight start
@@ -1010,15 +979,15 @@ export function createMidi(pb) {
     resetMidiSong,
     hasMidi, midiCur, midiDur, midiLoading, midiErr, midiChannels, midiLevels,
     midiTempo, midiBpm, midiFx, midiMute, midiSoloSet,
-    soundfontList, soundfontSel, soundfontBusy, soundfontCatalog,
+    soundfontSel, soundfontCatalog,
     midiBarTime, midiBarFromTime, midiFracIndex, midiTimeOfIndex, warpActive,
     applyMidiMix, refreshMidiChannels, moveMidiChannel,
     toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
-    setMidiVolume, setMidiReverb, setMidiChorus, setMidiBrightness, setMidiDecay,
+    setMidiVolume,
     setMidiPan, setMidiOctave, setMidiProgram, setMidiPedal, resetMidiChannel,
     channelPresets, saveChannelPresetAs, renameChannelPreset, removeChannelPreset, applyChannelPreset,
     midiDirty, saveMidiMix,
-    loadSoundfonts, switchSoundfont, loadCatalog, setChannelInstrument,
+    loadSoundfonts, loadCatalog, setChannelInstrument,
     ensureMidi, dropMidiPlayer, stopMidiClock, midiLiveSeek, applyMidiSpeedFactor,
     startMidi, startOrResumeMidi, pauseMidi, stopMidi,
     onLoadMidi, genMidi, removeMidi,

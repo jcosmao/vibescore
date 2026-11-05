@@ -717,7 +717,6 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       } catch { /* routing left as-is if the graph rejects it */ }
     },
     setChannelBrightness(g, v) { synth.controllerChange(g, 74, Math.max(0, Math.min(127, v | 0))) },
-    setChannelResonance(g, v) { synth.controllerChange(g, 71, Math.max(0, Math.min(127, v | 0))) },
     setChannelDecay(g, v) { synth.controllerChange(g, 72, Math.max(0, Math.min(127, v | 0))) },
     // Output level (0..1) of a channel, for a VU meter. Uses peak amplitude with
     // a perceptual (sqrt) curve. Channels whose worklet output collides with a

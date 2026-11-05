@@ -261,8 +261,6 @@ export function usePlayback({ props, view, meta, emit }) {
     if (pb.source.value === 'track' && pb.hasBacking.value) return Math.round(mapBpm.value || pb.trackBpm.value)
     return meta.value.tempo_bpm || 90
   })
-  function resetTempo() { tempo.value = tempoBase.value }
-  function stepTempo(d) { tempo.value = tempo.value + d }
 
   function togglePlay() {
     // FIRST, before any branch or await: the gesture is only good for as long as
@@ -491,7 +489,7 @@ export function usePlayback({ props, view, meta, emit }) {
     playing: pb.playing, source: pb.source, bpm: pb.bpm, trackBpm: pb.trackBpm,
     metronome: pb.metronome, autoscroll: pb.autoscroll, startBar: pb.startBar, currentBar: pb.currentBar,
     countIn: pb.countIn, // drum-stick count-in before playback
-    tempo, tempoBase, resetTempo, stepTempo, // unified tempo across sources
+    tempo, tempoBase, // unified tempo across sources
     // loop region (shared across all sources)
     loopEnabled: pb.loopEnabled, loopStart: pb.loopStart, loopEnd: pb.loopEnd, hasLoop: pb.hasLoop,
     setLoopRegion: pb.setLoopRegion, clearLoop: pb.clearLoop, toggleLoop: pb.toggleLoop,
@@ -508,7 +506,7 @@ export function usePlayback({ props, view, meta, emit }) {
     hasBacking: pb.hasBacking, tracks: pb.tracks, backingStems: pb.backingStems,
     overrideCandidates: pb.overrideCandidates, offset: pb.offset, posText: pb.posText,
     markers: pb.markers, buffersReady: pb.buffersReady, loading: pb.loading,
-    start: pb.start, setStart: pb.setStart, clearStart: pb.clearStart,
+    start: pb.start, setStart: pb.setStart,
     // MP3 channel overrides (bind an existing backing stem to a MIDI mixer row)
     bindOverride: pb.bindOverride, unbindOverride: pb.unbindOverride, isOverrideTid: pb.isOverrideTid,
     trackName: pb.trackName, trackVol: pb.trackVol, trackMuted: pb.trackMuted,
@@ -521,7 +519,7 @@ export function usePlayback({ props, view, meta, emit }) {
     // tempo snapshots (pitch-preserving)
     speed: pb.speed, setSpeed: pb.setSpeed, tabs: pb.tabs, activeVariant: pb.activeVariant,
     selectVariant: pb.selectVariant, addVariant: pb.addVariant, removeVariant: pb.removeVariant,
-    detectTempo: pb.detectTempo, onLoadTrack: pb.onLoadTrack, upload: pb.upload, removeTrack: pb.removeTrack,
+    onLoadTrack: pb.onLoadTrack, upload: pb.upload, removeTrack: pb.removeTrack,
     markSection: pb.markSection, clearMarker: pb.clearMarker, setMarker: pb.setMarker,
     theoTime: pb.theoTime, fmtTime, stopBacking: pb.stopBacking, resyncClicks: pb.resyncClicks,
     // sync editor: audio-timeline position (any source), the grid mapping, and
@@ -538,16 +536,14 @@ export function usePlayback({ props, view, meta, emit }) {
     midiErr: pb.midiErr, onLoadMidi: pb.onLoadMidi, removeMidi: pb.removeMidi, genMidi: pb.genMidi,
     midiChannels: pb.midiChannels, midiLevels: pb.midiLevels,
     toggleMidiMute: pb.toggleMidiMute, toggleMidiSolo: pb.toggleMidiSolo, midiUnmuteAll: pb.midiUnmuteAll,
-    setMidiVolume: pb.setMidiVolume, setMidiReverb: pb.setMidiReverb, setMidiChorus: pb.setMidiChorus,
+    setMidiVolume: pb.setMidiVolume,
     setMidiPan: pb.setMidiPan, setMidiOctave: pb.setMidiOctave, setMidiProgram: pb.setMidiProgram,
     refreshMidiChannels: pb.refreshMidiChannels, moveMidiChannel: pb.moveMidiChannel,
-    setMidiBrightness: pb.setMidiBrightness, setMidiDecay: pb.setMidiDecay,
     setMidiPedal: pb.setMidiPedal, resetMidiChannel: pb.resetMidiChannel,
     channelPresets: pb.channelPresets, saveChannelPresetAs: pb.saveChannelPresetAs,
     removeChannelPreset: pb.removeChannelPreset, applyChannelPreset: pb.applyChannelPreset,
     renameChannelPreset: pb.renameChannelPreset, midiDirty: pb.midiDirty, saveMidiMix: pb.saveMidiMix,
-    soundfontList: pb.soundfontList, soundfontSel: pb.soundfontSel, soundfontBusy: pb.soundfontBusy,
-    loadSoundfonts: pb.loadSoundfonts, switchSoundfont: pb.switchSoundfont,
+    soundfontSel: pb.soundfontSel, loadSoundfonts: pb.loadSoundfonts,
     soundfontCatalog: pb.soundfontCatalog, loadCatalog: pb.loadCatalog,
     setChannelInstrument: pb.setChannelInstrument, shortFont,
     playheadFrac: pb.playheadFrac, currentBarIdx: pb.currentBarIdx, flatBars: pb.flatBars,

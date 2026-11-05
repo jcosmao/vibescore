@@ -244,10 +244,6 @@ export function degreeRank(key, chordName) {
 }
 
 // Diatonic triads of a key, degree I..VII, as [{ roman, name }].
-const MAJOR_STEPS = [0, 2, 4, 5, 7, 9, 11]
-const MAJOR_QUAL = ['', 'm', 'm', '', '', 'm', 'dim']
-const MINOR_STEPS = [0, 2, 3, 5, 7, 8, 10]
-const MINOR_QUAL = ['m', 'dim', '', 'm', 'm', '', '']
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII']
 
 const FLAT_KEYS = new Set(['F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb', 'Cb', 'D', 'G', 'C', 'F'])

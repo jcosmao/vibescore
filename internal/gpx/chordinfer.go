@@ -679,24 +679,8 @@ func matchChord(w [12]float64, bassPC int, prev string, names []string) string {
 		}
 	}
 
-	// no credible triad: try sus (no third at all) or a bass-anchored power chord
+	// no credible triad (the sus/power fallbacks already ran above)
 	if bestRoot < 0 || bestScore < 0.25 {
-		for root := 0; root < 12; root++ {
-			if root != bassPC || at(root, 0) <= 0 || at(root, 7) <= 0 {
-				continue
-			}
-			if at(root, 3)+at(root, 4) > 0.05*total {
-				continue // a third sounds somewhere: not a sus/power bar
-			}
-			switch {
-			case at(root, 5) >= 0.15*total:
-				return names[root] + "sus4"
-			case at(root, 2) >= 0.15*total:
-				return names[root] + "sus2"
-			case at(root, 0)+at(root, 7) >= 0.7*total:
-				return names[root] + "5"
-			}
-		}
 		return ""
 	}
 

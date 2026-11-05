@@ -1,5 +1,4 @@
 import { computed, reactive, ref, watch } from 'vue'
-import { guess } from 'web-audio-beat-detector'
 import { PitchShifter } from 'soundtouchjs'
 import {
   addBackingTrack, deleteBackingTrack, updateBackingTrack, reorderBackingTracks,
@@ -631,17 +630,7 @@ export function createBacking(pb) {
     if (pb.usingBacking) stopBacking()
     try { await deleteBackingTrack(pb.props.songId, tid); pb.emit('changed') } catch (err) { showAlert(String(err)) }
   }
-  async function detectTempo() {
-    const t0 = backingStems.value[0]
-    if (!t0) return
-    try {
-      if (!buffersReady.value) await loadBuffers()
-      const buf = buffers.get(t0.id)
-      if (!buf) return
-      const res = await guess(buf)
-      if (res && res.bpm) pb.trackBpm.value = Math.round(res.bpm)
-    } catch (err) { showAlert('Tempo detection failed: ' + err) }
-  }
+
 
   return {
     trackById, tracks, backingStems, hasBacking, buffers, buffersReady, loading, upload,
@@ -654,7 +643,7 @@ export function createBacking(pb) {
     playFrom, startBacking, stopBacking, pauseBacking, destroyBacking,
     ensureBuffer, loadBuffers,
     getBuffer: (tid) => buffers.get(tid) || null,
-    onLoadTrack, removeTrack, detectTempo,
+    onLoadTrack, removeTrack,
     resetBackingSong,
   }
 }

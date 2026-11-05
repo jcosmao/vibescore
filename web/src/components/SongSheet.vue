@@ -438,33 +438,32 @@ const litChip = computed(() => {
 
 // --- playback (synth / backing track / metronome / transport) ------------- //
 const {
-  playing, source, trackBpm, tempo, tempoBase, resetTempo, stepTempo, metronome, autoscroll, countIn, startBar, currentBar,
+  playing, source, trackBpm, tempo, tempoBase, metronome, autoscroll, countIn, startBar, currentBar,
   cfgOpen, fxEditing, songCur, songDur,
   songVol, setSongVol, songMuted, toggleSongMuted, seekSong,
   metroVol, clicks, cycleClick,
-  hasBacking, tracks, backingStems, overrideCandidates, offset, posText, markers, buffersReady, loading,
+  hasBacking, tracks, backingStems, overrideCandidates, offset, posText, markers, loading,
   start, setStart, indexToTime,
   bindOverride, unbindOverride, isOverrideTid,
   trackName, trackVol, trackMuted, setTrackVolume, toggleTrackMuted, renameTrack,
   trackSolo, toggleTrackSolo, trackLevels,
   moveTrack, colorFor,
-  masterVol, masterMuted, setMasterVolume, toggleMasterMuted, masterEq, resetEq,
-  masterDur, masterCur, seekMaster,
-  speed, setSpeed, tabs, activeVariant, selectVariant, addVariant, removeVariant,
+  masterEq, resetEq,
+  speed, tabs, activeVariant, selectVariant, addVariant, removeVariant,
   onLoadTrack, upload, removeTrack, markSection, clearMarker, setMarker,
   theoTime, fmtTime,
   audioPos, seekAudio, seekIndex, getBuffer, ensureBuffers, beatsPerBar, seekPeaks,
   sectionMarks, loopRange, loopFromRange, loopFromBars, jumpTo,
   hasMidi, midiLoading, midiErr, onLoadMidi, removeMidi, genMidi,
   midiChannels, midiLevels, toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
-  setMidiVolume, setMidiPan, setMidiOctave, setMidiProgram, gmInstruments, refreshMidiChannels, moveMidiChannel,
+  setMidiVolume, setMidiPan, setMidiOctave, setMidiProgram, gmInstruments, moveMidiChannel,
   setMidiPedal, resetMidiChannel,
   channelPresets, saveChannelPresetAs, renameChannelPreset, removeChannelPreset, applyChannelPreset,
   midiDirty, saveMidiMix,
   soundfontSel, loadSoundfonts, // font label + global default (no per-song switcher)
   soundfontCatalog, loadCatalog, setChannelInstrument, shortFont,
   loopEnabled, loopStart, loopEnd, hasLoop, setLoopRegion, clearLoop, toggleLoop,
-  togglePlay, restart, stop, onBarClick, navBar, navSection,
+  togglePlay, restart, stop, onBarClick,
   playheadFrac, currentBarIdx, flatBars, livePosIndex,
 } = usePlayer()
 // A rename lands in trackName first; the song's backing_tracks only catch up on reload.
@@ -499,7 +498,6 @@ const tabData = ref(null)
 const tabSelected = ref([])   // indices of tracks shown on the staff (multi-select)
 const tabLoading = ref(false)
 const tabErr = ref('')
-const transposed = computed(() => !!(view.value.transpose))
 // Distinct colour per track by position. GP often paints every guitar the same
 // colour, so we ignore the GP colour here and use a fixed distinct palette.
 // Track note colours. Red is deliberately absent — it is reserved for the
@@ -754,9 +752,6 @@ function rewind() {
     seekSong(topT)
   } else restart()
 }
-// backing-track audio is fetched + decoded before it can play; show a spinner on
-// the Play button while that's in flight so the load delay is visible.
-const trackLoading = computed(() => loading.value)
 // Play button shows a loader while either the backing audio or the MIDI engine
 // (soundfont + .mid) is still loading.
 const busy = computed(() => loading.value || midiLoading.value)
@@ -1802,7 +1797,6 @@ function tokenizeRow(row) {
 .playthis:hover { filter: brightness(1.08); }
 /* Chords/Lyrics <-> Tab toggle bar */
 /* tab track picker = a second row inside the floating bar (only in tab mode) */
-.playbar .tabtoggle.on { color: var(--fg); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--card)); }
 /* master volume + progress: second line of the floating bar */
 .masterrow { flex-basis: 100%; display: flex; align-items: center; gap: 16px; padding-top: 10px;
   border-top: 1px solid var(--border); margin-top: 4px; }
@@ -1833,13 +1827,6 @@ function tokenizeRow(row) {
 .dp-req:hover { background: var(--accent); color: #1a1a1a; }
 
 /* metronome settings (docked above the bar, .secstrip layout) */
-.metrorow .mrmetvol { display: inline-flex; align-items: center; gap: 6px; }
-.metrorow .mrmetvol input { width: 110px; }
-.metrorow .beatrow { display: flex; gap: 5px; flex-wrap: wrap; }
-.metrorow .beat { width: 26px; height: 26px; padding: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
-.metrorow .beat.m0 { opacity: 0.4; }
-.metrorow .beat.m1 { color: var(--fg); border-color: var(--fg); }
-.metrorow .beat.m2 { color: var(--accent); border-color: var(--accent); font-weight: 700; }
 /* master EQ strip (docked above the bar, .secstrip layout) */
 .eqrow .eqband { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; }
 .eqrow .eqband b { font-size: 10px; font-weight: 500; }
@@ -2158,7 +2145,6 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .playbar .savemix { padding: 4px 10px; font-size: 12px; border-radius: 7px; color: var(--muted); }
 .playbar .savemix.dirty { background: var(--accent); color: #1a1a1a; border-color: var(--accent); font-weight: 600; }
 .playbar label { display: flex; align-items: center; gap: 5px; }
-.playbar .hint { font-size: 11px; opacity: 0.7; }
 /* the ⋯ more button is phone-only (see the @media block) */
 .playbar .morebtn { display: none; }
 
@@ -2186,7 +2172,6 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .ttab .tdel { cursor: pointer; opacity: 0.7; }
 .ttab .tdel:hover { opacity: 1; }
 .ttab .tdel.disabled { pointer-events: none; opacity: 0.3; }
-.tempotabs .spdpct { margin-left: auto; }
 /* backing panel: mixer/controls left, section markers right (uses the width) */
 .tpanel-body { display: flex; gap: 28px; align-items: flex-start; flex-wrap: wrap; }
 .tpanel-main { display: flex; flex-direction: column; gap: 8px; }
@@ -2197,20 +2182,11 @@ h3.fold.open .caret { transform: rotate(90deg); }
 }
 .txtfield:focus { outline: none; border-color: var(--accent); }
 .cfgpanel .trow.fields label { display: inline-flex; align-items: center; gap: 6px; }
-.cfgpanel .regopt select { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; }
 /* name | slider | value, one control per row */
 .cfgpanel label { display: grid; grid-template-columns: 78px 1fr 52px; align-items: center; gap: 10px; }
 .cfgpanel label > input[type='range'] { width: 100%; }
 .cfgpanel label > select { justify-self: start; }
-.cfgpanel .beats { display: flex; align-items: center; gap: 10px; }
-.cfgpanel .pname { color: var(--muted); width: 78px; }
 .cfgpanel .small { font-size: 11px; margin: 0; }
-.cfgpanel .beatrow { display: flex; gap: 5px; flex-wrap: wrap; }
-.cfgpanel .beat { width: 28px; height: 28px; padding: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
-.cfgpanel .beat.m0 { opacity: 0.4; }
-.cfgpanel .beat.m1 { color: var(--fg); border-color: var(--fg); }
-.cfgpanel .beat.m2 { color: var(--accent); border-color: var(--accent); font-weight: 700; }
-.cfgpanel audio { width: 100%; max-width: 520px; height: 32px; }
 /* mixer: master bus row on top, per-stem rows below; columns kept aligned with a
    shared grid template so every volume slider / % lines up vertically */
 .cfgpanel .mixer { display: flex; flex-direction: column; gap: 4px; max-width: 520px; }
@@ -2218,13 +2194,9 @@ h3.fold.open .caret { transform: rotate(90deg); }
   display: grid; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 6px;
   grid-template-columns: 18px 24px 24px 36px 110px 1fr 38px 62px 22px;
 }
-.cfgpanel .stem.master { background: color-mix(in srgb, var(--accent) 9%, transparent); padding-bottom: 4px; }
 .cfgpanel .stem.drop { outline: 1px dashed var(--accent); outline-offset: -1px; }
 .cfgpanel .stem .grip { cursor: grab; color: var(--muted); user-select: none; font-size: 13px; text-align: center; }
 .cfgpanel .stem .grip:active { cursor: grabbing; }
-.cfgpanel .stem .grip.ghost { cursor: default; }
-.cfgpanel .stem .mutebtn { padding: 1px 4px; font-size: 12px; line-height: 1; }
-.cfgpanel .stem .mutebtn.muted { opacity: 0.45; }
 .cfgpanel .stem .stem-name { font-size: 12px; padding: 2px 5px; min-width: 0; }
 /* name pill: colored tag, click to edit */
 .cfgpanel .stem .pill {
@@ -2232,17 +2204,11 @@ h3.fold.open .caret { transform: rotate(90deg); }
   padding: 2px 10px; border-radius: 999px; color: #fff; font-size: 12px; font-weight: 600;
   white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
 }
-.cfgpanel .stem .pill.master-pill { background: var(--muted); cursor: default; letter-spacing: 0.5px; }
 .cfgpanel .stem .stem-vol { width: 100%; }
 .cfgpanel .stem .vpct { text-align: right; font-variant-numeric: tabular-nums; }
 .cfgpanel .stem .del { color: var(--muted); padding: 1px 4px; }
 .cfgpanel .stem .del:hover { color: var(--accent); }
-.cfgpanel .stem .del.ghost { cursor: default; }
 /* master seek bar: own line under the master row, spanning all columns */
-.cfgpanel .stem .seekrow { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin-top: 2px; }
-.cfgpanel .stem .seekrow .seek { flex: 1; }
-.cfgpanel .stem .seekrow .seektime { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.cfgpanel audio.hidden { display: none; }
 .cfgpanel .trow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .cfgpanel .trow input[type='number'] { width: 70px; }
 .cfgpanel .trow .danger { margin-left: auto; }
@@ -2258,7 +2224,6 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .loadtrack.disabled { opacity: .4; cursor: not-allowed; }
 /* add-track file-input styled as a bar icon button (it's a <label>, not an atom,
    so it needs the icon-button rules the shared atoms carry themselves) */
-.midi-badge { font-size: 10px; font-weight: 700; letter-spacing: .5px; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; }
 .midi-err { color: #e2555a; font-size: 12px; }
 /* on/off toggle button (humanizer) */
 .toggle { padding: 3px 10px; border: 1px solid var(--border); background: var(--bg); color: var(--muted); border-radius: 7px; cursor: pointer; font-size: 12px; }
@@ -2296,32 +2261,11 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .midi-mixer .pill { padding: 2px 8px; border-radius: 10px; color: #fff; font-size: 12px; line-height: 1.4;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* track-colour dot, shared look with the backing-stem colour pill */
-.cdot { width: 10px; height: 10px; border-radius: 50%; }
 .midi-mixer .mrow { padding: 2px 0; }
 .midi-mixer .minst { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 2px 4px; font-size: 12px; max-width: 100%; }
 /* instrument button: looks like the old select, opens the fuzzy-search modal */
 .midi-mixer .minst-btn { cursor: pointer; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 6px; }
 .midi-mixer .minst-btn:hover { border-color: var(--accent); }
-/* instrument picker modal (fuzzy search over GM + all soundfonts) */
-.inst-box { width: min(440px, 94vw); }
-.inst-search { margin: 10px 12px 6px; padding: 7px 10px; font-size: 14px;
-  background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 8px; outline: none; }
-.inst-search:focus { border-color: var(--accent); }
-.inst-list { list-style: none; margin: 0 0 8px; padding: 0 6px; overflow-y: auto; }
-.inst-list .inst-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
-  padding: 6px 8px; border: none; border-radius: 7px; background: none; color: var(--fg);
-  font-size: 13px; cursor: pointer; }
-.inst-list .inst-item.sel { background: color-mix(in srgb, var(--accent) 16%, transparent); }
-.inst-list .inst-item.cur { color: var(--accent); font-weight: 600; }
-.inst-list .inst-font { flex: none; min-width: 42px; padding: 1px 6px; border-radius: 8px; text-align: center;
-  font-size: 10px; color: var(--muted); border: 1px solid var(--border); background: var(--bg); }
-.inst-list .inst-tags { margin-left: auto; font-size: 10px; color: var(--muted); font-style: italic;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40%; }
-.inst-list .inst-item.preset .inst-font { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
-.inst-list .inst-star { margin-left: auto; padding: 0 3px; color: var(--muted); opacity: 0; font-size: 13px; }
-.inst-list .inst-tags + .inst-star, .inst-list .inst-item.preset .inst-star { margin-left: 6px; }
-.inst-list .inst-item:hover .inst-star, .inst-list .inst-item.sel .inst-star { opacity: 0.6; }
-.inst-list .inst-star.on { opacity: 1 !important; color: var(--accent); }
 .midi-mixer .moct { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); }
 .midi-mixer .moct button { width: 18px; height: 18px; padding: 0; line-height: 1; border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 4px; cursor: pointer; }
 .midi-mixer .moct button:disabled { opacity: .3; cursor: default; }
@@ -2387,12 +2331,6 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .phonetracks .ptdot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
 .phonetracks .ptname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .phonetracks .chbtn { min-width: 36px; min-height: 32px; }
-.midi-mixer .mutebtn, .midi-mixer .solobtn {
-  background: transparent; border: 1px solid var(--border); border-radius: 6px;
-  padding: 2px 8px; color: var(--muted); cursor: pointer; font-size: 12px;
-}
-.midi-mixer .mutebtn.muted { color: #e2555a; border-color: #e2555a; }
-.midi-mixer .solobtn:hover { color: var(--fg); }
 .playbar button:disabled,
 .cfgpanel button:disabled,
 .cfgpanel input:disabled,

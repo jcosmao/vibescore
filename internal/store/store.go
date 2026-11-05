@@ -79,7 +79,6 @@ CREATE TABLE IF NOT EXISTS songs (
   note             TEXT NOT NULL DEFAULT '',
   backing          TEXT NOT NULL DEFAULT '',
   backing_sync     TEXT NOT NULL DEFAULT '',
-  lyrics_sync      TEXT NOT NULL DEFAULT '',
   format           TEXT NOT NULL DEFAULT '',
   category         TEXT NOT NULL DEFAULT '',
   pattern_type     TEXT NOT NULL DEFAULT '',
@@ -235,8 +234,7 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	// Added after the rebuild so legacy databases (which drop unknown columns when
-	// migrateDropPath recreates the table) still gain it.
-	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN lyrics_sync TEXT NOT NULL DEFAULT ''`)
+	// migrateDropPath recreates the table) still gain them.
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN category TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN pattern_type TEXT NOT NULL DEFAULT ''`)
 	if err := migrateAutoincrement(db); err != nil {
@@ -1283,11 +1281,6 @@ func (s *Store) AllUserPrefs(songID int64, kind string) ([]UserPrefVersion, erro
 		out = append(out, v)
 	}
 	return out, rows.Err()
-}
-
-// SetBacking stores (or clears) the backing-track filename for a song.
-func (s *Store) SetBacking(id int64, filename string) error {
-	return s.exec(`UPDATE songs SET backing = ? WHERE id = ?`, filename, id)
 }
 
 // BackingTrack is one audio stem of a song's backing (e.g. bass, drums). All

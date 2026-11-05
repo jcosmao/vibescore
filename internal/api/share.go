@@ -101,7 +101,7 @@ func (s *Server) publicSong(c *echo.Context) error {
 	videos, _ := s.st.Videos(row.ID)
 	return c.JSON(http.StatusOK, songEnvelope{
 		Song: song, Starred: row.Starred, Transpose: row.Transpose,
-		Backing: row.Backing, BackingTracks: tracks, BackingSync: backingSync,
+		BackingTracks: tracks, BackingSync: backingSync,
 		ChordOverrides: overridden, Format: row.Format,
 		Category: row.Category, PatternType: row.PatternType, MidiMix: midiMix,
 		HasMidi: fileExists(s.midiPath(row.ID)), Public: true, Videos: videos,

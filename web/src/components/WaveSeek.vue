@@ -15,7 +15,6 @@ const props = defineProps({
   // reasoning as TabView's posFn.
   curFn: { type: Function, default: null },
   dur: { type: Number, default: 0 },
-  disabled: { type: Boolean, default: false },
   marks: { type: Array, default: () => [] }, // [{ t, name, color, bar }] section starts
   loop: { type: Object, default: null },     // { a, b } seconds, or null
 })
@@ -61,7 +60,7 @@ function draw() {
     ctx.globalAlpha = 0.35
     ctx.fillRect(0, y, w, 6)
     ctx.fillStyle = accent
-    ctx.globalAlpha = props.disabled ? 0.35 : 1
+    ctx.globalAlpha = 1
     ctx.fillRect(0, y, Math.max(0, progX), 6)
     ctx.globalAlpha = 1
   }
@@ -74,11 +73,11 @@ function draw() {
     const x = i * step
     const bh = Math.max(2, Math.round(p * bodyH))
     const played = x + barW / 2 <= progX
-    ctx.fillStyle = props.disabled ? rest : played ? accent : rest
-    ctx.globalAlpha = props.disabled ? 0.35 : played ? 1 : 0.55
+    ctx.fillStyle = played ? accent : rest
+    ctx.globalAlpha = played ? 1 : 0.55
     ctx.fillRect(x, base - bh, barW, bh)
     // reflection
-    ctx.globalAlpha = props.disabled ? 0.15 : played ? 0.4 : 0.22
+    ctx.globalAlpha = played ? 0.4 : 0.22
     ctx.fillRect(x, base + 1, barW, Math.max(1, Math.round(bh * 0.32)))
   }
   ctx.globalAlpha = 1
@@ -105,7 +104,7 @@ function draw() {
     ctx.globalAlpha = 1
   }
 }
-watch(() => [props.dur, props.peaks, props.disabled, props.loop, props.marks], draw, { deep: false })
+watch(() => [props.dur, props.peaks, props.loop, props.marks], draw, { deep: false })
 
 // Playhead animation, driven here rather than by a reactive prop (see curFn).
 // Redraws only when the position actually moved by a pixel's worth, so a paused
@@ -135,13 +134,13 @@ function tAt(e) {
   return f * props.dur
 }
 function seekAt(e) {
-  if (props.disabled || !(props.dur > 0) || !wrap.value) return
+  if (!(props.dur > 0) || !wrap.value) return
   emit('seek', tAt(e))
 }
 let mode = null // 'seek' | 'range'
 let rangeStart = 0
 function onDown(e) {
-  if (props.disabled || !(props.dur > 0)) return
+  if (!(props.dur > 0)) return
   try { wrap.value.setPointerCapture(e.pointerId) } catch { /* ignore */ }
   if (e.shiftKey) { // shift-drag: select a range to loop
     mode = 'range'
@@ -202,7 +201,7 @@ onUnmounted(() => { if (ro) ro.disconnect(); stopTick() })
 </script>
 
 <template>
-  <div class="waveseek" :class="{ disabled }">
+  <div class="waveseek">
     <!-- section labels: one click jumps to the section; overlapping labels
          are staggered onto extra lanes (layoutSecs) -->
     <div class="ws-secs" v-if="marks.length && dur > 0" ref="secsEl"
@@ -221,7 +220,6 @@ onUnmounted(() => { if (ro) ro.disconnect(); stopTick() })
 
 <style scoped>
 .waveseek { display: flex; flex-direction: column; user-select: none; }
-.waveseek.disabled .ws-wave { cursor: default; }
 .ws-secs { position: relative; height: 17px; margin-bottom: 2px; }
 .ws-sec {
   position: absolute; top: 0; transform: none; max-width: 130px;
