@@ -467,6 +467,8 @@ const {
   togglePlay, restart, stop, onBarClick, navBar, navSection,
   playheadFrac, currentBarIdx, flatBars, livePosIndex,
 } = usePlayer()
+// A rename lands in trackName first; the song's backing_tracks only catch up on reload.
+const syncStems = computed(() => backingStems.value.map((t) => ({ ...t, name: trackName[t.id] || t.name })))
 
 // Viewing ≠ playing: the global player holds ONE current song. This sheet follows
 // the live transport (cursor, karaoke, the full bar + mixer) only when it IS the
@@ -1493,7 +1495,7 @@ function tokenizeRow(row) {
     </div>
     <div class="muted small">Rendered in-browser from the server soundfont. First play downloads it (cached after). Instrument names appear after the first play.</div>
     <SyncEditor v-if="syncEditOpen && hasBacking"
-      :tracks="backingStems" :get-buffer="getBuffer" :ensure-buffers="ensureBuffers"
+      :tracks="syncStems" :get-buffer="getBuffer" :ensure-buffers="ensureBuffers"
       :flat-bars="flatBars" :markers="markers" :offset="offset" :start="start"
       :track-bpm="trackBpm" :beats-per-bar="beatsPerBar" :color-for="colorFor"
       :audio-pos="audioPos" :playing="playing" :editable="cw" :fmt-time="fmtTime"
@@ -1578,7 +1580,7 @@ function tokenizeRow(row) {
     </div>
     </div>
     <SyncEditor v-if="syncEditOpen"
-      :tracks="backingStems" :get-buffer="getBuffer" :ensure-buffers="ensureBuffers"
+      :tracks="syncStems" :get-buffer="getBuffer" :ensure-buffers="ensureBuffers"
       :flat-bars="flatBars" :markers="markers" :offset="offset" :start="start"
       :track-bpm="trackBpm" :beats-per-bar="beatsPerBar" :color-for="colorFor"
       :audio-pos="audioPos" :playing="playing" :editable="cw" :fmt-time="fmtTime"
