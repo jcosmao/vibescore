@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -63,7 +64,7 @@ func (s *Store) exec(query string, args ...any) error {
 
 const schema = `
 CREATE TABLE IF NOT EXISTS songs (
-  id               INTEGER PRIMARY KEY,
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
   rel_path         TEXT UNIQUE NOT NULL,
   filename         TEXT NOT NULL DEFAULT '',
   title            TEXT NOT NULL DEFAULT '',
@@ -238,6 +239,10 @@ func Open(path string) (*Store, error) {
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN lyrics_sync TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN category TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN pattern_type TEXT NOT NULL DEFAULT ''`)
+	if err := migrateAutoincrement(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN midi_mix TEXT NOT NULL DEFAULT ''`)
 	// Patterns no longer carry prebuilt "pattern" + bass/drum tags (they're kept
 	// out of the library by category instead): drop the ones older indexes wrote.
@@ -433,6 +438,41 @@ func migrateDropPath(db *sql.DB) error {
 	return tx.Commit()
 }
 
+// migrateAutoincrement rebuilds a songs table declared without AUTOINCREMENT.
+// Without it SQLite hands a pruned max id to the next new song, which then
+// inherited everything still keyed by that id (<id>.mid, per-user rows). The
+// copy keeps every id and column; the sequence starts past the current max.
+func migrateAutoincrement(db *sql.DB) error {
+	var ddl string
+	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'songs'`).Scan(&ddl); err != nil {
+		return err
+	}
+	if strings.Contains(strings.ToUpper(ddl), "AUTOINCREMENT") {
+		return nil
+	}
+	loc := regexp.MustCompile(`(?i)\bid\s+INTEGER\s+PRIMARY\s+KEY`).FindStringIndex(ddl)
+	if loc == nil {
+		return fmt.Errorf("migrate autoincrement: unexpected songs schema")
+	}
+	ddl = ddl[:loc[1]] + " AUTOINCREMENT" + ddl[loc[1]:]
+	ddl = regexp.MustCompile(`(?i)^CREATE TABLE\s+(IF NOT EXISTS\s+)?"?songs"?`).ReplaceAllString(ddl, "CREATE TABLE songs_new")
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	for _, q := range []string{ddl, `INSERT INTO songs_new SELECT * FROM songs`, `DROP TABLE songs`, `ALTER TABLE songs_new RENAME TO songs`} {
+		if _, err := tx.Exec(q); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("migrate autoincrement: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	_, err = db.Exec(schema) // recreate the songs indexes dropped with the old table
+	return err
+}
+
 // IndexState returns the stored mtime/size for a song (keyed by its path
 // relative to the root), so the indexer can skip unchanged files. found is false
 // when not yet indexed.
@@ -475,8 +515,8 @@ ON CONFLICT(rel_path) DO UPDATE SET
 }
 
 // Prune deletes songs whose rel_path is not in seen (their source file no longer
-// exists), along with their annotations, chord overrides, backing-track, video
-// and tag rows.
+// exists), along with every row keyed by their id. Explicit deletes: the FK
+// cascades in the schema are inert (foreign_keys is never enabled).
 // Returns the number of songs removed.
 func (s *Store) Prune(seen map[string]bool) (int, error) {
 	s.wmu.Lock()
@@ -504,6 +544,10 @@ func (s *Store) Prune(seen map[string]bool) (int, error) {
 		_, _ = s.db.Exec(`DELETE FROM backing_tracks WHERE song_id = ?`, id)
 		_, _ = s.db.Exec(`DELETE FROM videos WHERE song_id = ?`, id)
 		_, _ = s.db.Exec(`DELETE FROM song_tags WHERE song_id = ?`, id)
+		_, _ = s.db.Exec(`DELETE FROM user_midi_mix WHERE song_id = ?`, id)
+		_, _ = s.db.Exec(`DELETE FROM user_starred WHERE song_id = ?`, id)
+		_, _ = s.db.Exec(`DELETE FROM user_song_prefs WHERE song_id = ?`, id)
+		_, _ = s.db.Exec(`DELETE FROM pref_requests WHERE song_id = ?`, id)
 		if _, err := s.db.Exec(`DELETE FROM songs WHERE id = ?`, id); err != nil {
 			return 0, err
 		}
