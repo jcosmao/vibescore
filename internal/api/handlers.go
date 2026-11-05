@@ -2132,12 +2132,13 @@ func (s *Server) deleteChordOverride(c echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
-// postClearCache drops all cached song JSON so songs are re-parsed with the
+// postClearCache drops all cached song and tab JSON so songs are re-parsed with the
 // current converter on next view (no full reindex needed).
 func (s *Server) postClearCache(c echo.Context) error {
 	if err := s.st.ClearCaches(); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
+	s.tabs.Clear()
 	return c.JSON(http.StatusOK, map[string]any{"status": "cleared"})
 }
 
@@ -2173,10 +2174,11 @@ func (s *Server) uploadSong(c echo.Context) error {
 		_ = os.Remove(dst)
 		return echo.NewHTTPError(http.StatusUnprocessableEntity, "cannot parse file: "+err.Error())
 	}
+	s.tabs.Delete(id)
 	return c.JSON(http.StatusOK, map[string]any{"id": id})
 }
 
-// postRecacheSong drops one song's cached JSON so it's re-parsed on the next view
+// postRecacheSong drops one song's cached song and tab JSON so it's re-parsed on the next view
 // (e.g. to pick up converter changes without a full reindex).
 func (s *Server) postRecacheSong(c echo.Context) error {
 	id, err := idParam(c)
@@ -2186,6 +2188,7 @@ func (s *Server) postRecacheSong(c echo.Context) error {
 	if err := s.st.ClearCache(id); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
+	s.tabs.Delete(id)
 	return c.NoContent(http.StatusNoContent)
 }
 
