@@ -78,6 +78,10 @@ make serve ROOT=~/path/to/GuitarPro DB=vibescore.db
 
 > The server needs `--root`: the database stores only a **relative** path and
 > reconstructs the absolute path from `--root` (so the database is portable).
+>
+> If the server runs with `--uploads-dir` / `UPLOADS_DIR`, give the indexer the
+> same value (`UPLOADS_DIR=... make index ...`): otherwise it does not see the
+> UI-uploaded scores and prunes them from the database.
 
 ### Server flags
 

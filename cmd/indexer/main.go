@@ -24,6 +24,9 @@ func main() {
 	workers := flag.Int("workers", 8, "number of parsing workers")
 	full := flag.Bool("full", false, "reindex every file, even if unchanged")
 	clearCache := flag.Bool("clearcache", false, "drop cached song JSON and exit (no reindex)")
+	// Must match the server's: without it the UI-uploaded songs are not walked
+	// and Prune deletes them, with their annotations, tracks and videos.
+	uploadsDir := flag.String("uploads-dir", os.Getenv("UPLOADS_DIR"), "writable dir holding UI-uploaded scores, as given to the server (default: <root>/_uploads)")
 	flag.Parse()
 
 	if !*clearCache && *root == "" {
@@ -51,9 +54,10 @@ func main() {
 	var errMu sync.Mutex
 	var failures []string
 	stats, err := index.Run(st, index.Options{
-		Root:    *root,
-		Workers: *workers,
-		Full:    *full,
+		Root:       *root,
+		UploadsDir: *uploadsDir,
+		Workers:    *workers,
+		Full:       *full,
 		OnError: func(path string, e error) {
 			errMu.Lock()
 			failures = append(failures, fmt.Sprintf("%s: %v", path, e))
