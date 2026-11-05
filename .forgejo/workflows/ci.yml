@@ -66,7 +66,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: lts/*
+          # An alias like lts/* is resolved only through the GitHub API manifest
+          # and fails hard when that request times out. A plain major version
+          # falls back to nodejs.org when the manifest is unreachable.
+          node-version: 24
       - name: npm ci (lockfile-pinned, no implicit upgrades)
         working-directory: web
         run: npm ci
