@@ -40,7 +40,9 @@ func bcfzDecompress(data []byte) []byte {
 	}
 	padded := append(append([]byte{}, data...), make([]byte, 8)...)
 	br := newBitReader(padded, 8*8)
-	out := make([]byte, 0, expected)
+	// expected is attacker-declared: let append grow past a sane first guess
+	// instead of reserving up to 256 MiB before reading a single bit.
+	out := make([]byte, 0, min(expected, 8*len(data)))
 	maxBit := len(data) * 8
 	for len(out) < expected && br.pos < maxBit {
 		if br.bit() == 1 {
@@ -65,6 +67,7 @@ func bcfzDecompress(data []byte) []byte {
 // bcfsFiles parses the BCFS pseudo-filesystem into name -> contents.
 func bcfsFiles(data []byte) map[string][]byte {
 	files := map[string][]byte{}
+	total := 0 // all entries together, so repeated block pointers cannot amplify
 	off := sector
 	for off+0x98 < len(data) {
 		if rint(data, off+4) == 2 { // file entry marker
@@ -75,7 +78,8 @@ func bcfsFiles(data []byte) map[string][]byte {
 			name := decodeLatin1(raw)
 			size := rint(data, off+0x90)
 			var blob []byte
-			for k := 0; ; k++ {
+			// block pointers live in the rest of this entry's own sector
+			for k := 0; 0x98+4*k+4 <= sector && total < maxUncompressed; k++ {
 				blk := rint(data, off+0x98+4*k)
 				if blk == 0 {
 					break
@@ -89,6 +93,7 @@ func bcfsFiles(data []byte) map[string][]byte {
 					end = len(data)
 				}
 				blob = append(blob, data[start:end]...)
+				total += end - start
 			}
 			stripped := bytes.TrimRight(blob, "\x00")
 			if len(stripped) >= size {

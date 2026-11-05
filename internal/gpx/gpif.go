@@ -912,13 +912,19 @@ func normWord(s string) string {
 	return b.String()
 }
 
+// maxLCSCells bounds lcsPairs' table (about 32 MiB of ints); real lyrics are
+// a few thousand syllables against a similar-length reference line.
+const maxLCSCells = 4 << 20
+
 // lcsPair is one aligned (our, ref) index.
 type lcsPair struct{ our, ref int }
 
 // lcsPairs returns the index pairs of a longest common subsequence between two
 // sequences of lengths n and m, with eq reporting element equality.
+// Both lengths come from the file, so the n*m table is capped: past maxLCSCells
+// (a crafted score) the alignment is skipped rather than exhausting memory.
 func lcsPairs(n, m int, eq func(a, b int) bool) []lcsPair {
-	if n == 0 || m == 0 {
+	if n == 0 || m == 0 || n > maxLCSCells/m {
 		return nil
 	}
 	dp := make([][]int, n+1)

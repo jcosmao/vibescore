@@ -1,6 +1,9 @@
 package gpx
 
-import "testing"
+import (
+	"encoding/binary"
+	"testing"
+)
 
 // bcfzBitWriter builds a BCFZ bitstream (MSB-first within each byte, matching
 // bitReader.bit()) for constructing test fixtures.
@@ -66,5 +69,29 @@ func TestBcfzDecompressCyclingCopy(t *testing.T) {
 	want := "AAAAAAAA" // 1 literal + 7 cycled repeats
 	if string(out) != want {
 		t.Fatalf("bcfzDecompress = %q, want %q", out, want)
+	}
+}
+
+// A crafted BCFS whose entries all repeat one block pointer must not inflate
+// past maxUncompressed in total (it used to grow quadratically with file size).
+func TestBcfsFilesBoundedAmplification(t *testing.T) {
+	const entries = 70
+	data := make([]byte, sector*(entries+2))
+	copy(data, "BCFS")
+	for e := 0; e < entries; e++ {
+		off := sector * (e + 1)
+		binary.LittleEndian.PutUint32(data[off+4:], 2)
+		data[off+8] = byte('a' + e%26)
+		data[off+9] = byte('a' + e/26)
+		for k := 0; 0x98+4*k+4 <= sector; k++ {
+			binary.LittleEndian.PutUint32(data[off+0x98+4*k:], uint32(entries+1))
+		}
+	}
+	total := 0
+	for _, b := range bcfsFiles(data) {
+		total += len(b)
+	}
+	if total > maxUncompressed+sector {
+		t.Fatalf("inflated to %d bytes, cap is %d", total, maxUncompressed)
 	}
 }
