@@ -1288,8 +1288,8 @@ func runMscore(bin, in, out string) error {
 			if cmd.Process != nil {
 				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 			}
-			<-done // let the output copiers finish before reading the log
-			return fmt.Errorf("mscore timed out: %s", tail())
+			e := <-done // let the output copiers finish before reading the log
+			return fmt.Errorf("mscore timed out (%v): %s", e, tail())
 		case <-tick.C:
 			fi, err := os.Stat(out)
 			if err != nil || fi.Size() < 8 {
