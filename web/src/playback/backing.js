@@ -391,6 +391,7 @@ export function createBacking(pb) {
     }
     // seed the playback speed from the active tab (no playback running yet)
     speed.value = (variantById(activeVariant.value) || { speed: 1 }).speed
+    seededSync = JSON.stringify(syncPayload())
   }
 
   // --- tempo snapshots ("tabs") -------------------------------------------- //
@@ -553,7 +554,22 @@ export function createBacking(pb) {
     stopSources()
   }
 
-  // persist sync (debounced)
+  // persist sync (debounced). Seeding a song fires the watcher too: without the
+  // seededSync check every load wrote the shared default back as the user's
+  // personal overlay (freezing it), and an admin ?as= preview into the admin's.
+  let seededSync = ''
+  function syncPayload() {
+    return {
+      offset: pb.offset.value,
+      bpm: pb.trackBpm.value,
+      master_vol: masterVol.value,
+      master_muted: masterMuted.value,
+      variants: variants.value,
+      activeVariant: activeVariant.value,
+      markers: Object.keys(pb.markers).map((b) => ({ bar: Number(b), time: pb.markers[b] })),
+      start: pb.start.value,
+    }
+  }
   let syncTimer = null
   let gridResyncTimer = null
   watch([pb.offset, pb.trackBpm, masterVol, masterMuted, variants, activeVariant, () => ({ ...pb.markers }), pb.start], () => {
@@ -565,16 +581,10 @@ export function createBacking(pb) {
     if (!hasBacking.value || pb.props.songId == null) return
     clearTimeout(syncTimer)
     syncTimer = setTimeout(() => {
-      const data = {
-        offset: pb.offset.value,
-        bpm: pb.trackBpm.value,
-        master_vol: masterVol.value,
-        master_muted: masterMuted.value,
-        variants: variants.value,
-        activeVariant: activeVariant.value,
-        markers: Object.keys(pb.markers).map((b) => ({ bar: Number(b), time: pb.markers[b] })),
-        start: pb.start.value,
-      }
+      const data = syncPayload()
+      const js = JSON.stringify(data)
+      if (js === seededSync) return
+      seededSync = js
       setBackingSync(pb.props.songId, data).catch(() => {})
     }, 600)
   })
