@@ -8,7 +8,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "dompurify": "^3.4.16",
+    "dompurify": "^3.4.17",
     "marked": "^18.0.5",
     "soundtouchjs": "^0.3.0",
     "spessasynth_lib": "^4.3.7",
@@ -18,7 +18,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.2.1",
-    "vite": "^6.0.7",
+    "vite": "^6.4.5",
     "ws": "^8.21.1"
   }
 }
