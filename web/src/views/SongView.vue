@@ -3,7 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { getSong, getAnnotations, setStar, setTranspose, setNote, putMyPref, deleteMyPref, recacheSong, createShare, revokeShare, acceptPrefRequest, rejectPrefRequest } from '../api.js'
 import { auth } from '../auth.js'
-import { enqueue } from '../player.js'
+import { enqueue, setCurrentTranspose } from '../player.js'
 import SongSheet from '../components/SongSheet.vue'
 
 const props = defineProps({ id: { type: [String, Number], required: true } })
@@ -81,9 +81,8 @@ async function toggleStar() {
 // overlay — read-only users included (the shared default is admin-promoted).
 async function setTransposeLocal(n) {
   if (!song.value) return
-  // Mutate in place: SongSheet (prop) and the global player (which holds this same
-  // reactive object as its current song) both follow the transpose live.
   song.value.transpose = n
+  setCurrentTranspose(props.id, n)
   try {
     await setTranspose(props.id, n)
   } catch (e) {

@@ -146,6 +146,13 @@ export function setCurrentSong(song, songId = null, publicToken = '') {
   player.hasSong = !!song
 }
 
+// The view and the player can hold different copies of the same song (the player
+// keeps the one it was started with across reloads of the view): a transpose
+// made in the view must reach the playing copy too.
+export function setCurrentTranspose(songId, n) {
+  if (state.song && !state.publicToken && String(state.songId) === String(songId)) state.song.transpose = n
+}
+
 // "Play this" / queue-click / (Phase 2) auto-advance: become current and play
 // from the top.
 export function playSong(song, songId = null, publicToken = '') {
