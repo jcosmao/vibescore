@@ -24,20 +24,22 @@ jobs:
   # --- Go: known-vuln scan (reachable CVEs) + SAST + lint --------------------
   go:
     runs-on: docker
-    # The runner image ships its own Go, and GOTOOLCHAIN=local forbids fetching
-    # another — so a go.mod asking for a later patch release fails outright
-    # ("go.mod requires go >= 1.26.5 (running go 1.26.2)") and every Go check
-    # below is skipped rather than run. The directive is patch-level on purpose:
-    # it is what tells govulncheck which stdlib fixes we are asserting, and
-    # loosening it made it report six stdlib vulnerabilities we do not have.
-    env:
-      GOTOOLCHAIN: auto
+    # The go.mod directive is patch-level on purpose: it is what tells
+    # govulncheck which stdlib fixes we are asserting, and loosening it made it
+    # report six stdlib vulnerabilities we do not have.
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
+      # Not actions/setup-go: it downloads from GitHub releases with no timeout,
+      # and a stalled connection from the runner hung the job indefinitely.
+      # go.dev serves the same tarball; curl bounds and retries it.
+      - name: install Go (version from go.mod)
+        run: |
+          v=$(sed -n 's/^go //p' go.mod)
+          curl -fsSL --retry 3 --connect-timeout 20 --max-time 300 \
+            -o /tmp/go.tgz "https://go.dev/dl/go$v.linux-amd64.tar.gz"
+          tar -C /usr/local -xzf /tmp/go.tgz
+          rm /tmp/go.tgz
+          echo /usr/local/go/bin >> "$GITHUB_PATH"
       - name: govulncheck (Go stdlib + deps, reachability-aware)
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
@@ -64,12 +66,9 @@ jobs:
     runs-on: docker
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          # An alias like lts/* is resolved only through the GitHub API manifest
-          # and fails hard when that request times out. A plain major version
-          # falls back to nodejs.org when the manifest is unreachable.
-          node-version: 24
+      # No actions/setup-node: the job image is node:lts already, and setup-node
+      # fetched its version manifest and tarball from GitHub, which hung or
+      # timed out on this runner.
       - name: npm ci (lockfile-pinned, no implicit upgrades)
         working-directory: web
         run: npm ci
