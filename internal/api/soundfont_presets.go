@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 )
 
 // sfPreset is one instrument preset declared in a SoundFont's PHDR chunk.
@@ -296,7 +296,7 @@ func parseDLSIns(r io.Reader) *sfPreset {
 
 // soundfontPresets returns the preset list of a soundfont by name (open: used to
 // build the cross-font instrument picker). The name must be a listed file.
-func (s *Server) soundfontPresets(c echo.Context) error {
+func (s *Server) soundfontPresets(c *echo.Context) error {
 	name := c.Param("name")
 	ok := false
 	for _, f := range s.listSoundfonts() {

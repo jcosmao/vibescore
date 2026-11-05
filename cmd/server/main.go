@@ -5,6 +5,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"io/fs"
@@ -12,13 +13,15 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 
-	"github.com/labstack/echo/v4"
-	"github.com/labstack/echo/v4/middleware"
+	"github.com/labstack/echo/v5"
+	"github.com/labstack/echo/v5/middleware"
 
 	"vibescore/internal/api"
 	"vibescore/internal/store"
@@ -82,12 +85,20 @@ func main() {
 		log.Printf("migrated %d legacy starred songs to user %q", n, *migrateStarredTo)
 	}
 
+	bodyLimit, err := parseSize(*maxUpload)
+	if err != nil {
+		log.Fatalf("max-upload: %v", err)
+	}
+
 	e := echo.New()
-	e.HideBanner = true
+	// Behind the SSO reverse proxy: take the client IP from X-Forwarded-For, but
+	// only hops added by trusted (loopback/private) proxies count, so a client
+	// cannot spoof the audit log IP by sending its own header.
+	e.IPExtractor = echo.ExtractIPFromXFFHeader()
 	e.Use(middleware.Recover())
-	e.Use(middleware.Logger()) //nolint:staticcheck // simple access log is fine here; RequestLogger config not needed
+	e.Use(middleware.RequestLogger())
 	// Cap request bodies to stop an unauthenticated disk-fill DoS via uploads.
-	e.Use(middleware.BodyLimit(*maxUpload))
+	e.Use(middleware.BodyLimit(bodyLimit))
 	// Security response headers. CSP allows what the app actually needs: blob:
 	// for Web Audio worklets, wasm-unsafe-eval for the synth wasm, inline styles
 	// for the Vue SPA. Tighten if you remove any of those features.
@@ -124,9 +135,30 @@ func main() {
 	api.New(st, *root, expandHome(*uploadsDir), backingDir, sfDir, expandHome(*mscore), auth).Register(e)
 
 	log.Printf("vibescore listening on %s (db=%s, auth=%v)", *addr, *dbPath, auth.Enabled())
-	if err := e.Start(*addr); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	sc := echo.StartConfig{Address: *addr, HideBanner: true}
+	if err := sc.Start(ctx, e); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+}
+
+// parseSize parses a byte size like "2G", "512M" or "1048576" (1024-based
+// suffixes K/M/G/T, optional trailing B, case-insensitive).
+func parseSize(v string) (int64, error) {
+	s := strings.TrimSuffix(strings.ToUpper(strings.TrimSpace(v)), "B")
+	mult := int64(1)
+	if n := len(s); n > 0 {
+		if i := strings.IndexByte("KMGT", s[n-1]); i >= 0 {
+			mult = int64(1) << (10 * (i + 1))
+			s = s[:n-1]
+		}
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || n <= 0 {
+		return 0, errors.New("invalid size " + strconv.Quote(v))
+	}
+	return n * mult, nil
 }
 
 // expandHome turns a leading ~ into the user's home directory.
@@ -179,7 +211,7 @@ func envOr(key, def string) string {
 // must revalidate on every load.
 func serveSPA(e *echo.Echo, fsys fs.FS) {
 	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
+		return func(c *echo.Context) error {
 			p := c.Request().URL.Path
 			if !strings.HasPrefix(p, "/api/") {
 				if strings.HasPrefix(p, "/assets/") {
@@ -193,9 +225,9 @@ func serveSPA(e *echo.Echo, fsys fs.FS) {
 	})
 	e.Use(middleware.StaticWithConfig(middleware.StaticConfig{
 		Root:       ".",
-		Filesystem: http.FS(fsys),
+		Filesystem: fsys,
 		HTML5:      true,
-		Skipper: func(c echo.Context) bool {
+		Skipper: func(c *echo.Context) bool {
 			return strings.HasPrefix(c.Request().URL.Path, "/api/")
 		},
 	}))

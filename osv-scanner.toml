@@ -1,6 +1,6 @@
 # OSV-Scanner exceptions.
 #
-# Only for advisories with NO fixed version available on our major version. Anything with a fix gets
+# Only for advisories with NO fixed version available. Anything with a fix gets
 # the upgrade instead — see the x/net and x/text bumps that came in with this
 # file, and the x/crypto 0.54.0 -> 0.57.0 bump that cleared GO-2026-6303,
 # GO-2026-6354 and GO-2026-6355.
@@ -15,24 +15,4 @@ to upgrade to — 0.57.0 carries it too. It reaches us only as an indirect
 dependency, and govulncheck — which unlike OSV-Scanner follows reachability —
 reports the package as required but not called by any of our code. Revisit at
 the date above.
-"""
-
-[[IgnoredVulns]]
-id = "GO-2026-6872"
-ignoreUntil = 2027-02-06
-reason = """
-echo v4 rate limiter trusts a spoofed X-Forwarded-For by default. Fixed only in
-echo v5 (5.1.0); no v4 release carries the fix, and moving to v5 is a major
-migration. We do not use the RateLimiter middleware. The same default makes
-c.RealIP() spoofable, which only affects the IP column of the audit log
-(internal/api/audit.go). Revisit at the date above or plan the v5 move.
-"""
-
-[[IgnoredVulns]]
-id = "GO-2026-6875"
-ignoreUntil = 2027-02-06
-reason = """
-echo v4 Proxy middleware forwards an attacker-supplied X-Real-IP upstream.
-Fixed only in echo v5 (5.4.0); no v4 release carries the fix. We do not use
-the Proxy middleware. Revisit at the date above or plan the v5 move.
 """

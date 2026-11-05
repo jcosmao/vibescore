@@ -2,7 +2,6 @@ package api
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 )
 
 // putTags PUTs a tags body to the song's tags endpoint as the given caller and
@@ -25,17 +24,15 @@ func putTags(s *Server, songID int64, user, group string, tags []string) (int, s
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	rec := httptest.NewRecorder()
 	c := ctxAs(s, user, group, req, rec)
-	c.SetParamNames("id")
-	c.SetParamValues(strconv.FormatInt(songID, 10))
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: strconv.FormatInt(songID, 10)}})
 
 	var out struct {
 		Tags []string `json:"tags"`
 		Mine []string `json:"mine"`
 	}
 	err := s.putSongTags(c)
-	var he *echo.HTTPError
-	if errors.As(err, &he) {
-		return he.Code, out
+	if code := echo.StatusCode(err); code != 0 {
+		return code, out
 	}
 	if err != nil {
 		return http.StatusInternalServerError, out

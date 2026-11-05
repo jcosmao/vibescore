@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 )
 
 // Soundfont metadata sidecar: user tags per file, searchable in the per-track
@@ -148,7 +148,7 @@ func (s *Server) firstGMSoundfont() string {
 
 // setSoundfontKind stores a font's kind override ("gm" | "specific"); "" or "auto"
 // clears it back to auto-detection.
-func (s *Server) setSoundfontKind(c echo.Context) error {
+func (s *Server) setSoundfontKind(c *echo.Context) error {
 	var body struct {
 		Name string `json:"name"`
 		Kind string `json:"kind"`
@@ -211,7 +211,7 @@ func normTagsMax(tags []string, max int) []string {
 }
 
 // setSoundfontTags stores the tag list of one font (empty list clears it).
-func (s *Server) setSoundfontTags(c echo.Context) error {
+func (s *Server) setSoundfontTags(c *echo.Context) error {
 	var body struct {
 		Name string   `json:"name"`
 		Tags []string `json:"tags"`
@@ -241,7 +241,7 @@ func (s *Server) setSoundfontTags(c echo.Context) error {
 // it). The tag sidecar entry and the default-font selection follow the rename.
 // NOTE: per-song cross-font patches reference fonts BY NAME and keep the old
 // one — those channels fall back to the main font until re-picked.
-func (s *Server) renameSoundfont(c echo.Context) error {
+func (s *Server) renameSoundfont(c *echo.Context) error {
 	var body struct {
 		From string `json:"from"`
 		To   string `json:"to"`

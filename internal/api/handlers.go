@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime"
 	"net/http"
 	"os"
 	"os/exec"
@@ -20,7 +21,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	"vibescore/internal/gpx"
 	"vibescore/internal/index"
@@ -301,7 +302,7 @@ func (s *Server) Register(e *echo.Echo) {
 }
 
 // searchSongs handles GET /api/songs with metadata filters and pagination.
-func (s *Server) searchSongs(c echo.Context) error {
+func (s *Server) searchSongs(c *echo.Context) error {
 	p := store.SearchParams{
 		Q:           c.QueryParam("q"),
 		Artist:      c.QueryParam("artist"),
@@ -459,7 +460,7 @@ func applyBackingOverlay(tracks []store.BackingTrack, raw string) {
 	}
 }
 
-func (s *Server) getSong(c echo.Context) error {
+func (s *Server) getSong(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -552,7 +553,7 @@ func (s *Server) getSong(c echo.Context) error {
 // getTab serves a song's tablature (per stringed track) as JSON, parsed lazily
 // from the source file and cached in memory (keyed by file mtime). Separate from
 // getSong so the lighter song document stays cheap for views that never open tab.
-func (s *Server) getTab(c echo.Context) error {
+func (s *Server) getTab(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -565,7 +566,7 @@ func (s *Server) getTab(c echo.Context) error {
 }
 
 // serveTab serves a song row's tablature JSON (lazy parse, in-memory cache).
-func (s *Server) serveTab(c echo.Context, row store.Song) error {
+func (s *Server) serveTab(c *echo.Context, row store.Song) error {
 	if v, ok := s.tabs.Load(row.ID); ok {
 		if e := v.(tabCacheEntry); e.mtime == row.Mtime {
 			return c.JSONBlob(http.StatusOK, e.blob)
@@ -588,7 +589,7 @@ func (s *Server) serveTab(c echo.Context, row store.Song) error {
 
 // downloadSong serves the original source file (the .gpx/.gp/... on disk) as a
 // download, named after the indexed filename.
-func (s *Server) downloadSong(c echo.Context) error {
+func (s *Server) downloadSong(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -604,7 +605,8 @@ func (s *Server) downloadSong(c echo.Context) error {
 	if name == "" {
 		name = filepath.Base(row.RelPath)
 	}
-	return c.Attachment(s.songPath(row.RelPath), name)
+	c.Response().Header().Set(echo.HeaderContentDisposition, mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	return serveFile(c, s.songPath(row.RelPath))
 }
 
 // audioExts are the accepted backing-track extensions. This is a security
@@ -628,7 +630,7 @@ var audioExts = map[string]bool{
 // A .zip / .tar.gz / .tgz is unpacked instead: every supported audio file in
 // it becomes a track (named after its file), anything else is skipped, and the
 // response is the list of created tracks (see backing_archive.go).
-func (s *Server) addBackingTrack(c echo.Context) error {
+func (s *Server) addBackingTrack(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -772,11 +774,11 @@ func (s *Server) storeBackingFile(songID int64, name, owner, path, ext string) (
 // canSeeTrack reports whether the caller may see a backing track at all. A
 // draft (unpublished) track is visible only to its uploader and to admins,
 // which is exactly ownsTrack's rule.
-func (s *Server) canSeeTrack(c echo.Context, t store.BackingTrack) bool {
+func (s *Server) canSeeTrack(c *echo.Context, t store.BackingTrack) bool {
 	return t.Published || s.ownsTrack(c, t)
 }
 
-func (s *Server) ownsTrack(c echo.Context, t store.BackingTrack) bool {
+func (s *Server) ownsTrack(c *echo.Context, t store.BackingTrack) bool {
 	id := identityFromCtx(c)
 	if !s.auth.Enabled() || s.auth.canAdmin(id.Role) {
 		return true
@@ -789,7 +791,7 @@ func (s *Server) ownsTrack(c echo.Context, t store.BackingTrack) bool {
 // overlay (any authenticated reader); name and the MIDI-channel binding are
 // library structure and stay writer-gated (the route sits in roPaths, so the
 // role must be re-checked here).
-func (s *Server) updateBackingTrack(c echo.Context) error {
+func (s *Server) updateBackingTrack(c *echo.Context) error {
 	tid, err := tidParam(c)
 	if err != nil {
 		return err
@@ -891,7 +893,7 @@ func (s *Server) mergeBackingPref(user string, songID, tid int64, vol *float64, 
 }
 
 // reorderBackingTracks persists a new stem order (body: {"order": [tid, ...]}).
-func (s *Server) reorderBackingTracks(c echo.Context) error {
+func (s *Server) reorderBackingTracks(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -910,7 +912,7 @@ func (s *Server) reorderBackingTracks(c echo.Context) error {
 
 // deleteBackingTrack removes one track (file + db row). When the last track of a
 // song is removed, the per-song sync data is cleared too.
-func (s *Server) deleteBackingTrack(c echo.Context) error {
+func (s *Server) deleteBackingTrack(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -943,7 +945,7 @@ func (s *Server) deleteBackingTrack(c echo.Context) error {
 }
 
 // getBackingTrackAudio serves a track's audio file (Range-enabled for seeking).
-func (s *Server) getBackingTrackAudio(c echo.Context) error {
+func (s *Server) getBackingTrackAudio(c *echo.Context) error {
 	tid, err := tidParam(c)
 	if err != nil {
 		return err
@@ -952,7 +954,14 @@ func (s *Server) getBackingTrackAudio(c echo.Context) error {
 	if err != nil || t.Filename == "" || !s.canSeeTrack(c, t) {
 		return echo.NewHTTPError(http.StatusNotFound, "no backing track")
 	}
-	return c.File(filepath.Join(s.backingDir, t.Filename))
+	return serveFile(c, filepath.Join(s.backingDir, t.Filename))
+}
+
+// serveFile serves the file at an OS path. Echo v5's c.File resolves names
+// against e.Filesystem (the working directory), so absolute paths outside it
+// (backing dir, soundfonts, the collection root) would 404.
+func serveFile(c *echo.Context, p string) error {
+	return c.FileFS(filepath.Base(p), os.DirFS(filepath.Dir(p)))
 }
 
 // fileExists reports whether path names an existing regular file.
@@ -973,7 +982,7 @@ func (s *Server) midiPath(id int64) string {
 }
 
 // uploadMidi stores an uploaded .mid as the song's MIDI backing (one per song).
-func (s *Server) uploadMidi(c echo.Context) error {
+func (s *Server) uploadMidi(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -1005,7 +1014,7 @@ func (s *Server) resolveEngine(req, src string) string {
 // generateMidi converts the song's source file to a .mid and stores it as the
 // song's MIDI backing. Query params (default to the server config): engine =
 // musescore|auto, humanizer = off|v1|v2.
-func (s *Server) generateMidi(c echo.Context) error {
+func (s *Server) generateMidi(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -1134,7 +1143,7 @@ func (s *Server) midiDefaults() midiConfig {
 }
 
 // getConfig reports the MIDI defaults and which engines are available.
-func (s *Server) getConfig(c echo.Context) error {
+func (s *Server) getConfig(c *echo.Context) error {
 	cfg := s.midiDefaults()
 	return c.JSON(http.StatusOK, map[string]any{
 		"engine":    cfg.Engine,
@@ -1144,7 +1153,7 @@ func (s *Server) getConfig(c echo.Context) error {
 }
 
 // postConfig sets the MIDI defaults (admin). Body: {engine, humanizer}.
-func (s *Server) postConfig(c echo.Context) error {
+func (s *Server) postConfig(c *echo.Context) error {
 	var cfg midiConfig
 	if err := c.Bind(&cfg); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
@@ -1280,7 +1289,7 @@ func runMscore(bin, in, out string) error {
 }
 
 // getMidi serves the song's stored .mid bytes.
-func (s *Server) getMidi(c echo.Context) error {
+func (s *Server) getMidi(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -1288,11 +1297,11 @@ func (s *Server) getMidi(c echo.Context) error {
 	if !fileExists(s.midiPath(id)) {
 		return echo.NewHTTPError(http.StatusNotFound, "no midi")
 	}
-	return c.File(s.midiPath(id))
+	return serveFile(c, s.midiPath(id))
 }
 
 // deleteMidi removes the song's MIDI backing.
-func (s *Server) deleteMidi(c echo.Context) error {
+func (s *Server) deleteMidi(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -1395,7 +1404,7 @@ func (s *Server) soundfontUsage() map[string]int {
 }
 
 // soundfontList reports the available soundfonts + the selected default.
-func (s *Server) soundfontList(c echo.Context) error {
+func (s *Server) soundfontList(c *echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{
 		"files":    s.listSoundfonts(),
 		"selected": s.selectedSoundfont(),
@@ -1407,7 +1416,7 @@ func (s *Server) soundfontList(c echo.Context) error {
 }
 
 // soundfontInfo: whether a usable soundfont is available + the selected name.
-func (s *Server) soundfontInfo(c echo.Context) error {
+func (s *Server) soundfontInfo(c *echo.Context) error {
 	sel := s.selectedSoundfont()
 	return c.JSON(http.StatusOK, map[string]any{
 		"present":  sel != "",
@@ -1421,7 +1430,7 @@ func (s *Server) soundfontInfo(c echo.Context) error {
 }
 
 // selectSoundfont sets the global default soundfont (admin only).
-func (s *Server) selectSoundfont(c echo.Context) error {
+func (s *Server) selectSoundfont(c *echo.Context) error {
 	var body struct {
 		Name string `json:"name"`
 	}
@@ -1453,11 +1462,11 @@ func (s *Server) selectSoundfont(c echo.Context) error {
 
 // soundfontFile serves one soundfont by name (immutable, name-keyed cache). The
 // name must be one of the listed files (no path traversal).
-func (s *Server) soundfontFile(c echo.Context) error { return s.serveSoundfont(c, c.Param("name")) }
+func (s *Server) soundfontFile(c *echo.Context) error { return s.serveSoundfont(c, c.Param("name")) }
 
 // serveSoundfont serves a soundfont by name, but only if it is one of the listed
 // files (guards against path traversal).
-func (s *Server) serveSoundfont(c echo.Context, name string) error {
+func (s *Server) serveSoundfont(c *echo.Context, name string) error {
 	ok := false
 	for _, f := range s.listSoundfonts() {
 		if f == name {
@@ -1469,11 +1478,11 @@ func (s *Server) serveSoundfont(c echo.Context, name string) error {
 		return echo.NewHTTPError(http.StatusNotFound, "no soundfont")
 	}
 	c.Response().Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	return c.File(filepath.Join(s.soundfontDir, name))
+	return serveFile(c, filepath.Join(s.soundfontDir, name))
 }
 
 // uploadSoundfont stores an uploaded .sf2/.sf3 into the soundfont dir (admin).
-func (s *Server) uploadSoundfont(c echo.Context) error {
+func (s *Server) uploadSoundfont(c *echo.Context) error {
 	if s.soundfontDir == "" {
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "storage not configured")
 	}
@@ -1518,7 +1527,7 @@ func (s *Server) uploadSoundfont(c echo.Context) error {
 }
 
 // soundfontJobs reports the background .sf2 -> .sf3 conversion jobs (admin).
-func (s *Server) soundfontJobs(c echo.Context) error {
+func (s *Server) soundfontJobs(c *echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"jobs": s.sf3jobs.list()})
 }
 
@@ -1549,7 +1558,7 @@ func runSf2ToSf3(ffmpeg, in, out string, quality float64) error {
 }
 
 // deleteSoundfont removes a soundfont by name (admin).
-func (s *Server) deleteSoundfont(c echo.Context) error {
+func (s *Server) deleteSoundfont(c *echo.Context) error {
 	name := filepath.Base(c.Param("name"))
 	if s.soundfontDir == "" {
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "storage not configured")
@@ -1560,7 +1569,7 @@ func (s *Server) deleteSoundfont(c echo.Context) error {
 
 // saveUpload streams the "file" multipart field to path (atomically via a temp
 // file + rename so a failed/partial upload never replaces a good file).
-func saveUpload(c echo.Context, path string) error {
+func saveUpload(c *echo.Context, path string) error {
 	fh, err := c.FormFile("file")
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "missing file")
@@ -1596,7 +1605,7 @@ const maxJSONBody = 1 << 20
 
 // readJSONBody reads at most maxJSONBody bytes of request body and verifies it
 // parses as JSON, returning the raw bytes for verbatim storage.
-func readJSONBody(c echo.Context) ([]byte, error) {
+func readJSONBody(c *echo.Context) ([]byte, error) {
 	body, err := io.ReadAll(io.LimitReader(c.Request().Body, maxJSONBody+1))
 	if err != nil {
 		return nil, echo.NewHTTPError(http.StatusBadRequest, "invalid body")
@@ -1613,7 +1622,7 @@ func readJSONBody(c echo.Context) ([]byte, error) {
 // postBackingSync stores the caller's sync data (offset, bpm, section markers)
 // as their personal 'sync' overlay. The shared song default only changes when
 // an admin promotes a user's version (postPrefDefault).
-func (s *Server) postBackingSync(c echo.Context) error {
+func (s *Server) postBackingSync(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -1634,7 +1643,7 @@ func (s *Server) postBackingSync(c echo.Context) error {
 var prefKinds = map[string]bool{"sync": true, "transpose": true, "backing": true, "note": true}
 
 // getMyPrefs returns the caller's per-user overlays for a song, keyed by kind.
-func (s *Server) getMyPrefs(c echo.Context) error {
+func (s *Server) getMyPrefs(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -1654,7 +1663,7 @@ func (s *Server) getMyPrefs(c echo.Context) error {
 }
 
 // putMyPref stores one of the caller's overlays. Body: the kind's JSON blob.
-func (s *Server) putMyPref(c echo.Context) error {
+func (s *Server) putMyPref(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -1674,7 +1683,7 @@ func (s *Server) putMyPref(c echo.Context) error {
 }
 
 // deleteMyPref drops one of the caller's overlays (back to the song default).
-func (s *Server) deleteMyPref(c echo.Context) error {
+func (s *Server) deleteMyPref(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -1697,7 +1706,7 @@ func (s *Server) deleteMyPref(c echo.Context) error {
 
 // getAllPrefs (admin) lists every user's version of one kind for a song, so
 // the admin can compare and promote one as the shared default.
-func (s *Server) getAllPrefs(c echo.Context) error {
+func (s *Server) getAllPrefs(c *echo.Context) error {
 	if !s.auth.canAdmin(identityFromCtx(c).Role) {
 		return echo.NewHTTPError(http.StatusForbidden, "admin access required")
 	}
@@ -1744,7 +1753,7 @@ func (s *Server) getAllPrefs(c echo.Context) error {
 
 // postPrefDefault (admin, enforced by the route table) promotes one user's
 // overlay to the shared song default. Body: {"user": "name"}.
-func (s *Server) postPrefDefault(c echo.Context) error {
+func (s *Server) postPrefDefault(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -1871,7 +1880,7 @@ func stripPersonalMix(raw string) string {
 // and accepts (promotes every playback kind the user saved) or rejects.
 
 // postPrefRequest (any authenticated user) files/refreshes the caller's request.
-func (s *Server) postPrefRequest(c echo.Context) error {
+func (s *Server) postPrefRequest(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -1893,7 +1902,7 @@ func (s *Server) postPrefRequest(c echo.Context) error {
 }
 
 // deletePrefRequest cancels the caller's own pending request.
-func (s *Server) deletePrefRequest(c echo.Context) error {
+func (s *Server) deletePrefRequest(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -1905,7 +1914,7 @@ func (s *Server) deletePrefRequest(c echo.Context) error {
 }
 
 // getPrefRequests (admin) lists every pending promotion request.
-func (s *Server) getPrefRequests(c echo.Context) error {
+func (s *Server) getPrefRequests(c *echo.Context) error {
 	if !s.auth.canAdmin(identityFromCtx(c).Role) {
 		return echo.NewHTTPError(http.StatusForbidden, "admin access required")
 	}
@@ -1925,7 +1934,7 @@ var promoteSetupKinds = []string{"midi_mix", "sync", "backing", "transpose"}
 
 // postAcceptPrefRequest (admin, route table) promotes every playback overlay
 // the requester saved, then clears the request. Body: {"song_id": n, "user": s}.
-func (s *Server) postAcceptPrefRequest(c echo.Context) error {
+func (s *Server) postAcceptPrefRequest(c *echo.Context) error {
 	var body struct {
 		SongID int64  `json:"song_id"`
 		User   string `json:"user"`
@@ -1954,7 +1963,7 @@ func (s *Server) postAcceptPrefRequest(c echo.Context) error {
 }
 
 // postRejectPrefRequest (admin, route table) drops a request without promoting.
-func (s *Server) postRejectPrefRequest(c echo.Context) error {
+func (s *Server) postRejectPrefRequest(c *echo.Context) error {
 	var body struct {
 		SongID int64  `json:"song_id"`
 		User   string `json:"user"`
@@ -1973,7 +1982,7 @@ func (s *Server) postRejectPrefRequest(c echo.Context) error {
 // and the caller's own playback overlays (mix, sync, stem offsets, transpose)
 // become the shared defaults. Levels — MIDI and stem volume / mute / solo — stay
 // personal even here. Other users' personal overrides are left alone.
-func (s *Server) postPublishSong(c echo.Context) error {
+func (s *Server) postPublishSong(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -2000,7 +2009,7 @@ func (s *Server) postPublishSong(c echo.Context) error {
 }
 
 // postMidiMix stores the per-song MIDI mixer state (master + per-channel) as JSON.
-func (s *Server) postMidiMix(c echo.Context) error {
+func (s *Server) postMidiMix(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -2018,7 +2027,7 @@ func (s *Server) postMidiMix(c echo.Context) error {
 }
 
 // postNote sets the song's markdown note. Body: {"note": string}.
-func (s *Server) postNote(c echo.Context) error {
+func (s *Server) postNote(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -2046,7 +2055,7 @@ func (s *Server) postNote(c echo.Context) error {
 // a request with more than 16 tags after normalisation is rejected rather
 // than silently truncated, since truncation could delete a tag the caller
 // never asked to remove.
-func (s *Server) putSongTags(c echo.Context) error {
+func (s *Server) putSongTags(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -2070,7 +2079,7 @@ func (s *Server) putSongTags(c echo.Context) error {
 }
 
 // postTranspose sets the display transposition. Body: {"semitones": int}.
-func (s *Server) postTranspose(c echo.Context) error {
+func (s *Server) postTranspose(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -2099,7 +2108,7 @@ func (s *Server) postTranspose(c echo.Context) error {
 
 // putChordOverride sets a custom fingering for a chord in a song. Body:
 // {"frets": [..|null], "base_fret": n}.
-func (s *Server) putChordOverride(c echo.Context) error {
+func (s *Server) putChordOverride(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -2121,7 +2130,7 @@ func (s *Server) putChordOverride(c echo.Context) error {
 }
 
 // deleteChordOverride removes a chord's custom fingering (revert to original).
-func (s *Server) deleteChordOverride(c echo.Context) error {
+func (s *Server) deleteChordOverride(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -2134,7 +2143,7 @@ func (s *Server) deleteChordOverride(c echo.Context) error {
 
 // postClearCache drops all cached song and tab JSON so songs are re-parsed with the
 // current converter on next view (no full reindex needed).
-func (s *Server) postClearCache(c echo.Context) error {
+func (s *Server) postClearCache(c *echo.Context) error {
 	if err := s.st.ClearCaches(); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
@@ -2144,7 +2153,7 @@ func (s *Server) postClearCache(c echo.Context) error {
 
 // uploadSong stores an uploaded score (.gp/.gpx/.gp5) under <root>/_uploads,
 // indexes it, and returns the new song id so the SPA can open it.
-func (s *Server) uploadSong(c echo.Context) error {
+func (s *Server) uploadSong(c *echo.Context) error {
 	if s.root == "" {
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "server started without --root")
 	}
@@ -2180,7 +2189,7 @@ func (s *Server) uploadSong(c echo.Context) error {
 
 // postRecacheSong drops one song's cached song and tab JSON so it's re-parsed on the next view
 // (e.g. to pick up converter changes without a full reindex).
-func (s *Server) postRecacheSong(c echo.Context) error {
+func (s *Server) postRecacheSong(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -2193,7 +2202,7 @@ func (s *Server) postRecacheSong(c echo.Context) error {
 }
 
 // postStar toggles the worked-on flag for a song. Body: {"starred": bool}.
-func (s *Server) postStar(c echo.Context) error {
+func (s *Server) postStar(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -2211,7 +2220,7 @@ func (s *Server) postStar(c echo.Context) error {
 }
 
 // getAnnotations returns all per-bar annotations for a song.
-func (s *Server) getAnnotations(c echo.Context) error {
+func (s *Server) getAnnotations(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -2228,7 +2237,7 @@ func (s *Server) getAnnotations(c echo.Context) error {
 
 // putAnnotation upserts the annotation for a bar. An empty text and no diagram
 // clears it. Body: {"text": string, "diagram": {...}|null}.
-func (s *Server) putAnnotation(c echo.Context) error {
+func (s *Server) putAnnotation(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -2249,7 +2258,7 @@ func (s *Server) putAnnotation(c echo.Context) error {
 }
 
 // deleteAnnotation removes the annotation for a bar.
-func (s *Server) deleteAnnotation(c echo.Context) error {
+func (s *Server) deleteAnnotation(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -2279,7 +2288,7 @@ func (s *Server) cachedSong(id int64, row store.Song) (gpx.Song, bool) {
 }
 
 // getFacets handles GET /api/facets, returning filter values for the UI.
-func (s *Server) getFacets(c echo.Context) error {
+func (s *Server) getFacets(c *echo.Context) error {
 	f, err := s.st.Facets()
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
@@ -2288,7 +2297,7 @@ func (s *Server) getFacets(c echo.Context) error {
 }
 
 // postReindex starts a background reindex of the collection root.
-func (s *Server) postReindex(c echo.Context) error {
+func (s *Server) postReindex(c *echo.Context) error {
 	if s.root == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "server started without --root")
 	}
@@ -2325,7 +2334,7 @@ func (s *Server) postReindex(c echo.Context) error {
 }
 
 // getReindexStatus reports the progress of the current/last reindex.
-func (s *Server) getReindexStatus(c echo.Context) error {
+func (s *Server) getReindexStatus(c *echo.Context) error {
 	s.reindex.mu.Lock()
 	defer s.reindex.mu.Unlock()
 	return c.JSON(http.StatusOK, map[string]any{
@@ -2338,7 +2347,7 @@ func (s *Server) getReindexStatus(c echo.Context) error {
 
 // idParam parses the :id path parameter, returning a 400 HTTP error when it is
 // missing or not an integer.
-func idParam(c echo.Context) (int64, error) {
+func idParam(c *echo.Context) (int64, error) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
 		return 0, echo.NewHTTPError(http.StatusBadRequest, "invalid id")
@@ -2346,7 +2355,7 @@ func idParam(c echo.Context) (int64, error) {
 	return id, nil
 }
 
-func tidParam(c echo.Context) (int64, error) {
+func tidParam(c *echo.Context) (int64, error) {
 	tid, err := strconv.ParseInt(c.Param("tid"), 10, 64)
 	if err != nil {
 		return 0, echo.NewHTTPError(http.StatusBadRequest, "invalid track id")

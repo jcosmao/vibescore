@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	"vibescore/internal/store"
 )
@@ -22,7 +22,7 @@ import (
 
 // ownsVideo mirrors ownsTrack: admins (and the disabled-auth single user) may
 // touch any clip; everyone else only their own uploads.
-func (s *Server) ownsVideo(c echo.Context, v store.Video) bool {
+func (s *Server) ownsVideo(c *echo.Context, v store.Video) bool {
 	id := identityFromCtx(c)
 	if !s.auth.Enabled() || s.auth.canAdmin(id.Role) {
 		return true
@@ -30,7 +30,7 @@ func (s *Server) ownsVideo(c echo.Context, v store.Video) bool {
 	return v.AddedBy == id.owner()
 }
 
-func vidParam(c echo.Context) (int64, error) {
+func vidParam(c *echo.Context) (int64, error) {
 	v, err := strconv.ParseInt(c.Param("vid"), 10, 64)
 	if err != nil {
 		return 0, echo.NewHTTPError(http.StatusBadRequest, "bad video id")
@@ -45,7 +45,7 @@ var videoExts = map[string]bool{
 
 // uploadVideo stores an uploaded clip for a song (any authenticated user —
 // it's their own memo; added_by records the owner).
-func (s *Server) uploadVideo(c echo.Context) error {
+func (s *Server) uploadVideo(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -98,7 +98,7 @@ func (s *Server) uploadVideo(c echo.Context) error {
 }
 
 // getVideoFile streams a clip (c.File serves byte ranges, so seeking works).
-func (s *Server) getVideoFile(c echo.Context) error {
+func (s *Server) getVideoFile(c *echo.Context) error {
 	vid, err := vidParam(c)
 	if err != nil {
 		return err
@@ -107,11 +107,11 @@ func (s *Server) getVideoFile(c echo.Context) error {
 	if err != nil || v.Filename == "" {
 		return echo.NewHTTPError(http.StatusNotFound, "no video")
 	}
-	return c.File(filepath.Join(s.backingDir, v.Filename))
+	return serveFile(c, filepath.Join(s.backingDir, v.Filename))
 }
 
 // renameVideo updates a clip's display name (writer-only). Body: {"name": "..."}.
-func (s *Server) renameVideo(c echo.Context) error {
+func (s *Server) renameVideo(c *echo.Context) error {
 	vid, err := vidParam(c)
 	if err != nil {
 		return err
@@ -136,7 +136,7 @@ func (s *Server) renameVideo(c echo.Context) error {
 }
 
 // deleteVideo removes a clip and its file (writer-only).
-func (s *Server) deleteVideo(c echo.Context) error {
+func (s *Server) deleteVideo(c *echo.Context) error {
 	vid, err := vidParam(c)
 	if err != nil {
 		return err

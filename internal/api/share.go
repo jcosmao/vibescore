@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"path/filepath"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 	"vibescore/internal/store"
 )
 
@@ -24,7 +24,7 @@ func newShareToken() (string, error) {
 
 // postShare creates (or rotates) a song's public read-only share token. Writers
 // only (enforced by authMiddleware on the mutating method).
-func (s *Server) postShare(c echo.Context) error {
+func (s *Server) postShare(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -54,7 +54,7 @@ func (s *Server) postShare(c echo.Context) error {
 }
 
 // deleteShare revokes a song's public share token.
-func (s *Server) deleteShare(c echo.Context) error {
+func (s *Server) deleteShare(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
 		return err
@@ -70,7 +70,7 @@ func (s *Server) deleteShare(c echo.Context) error {
 // resolves to exactly one song; nothing here can mutate or reach another song.
 
 // publicRow resolves the :token path param to its song, 404 on miss.
-func (s *Server) publicRow(c echo.Context) (store.Song, error) {
+func (s *Server) publicRow(c *echo.Context) (store.Song, error) {
 	row, err := s.st.GetByShareToken(c.Param("token"))
 	if err != nil {
 		return store.Song{}, echo.NewHTTPError(http.StatusNotFound, "not found")
@@ -80,7 +80,7 @@ func (s *Server) publicRow(c echo.Context) (store.Song, error) {
 
 // publicSong serves the read-only song document for a shared token: the chart +
 // the shared (not per-user) MIDI mix, with private fields (note, token) stripped.
-func (s *Server) publicSong(c echo.Context) error {
+func (s *Server) publicSong(c *echo.Context) error {
 	row, err := s.publicRow(c)
 	if err != nil {
 		return err
@@ -121,7 +121,7 @@ func publishedOnly(tracks []store.BackingTrack, _ error) []store.BackingTrack {
 }
 
 // publicTab serves the tablature for a shared song.
-func (s *Server) publicTab(c echo.Context) error {
+func (s *Server) publicTab(c *echo.Context) error {
 	row, err := s.publicRow(c)
 	if err != nil {
 		return err
@@ -133,7 +133,7 @@ func (s *Server) publicTab(c echo.Context) error {
 // with the synth. The .mid is a derived artifact (like a cache): if it doesn't
 // exist yet it's generated on demand with the default engine, then cached on disk
 // — so this stays read-only with respect to the song itself.
-func (s *Server) publicMidi(c echo.Context) error {
+func (s *Server) publicMidi(c *echo.Context) error {
 	row, err := s.publicRow(c)
 	if err != nil {
 		return err
@@ -144,12 +144,12 @@ func (s *Server) publicMidi(c echo.Context) error {
 			return echo.NewHTTPError(http.StatusNotFound, "no midi")
 		}
 	}
-	return c.File(s.midiPath(row.ID))
+	return serveFile(c, s.midiPath(row.ID))
 }
 
 // publicBackingAudio serves a backing-track audio file for a shared song, only if
 // the track actually belongs to that song.
-func (s *Server) publicBackingAudio(c echo.Context) error {
+func (s *Server) publicBackingAudio(c *echo.Context) error {
 	row, err := s.publicRow(c)
 	if err != nil {
 		return err
@@ -162,12 +162,12 @@ func (s *Server) publicBackingAudio(c echo.Context) error {
 	if err != nil || t.Filename == "" || t.SongID != row.ID || !t.Published {
 		return echo.NewHTTPError(http.StatusNotFound, "no backing track")
 	}
-	return c.File(filepath.Join(s.backingDir, t.Filename))
+	return serveFile(c, filepath.Join(s.backingDir, t.Filename))
 }
 
 // publicVideoFile serves a song's video memo for a shared link, only if the clip
 // belongs to that song (range-enabled via c.File, so seeking works).
-func (s *Server) publicVideoFile(c echo.Context) error {
+func (s *Server) publicVideoFile(c *echo.Context) error {
 	row, err := s.publicRow(c)
 	if err != nil {
 		return err
@@ -180,16 +180,16 @@ func (s *Server) publicVideoFile(c echo.Context) error {
 	if err != nil || v.Filename == "" || v.SongID != row.ID {
 		return echo.NewHTTPError(http.StatusNotFound, "no video")
 	}
-	return c.File(filepath.Join(s.backingDir, v.Filename))
+	return serveFile(c, filepath.Join(s.backingDir, v.Filename))
 }
 
 // publicSoundfontInfo reports the global default soundfont (needed to render MIDI).
-func (s *Server) publicSoundfontInfo(c echo.Context) error {
+func (s *Server) publicSoundfontInfo(c *echo.Context) error {
 	sel := s.selectedSoundfont()
 	return c.JSON(http.StatusOK, map[string]any{"present": sel != "", "selected": sel})
 }
 
 // publicSoundfontFile serves the global soundfont bytes by name.
-func (s *Server) publicSoundfontFile(c echo.Context) error {
+func (s *Server) publicSoundfontFile(c *echo.Context) error {
 	return s.serveSoundfont(c, c.Param("name"))
 }

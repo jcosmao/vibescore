@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 )
 
 // Global channel presets: a named bundle of instrument + effects (cross-font
@@ -48,13 +48,13 @@ func (s *Server) saveChPresets(list []chPreset) error {
 	return os.WriteFile(s.chPresetPath(), b, 0o600)
 }
 
-func (s *Server) listChannelPresets(c echo.Context) error {
+func (s *Server) listChannelPresets(c *echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"presets": s.loadChPresets()})
 }
 
 // saveChannelPreset upserts one preset: with a known id it updates in place,
 // otherwise it creates a new entry.
-func (s *Server) saveChannelPreset(c echo.Context) error {
+func (s *Server) saveChannelPreset(c *echo.Context) error {
 	if s.soundfontDir == "" {
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "storage not configured")
 	}
@@ -101,7 +101,7 @@ func (s *Server) saveChannelPreset(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"presets": s.loadChPresets()})
 }
 
-func (s *Server) deleteChannelPreset(c echo.Context) error {
+func (s *Server) deleteChannelPreset(c *echo.Context) error {
 	id := c.Param("id")
 	list := s.loadChPresets()
 	kept := list[:0]

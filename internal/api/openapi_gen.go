@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 )
 
 // buildOpenAPISpec generates an OpenAPI 3 document from Echo's live route table,
@@ -18,7 +18,7 @@ import (
 // reference of what exists, not exhaustive schemas.
 func buildOpenAPISpec(e *echo.Echo) []byte {
 	paths := map[string]map[string]any{}
-	for _, r := range e.Routes() {
+	for _, r := range e.Router().Routes() {
 		if !strings.HasPrefix(r.Path, "/api") {
 			continue
 		}

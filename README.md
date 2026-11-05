@@ -93,7 +93,7 @@ with underscores where noted; `--help` lists them all.
 | `--soundfont-dir` (`SOUNDFONT_DIR`) | `<db dir>/soundfonts` | uploaded `.sf2`/`.sf3` banks |
 | `--uploads-dir` (`UPLOADS_DIR`) | `<root>/_uploads` | where UI-uploaded scores land when the root is read-only |
 | `--mscore` (`MSCORE`) | — | MuseScore binary for `.mid` generation (empty disables it) |
-| `--max-upload` (`MAX_UPLOAD`) | `2G` | max request body size — raise it for large soundfonts |
+| `--max-upload` (`MAX_UPLOAD`) | `2G` | max request body size (bytes, or `K`/`M`/`G`/`T` suffix) — raise it for large soundfonts |
 | `--dev` | off | permissive CORS for the Vite dev server |
 
 Identity comes from a trusted SSO proxy in front of the app; the header names
@@ -102,6 +102,9 @@ and the group→role mapping are configurable:
 `--auth-groups-header` (`Remote-Groups`), `--auth-ro-group` / `--auth-rw-group`
 / `--auth-admin-group` (comma-separated, each also an env var) and
 `--auth-logout-url` for the link the UI redirects to.
+The client IP recorded in the audit log comes from `X-Forwarded-For`, but only
+hops appended by trusted proxies (loopback, link-local, private ranges) count,
+so a client cannot spoof it by sending the header itself.
 
 ### Docker
 

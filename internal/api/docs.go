@@ -4,7 +4,7 @@ import (
 	_ "embed"
 	"net/http"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 )
 
 // redocJS is the Redoc standalone bundle, vendored and served from our own origin
@@ -30,17 +30,17 @@ const docsHTML = `<!doctype html>
 
 // getOpenAPISpec serves the OpenAPI document generated from the live route table
 // (see buildOpenAPISpec, set in Register).
-func (s *Server) getOpenAPISpec(c echo.Context) error {
+func (s *Server) getOpenAPISpec(c *echo.Context) error {
 	return c.Blob(http.StatusOK, "application/json; charset=utf-8", s.openapi)
 }
 
 // getDocs serves the Redoc documentation viewer for the API.
-func (s *Server) getDocs(c echo.Context) error {
+func (s *Server) getDocs(c *echo.Context) error {
 	return c.HTML(http.StatusOK, docsHTML)
 }
 
 // getRedocJS serves the vendored Redoc bundle (referenced by the docs page).
-func (s *Server) getRedocJS(c echo.Context) error {
+func (s *Server) getRedocJS(c *echo.Context) error {
 	c.Response().Header().Set("Cache-Control", "public, max-age=86400")
 	return c.Blob(http.StatusOK, "application/javascript; charset=utf-8", redocJS)
 }

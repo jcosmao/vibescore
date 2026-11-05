@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/binary"
-	"errors"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -15,7 +14,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	"vibescore/internal/store"
 )
@@ -69,13 +68,11 @@ func uploadBackingBody(t *testing.T, s *Server, songID int64, filename string, b
 	req.Header.Set(echo.HeaderContentType, mw.FormDataContentType())
 	rec := httptest.NewRecorder()
 	c := echo.New().NewContext(req, rec)
-	c.SetParamNames("id")
-	c.SetParamValues(strconv.FormatInt(songID, 10))
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: strconv.FormatInt(songID, 10)}})
 
 	if err := s.addBackingTrack(c); err != nil {
-		var he *echo.HTTPError
-		if errors.As(err, &he) {
-			return he.Code
+		if code := echo.StatusCode(err); code != 0 {
+			return code
 		}
 		t.Fatalf("unexpected error type: %v", err)
 	}

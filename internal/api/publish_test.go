@@ -2,7 +2,6 @@ package api
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	"vibescore/internal/store"
 )
@@ -29,7 +28,7 @@ func newAuthTestServer(t *testing.T) (*Server, int64) {
 }
 
 // ctxAs builds a request context for one caller. group "" means anonymous.
-func ctxAs(s *Server, user, group string, req *http.Request, rec *httptest.ResponseRecorder) echo.Context {
+func ctxAs(s *Server, user, group string, req *http.Request, rec *httptest.ResponseRecorder) *echo.Context {
 	c := echo.New().NewContext(req, rec)
 	if user != "" {
 		req.Header.Set("Remote-User", user)
@@ -80,12 +79,10 @@ func TestBackingTrackAudioHidesDrafts(t *testing.T) {
 	status := func(user, group string) int {
 		rec := httptest.NewRecorder()
 		c := ctxAs(s, user, group, httptest.NewRequest(http.MethodGet, "/", nil), rec)
-		c.SetParamNames("id", "tid")
-		c.SetParamValues(strconv.FormatInt(songID, 10), strconv.FormatInt(tid, 10))
+		c.SetPathValues(echo.PathValues{{Name: "id", Value: strconv.FormatInt(songID, 10)}, {Name: "tid", Value: strconv.FormatInt(tid, 10)}})
 		err := s.getBackingTrackAudio(c)
-		var he *echo.HTTPError
-		if errors.As(err, &he) {
-			return he.Code
+		if code := echo.StatusCode(err); code != 0 {
+			return code
 		}
 		if err != nil {
 			t.Fatalf("unexpected error type: %v", err)
@@ -130,8 +127,7 @@ func TestPostPublishSong(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	c := ctxAs(s, "boss", "admins", httptest.NewRequest(http.MethodPost, "/", nil), rec)
-	c.SetParamNames("id")
-	c.SetParamValues(strconv.FormatInt(songID, 10))
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: strconv.FormatInt(songID, 10)}})
 	if err := s.postPublishSong(c); err != nil {
 		t.Fatalf("postPublishSong: %v", err)
 	}
@@ -180,12 +176,10 @@ func TestSetTrackPublishedIsAdminOnly(t *testing.T) {
 		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 		rec := httptest.NewRecorder()
 		c := ctxAs(s, user, group, req, rec)
-		c.SetParamNames("id", "tid")
-		c.SetParamValues(strconv.FormatInt(songID, 10), strconv.FormatInt(tid, 10))
+		c.SetPathValues(echo.PathValues{{Name: "id", Value: strconv.FormatInt(songID, 10)}, {Name: "tid", Value: strconv.FormatInt(tid, 10)}})
 		err := s.updateBackingTrack(c)
-		var he *echo.HTTPError
-		if errors.As(err, &he) {
-			return he.Code
+		if code := echo.StatusCode(err); code != 0 {
+			return code
 		}
 		if err != nil {
 			t.Fatalf("unexpected error type: %v", err)
@@ -227,8 +221,7 @@ func TestPublishKeepsLevelsPersonal(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	c := ctxAs(s, "boss", "admins", httptest.NewRequest(http.MethodPost, "/", nil), rec)
-	c.SetParamNames("id")
-	c.SetParamValues(strconv.FormatInt(songID, 10))
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: strconv.FormatInt(songID, 10)}})
 	if err := s.postPublishSong(c); err != nil {
 		t.Fatalf("postPublishSong: %v", err)
 	}

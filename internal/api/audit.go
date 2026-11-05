@@ -1,12 +1,11 @@
 package api
 
 import (
-	"errors"
 	"net/http"
 	"strconv"
 	"time"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	"vibescore/internal/store"
 )
@@ -16,21 +15,13 @@ import (
 // noise. Runs after authMiddleware so the resolved identity is available.
 func (s *Server) auditMiddleware() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
+		return func(c *echo.Context) error {
 			err := next(c)
 			switch c.Request().Method {
 			case http.MethodGet, http.MethodHead, http.MethodOptions:
 				return err
 			}
-			status := c.Response().Status
-			if err != nil {
-				var he *echo.HTTPError
-				if errors.As(err, &he) {
-					status = he.Code
-				} else {
-					status = http.StatusInternalServerError
-				}
-			}
+			_, status := echo.ResolveResponseStatus(c.Response(), err)
 			id := identityFromCtx(c)
 			user := id.User
 			if user == "" {
@@ -53,7 +44,7 @@ func (s *Server) auditMiddleware() echo.MiddlewareFunc {
 // auth middleware waves all GETs through). An optional `user` query param filters
 // to one user; the distinct user list is returned alongside so the UI can offer
 // a filter dropdown.
-func (s *Server) getAuditLog(c echo.Context) error {
+func (s *Server) getAuditLog(c *echo.Context) error {
 	if !s.auth.canAdmin(identityFromCtx(c).Role) {
 		return echo.NewHTTPError(http.StatusForbidden, "admin access required")
 	}
@@ -73,7 +64,7 @@ func (s *Server) getAuditLog(c echo.Context) error {
 
 // downloadAuditLog streams the full audit trail (optionally one user's) as a JSON
 // file attachment. Admin only.
-func (s *Server) downloadAuditLog(c echo.Context) error {
+func (s *Server) downloadAuditLog(c *echo.Context) error {
 	if !s.auth.canAdmin(identityFromCtx(c).Role) {
 		return echo.NewHTTPError(http.StatusForbidden, "admin access required")
 	}

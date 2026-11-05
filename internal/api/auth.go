@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 )
 
 // Role is a coarse access level derived from the SSO proxy's group header.
@@ -123,7 +123,7 @@ func intersects(have, want []string) bool {
 
 // identityFromCtx returns the identity stored by the middleware, defaulting to
 // admin (the disabled-auth case, where the middleware grants full access).
-func identityFromCtx(c echo.Context) identity {
+func identityFromCtx(c *echo.Context) identity {
 	if v, ok := c.Get(identityKey).(identity); ok {
 		return v
 	}
@@ -138,7 +138,7 @@ func identityFromCtx(c echo.Context) identity {
 // generation so a reader can play a song).
 func (a AuthConfig) authMiddleware(adminPaths, roPaths map[string]bool) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
+		return func(c *echo.Context) error {
 			id := identity{Role: RoleAdmin} // disabled auth -> full access
 			if a.Enabled() {
 				id = a.resolve(c.Request())
@@ -164,7 +164,7 @@ func (a AuthConfig) authMiddleware(adminPaths, roPaths map[string]bool) echo.Mid
 }
 
 // getMe reports the caller's identity and role to the SPA. Always readable.
-func (s *Server) getMe(c echo.Context) error {
+func (s *Server) getMe(c *echo.Context) error {
 	id := identityFromCtx(c)
 	return c.JSON(http.StatusOK, map[string]any{
 		"enabled":    s.auth.Enabled(),
