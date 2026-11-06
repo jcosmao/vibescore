@@ -131,7 +131,8 @@ export function useChordTiles(getKey) {
     return new Map()
   })
 
-  // Inline style for one chord tile: solid background + auto-contrast text.
+  // Inline style for one chord tile: solid fill + auto-contrast text at night,
+  // pastel fill + coloured text and frame by day.
   // `lit` marks the chord currently sounding — the tile shifts on top of the red
   // frame the grid already draws, so the eye lands on it without having to read
   // the outline. The contrast pass below runs on the shifted colour too, so a
@@ -156,25 +157,34 @@ export function useChordTiles(getKey) {
     }
     let rgb = hexToRgb(degHex.value[i])
     if (chordIsMinor(name)) rgb = darkenMinor(rgb) // minor = deeper, more saturated hue
+    // Day: a pale tint of the degree colour, with the name and a frame in the
+    // full colour (the light palette is saturated and dark enough for text).
+    // Solid fills read as heavy blocks on the light page. The sounding chord
+    // gets a deeper tint.
+    if (!isDarkTheme.value) {
+      const tint = (a) => rgb.map((v) => Math.round(255 - (255 - v) * a))
+      const bg = tint(lit ? 0.32 : 0.14)
+      const c = `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`
+      return {
+        background: `rgb(${bg[0]}, ${bg[1]}, ${bg[2]})`,
+        color: c,
+        boxShadow: `inset 0 0 0 1.5px rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${lit ? 0.9 : 0.55})`,
+      }
+    }
     // Night wants black text on every tile: lift a too-dark tile (deep minors
     // like violet/blue) above the readable floor so black keeps contrast.
-    if (isDarkTheme.value) rgb = liftLum(rgb, 0.16)
+    rgb = liftLum(rgb, 0.16)
     // Which way "lit" moves depends on the text this tile is about to carry, so
     // resolve that on the base colour first (the rule below, unchanged), then
     // push the tile the other way.
     if (lit) {
       const baseL = relLum(rgb)
-      const textIsLight = isDarkTheme.value ? baseL < 0.13 : baseL <= 0.55
+      const textIsLight = baseL < 0.13
       rgb = litTile(rgb, textIsLight)
     }
     const L = relLum(rgb)
-    // Text colour is biased to the THEME so the names read consistently, flipping
-    // to the opposite only when the tile would make the default unreadable:
-    //   night → black by default, white only on a very dark tile;
-    //   day   → white by default, black only on a very light tile.
-    const fg = isDarkTheme.value
-      ? (L < 0.13 ? '#f5f0e7' : '#141310')
-      : (L > 0.55 ? '#141310' : '#f5f0e7')
+    // Black text by default, white only on a very dark tile.
+    const fg = L < 0.13 ? '#f5f0e7' : '#141310'
     return { background: `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`, color: fg }
   }
 
