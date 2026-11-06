@@ -143,7 +143,7 @@ const songLink = computed(() => {
   background: var(--card); color: var(--fg); cursor: pointer;
 }
 .mrbtn svg { width: 16px; height: 16px; display: block; flex: none; }
-.mrbtn.on { color: #e2555a; border-color: #e2555a; }
+.mrbtn.on { color: var(--danger); border-color: var(--danger); }
 .mrvol { flex: none; width: 96px; }
 .mrseek { flex: 1 1 auto; min-width: 100px; accent-color: var(--accent); }
 @media (max-width: 640px) {

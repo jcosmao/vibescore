@@ -1789,7 +1789,7 @@ function tokenizeRow(row) {
 .playthis {
   display: inline-flex; align-items: center; gap: 8px;
   padding: 8px 16px; font-size: 14px; font-weight: 600; cursor: pointer;
-  color: #1a1a1a; background: var(--accent); border: none; border-radius: 8px;
+  color: var(--on-accent); background: var(--accent); border: none; border-radius: 8px;
 }
 .playthis svg { width: 16px; height: 16px; display: block; }
 .playthis:hover { filter: brightness(1.08); }
@@ -1805,7 +1805,7 @@ function tokenizeRow(row) {
   width: 28px; height: 26px; border: 1px solid var(--border); border-radius: 6px; background: var(--card);
   color: var(--fg); cursor: pointer; }
 .masterrow .mrbtn svg { width: 16px; height: 16px; display: block; flex: none; }
-.masterrow .mrbtn.on { color: #e2555a; border-color: #e2555a; }
+.masterrow .mrbtn.on { color: var(--danger); border-color: var(--danger); }
 .masterrow .mrvol { flex: none; width: 96px; }
 .masterrow .mrseek { flex: 1 1 auto; min-width: 120px; accent-color: var(--accent); }
 .masterrow .mrseek-wave { flex: 1 1 auto; min-width: 120px; }
@@ -1813,7 +1813,7 @@ function tokenizeRow(row) {
    the viewport bottom, so a top line appearing/disappearing never moves the
    play row (which sits at the bottom) under a finger. */
 .sfnote { flex-basis: 100%; order: -1; font-size: 12px; color: var(--muted); padding-bottom: 2px; display: flex; flex-wrap: wrap; gap: 6px; }
-.sfnote .sferr { color: #e2555a; }
+.sfnote .sferr { color: var(--danger); }
 
 /* admin "defaults…" opener in the panel titles */
 .dp-open { margin-left: 10px; font-size: 11px; padding: 2px 9px; border-radius: 999px; cursor: pointer;
@@ -1822,7 +1822,7 @@ function tokenizeRow(row) {
 .dp-open.on { color: var(--accent); border-color: var(--accent); }
 .dp-req { margin-left: 8px; font-size: 11px; padding: 2px 9px; border-radius: 999px;
   border: 1px solid var(--accent); color: var(--accent); text-decoration: none; vertical-align: middle; }
-.dp-req:hover { background: var(--accent); color: #1a1a1a; }
+.dp-req:hover { background: var(--accent); color: var(--on-accent); }
 
 /* metronome settings (docked above the bar, .secstrip layout) */
 /* master EQ strip (docked above the bar, .secstrip layout) */
@@ -1830,7 +1830,7 @@ function tokenizeRow(row) {
 .eqrow .eqband b { font-size: 10px; font-weight: 500; }
 .eqrow .eqband.off { opacity: 0.45; }
 .eqrow .eqon { padding: 2px 9px; font-size: 12px; }
-.eqrow .eqon.on { background: var(--accent); color: #1a1a1a; border-color: var(--accent); font-weight: 600; }
+.eqrow .eqon.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
 .masterrow .eqlive { color: var(--accent); }
 /* draft/published marker on a stem row; always present (even blank) so the
    grid columns stay aligned from row to row */
@@ -2131,7 +2131,7 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .playbar .segtoggle, .playthis-bar .segtoggle { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
 .playbar .segtoggle button, .playthis-bar .segtoggle button { border: none; border-radius: 0; padding: 5px 11px; color: var(--muted); background: transparent; }
 .playbar .segtoggle button + button, .playthis-bar .segtoggle button + button { border-left: 1px solid var(--border); }
-.playbar .segtoggle button.on, .playthis-bar .segtoggle button.on { background: var(--accent); color: #1a1a1a; font-weight: 600; }
+.playbar .segtoggle button.on, .playthis-bar .segtoggle button.on { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .playbar .segtoggle button:disabled, .playthis-bar .segtoggle button:disabled { color: var(--muted); opacity: 0.4; cursor: not-allowed; }
 /* active segment tinted by what it selects (source / view) */
 .playbar .seg-src button.on { background: var(--modec, var(--accent)); color: #14161a; }
@@ -2141,7 +2141,7 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .readstrip { border: 1px solid var(--border); border-radius: 8px; margin: -4px 0 12px; }
 .playbar .help { margin-left: 2px; }
 .playbar .savemix { padding: 4px 10px; font-size: 12px; border-radius: 7px; color: var(--muted); }
-.playbar .savemix.dirty { background: var(--accent); color: #1a1a1a; border-color: var(--accent); font-weight: 600; }
+.playbar .savemix.dirty { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
 .playbar label { display: flex; align-items: center; gap: 5px; }
 /* the ⋯ more button is phone-only (see the @media block) */
 .playbar .morebtn { display: none; }
@@ -2222,7 +2222,7 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .loadtrack.disabled { opacity: .4; cursor: not-allowed; }
 /* add-track file-input styled as a bar icon button (it's a <label>, not an atom,
    so it needs the icon-button rules the shared atoms carry themselves) */
-.midi-err { color: #e2555a; font-size: 12px; }
+.midi-err { color: var(--danger); font-size: 12px; }
 /* on/off toggle button (humanizer) */
 .toggle { padding: 3px 10px; border: 1px solid var(--border); background: var(--bg); color: var(--muted); border-radius: 7px; cursor: pointer; font-size: 12px; }
 .toggle.on { border-color: var(--accent); color: var(--accent); }
@@ -2230,7 +2230,7 @@ h3.fold.open .caret { transform: rotate(90deg); }
 /* compact icon button (trashbin remove) */
 .iconbtn { padding: 3px 8px; border: 1px solid var(--border); background: var(--bg); border-radius: 7px; cursor: pointer; font-size: 14px; line-height: 1; }
 .iconbtn:hover:not(:disabled) { background: var(--border); }
-.iconbtn.danger:hover:not(:disabled) { border-color: #e2555a; }
+.iconbtn.danger:hover:not(:disabled) { border-color: var(--danger); }
 .iconbtn:disabled { opacity: .4; cursor: not-allowed; }
 /* colour | M | S | VU | instrument | octave | volume | pan | reverb | chorus */
 /* channel rows stay compact; the pedalboard row (.fxrow) takes the full panel width */
@@ -2251,7 +2251,7 @@ h3.fold.open .caret { transform: rotate(90deg); }
 .midi-mixer .fxpresets { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .midi-mixer .fxpresets .fxpsel { max-width: 150px; background: var(--bg); color: var(--fg);
   border: 1px solid var(--border); border-radius: 6px; padding: 2px 5px; font-size: 12px; }
-.midi-mixer .fxpresets .del:hover:not(:disabled) { color: #e2555a; border-color: #e2555a; }
+.midi-mixer .fxpresets .del:hover:not(:disabled) { color: var(--danger); border-color: var(--danger); }
 /* colored track-name pill + drag grip, like the backing stems */
 .midi-mixer .grip { cursor: grab; color: var(--muted); user-select: none; text-align: center; font-size: 13px; }
 .midi-mixer .grip:active { cursor: grabbing; }
@@ -2294,7 +2294,7 @@ h3.fold.open .caret { transform: rotate(90deg); }
   border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
 .midi-mixer .ovr-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 110px; }
 .midi-mixer .ovr-del { border: none; background: none; color: var(--accent); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 1px; opacity: .7; }
-.midi-mixer .ovr-del:hover { opacity: 1; color: #e2555a; }
+.midi-mixer .ovr-del:hover { opacity: 1; color: var(--danger); }
 .midi-mixer .ovr-del:disabled { opacity: .3; cursor: default; }
 /* audio-override picker modal */
 .ovr-modal { position: fixed; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center;

@@ -44,5 +44,5 @@ function cancel() { closeDialog(d.value.kind === 'prompt' ? null : d.value.kind 
   padding: 6px 8px; font-size: 14px; }
 .dlg-in:focus { outline: none; border-color: var(--accent); }
 .dlg-btns { display: flex; justify-content: flex-end; gap: 8px; }
-.dlg-ok { background: var(--accent); color: #1a1a1a; border-color: var(--accent); font-weight: 600; }
+.dlg-ok { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
 </style>

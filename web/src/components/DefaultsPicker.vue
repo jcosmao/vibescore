@@ -124,8 +124,8 @@ function hasMine() { return versions.value.some((v) => v.user === auth.user) }
 .dp-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
 .dp-tabs button { font-size: 12px; padding: 4px 12px; border-radius: 999px; cursor: pointer;
   border: 1px solid var(--border); background: var(--bg); color: var(--muted); }
-.dp-tabs button.on { background: var(--accent); border-color: var(--accent); color: #1a1a1a; font-weight: 600; }
-.dp-err { color: #e2555a; margin-bottom: 8px; }
+.dp-tabs button.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.dp-err { color: var(--danger); margin-bottom: 8px; }
 .dp-pad { padding: 6px 2px; }
 .dp-row { display: flex; align-items: flex-start; gap: 10px; padding: 7px 4px;
   border-top: 1px solid var(--border); }
@@ -137,9 +137,9 @@ function hasMine() { return versions.value.some((v) => v.user === auth.user) }
   padding: 6px 8px; font-size: 11px; line-height: 1.35; white-space: pre-wrap; word-break: break-all; }
 .dp-apply { flex: none; font-size: 12px; padding: 4px 10px; border-radius: 7px; cursor: pointer;
   border: 1px solid var(--accent); background: none; color: var(--accent); }
-.dp-apply:hover:not(:disabled) { background: var(--accent); color: #1a1a1a; }
+.dp-apply:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
 .dp-foot { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 4px; }
 .dp-reset { font-size: 12px; padding: 4px 10px; border-radius: 7px; cursor: pointer;
   border: 1px solid var(--border); background: none; color: var(--muted); }
-.dp-reset:hover { color: #e2555a; border-color: #e2555a; }
+.dp-reset:hover { color: var(--danger); border-color: var(--danger); }
 </style>

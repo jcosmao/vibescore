@@ -6,6 +6,7 @@ import SongView from './views/SongView.vue'
 import PublicSongView from './views/PublicSongView.vue'
 import MidiTest from './views/MidiTest.vue'
 import ConfigView from './views/ConfigView.vue'
+import '@fontsource-variable/inter'
 import './style.css'
 
 const router = createRouter({

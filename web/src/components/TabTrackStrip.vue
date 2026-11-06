@@ -184,7 +184,7 @@ function togglePanel(name) {
 .tag.on { color: var(--fg); border-color: var(--c); background: color-mix(in srgb, var(--c) 14%, var(--card)); }
 .tag .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); opacity: 0.5; }
 .tag.on .dot { opacity: 1; }
-.taberr { color: #e2555a; }
+.taberr { color: var(--danger); }
 /* legend toggles: right-aligned in the strip, each opens its own panel below it */
 .legends { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 .lgbtn { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; font-size: 12px;

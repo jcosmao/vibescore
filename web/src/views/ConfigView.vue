@@ -273,8 +273,8 @@ onUnmounted(() => poll && clearInterval(poll))
 .audit td { padding: 3px 8px 3px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 45%, transparent); vertical-align: top; }
 .audit .nowrap { white-space: nowrap; }
 .audit .pathcell { font-family: ui-monospace, monospace; word-break: break-all; }
-.audit tr.err td { color: #e2555a; }
-.config .btn.danger:hover { border-color: #e2555a; color: #e2555a; }
+.audit tr.err td { color: var(--danger); }
+.config .btn.danger:hover { border-color: var(--danger); color: var(--danger); }
 .config .btn.sm { padding: 3px 10px; font-size: 12px; }
 /* soundfont library list */
 .sflist { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 13px; }
@@ -286,11 +286,11 @@ onUnmounted(() => poll && clearInterval(poll))
 .config .chk { display: flex; align-items: center; gap: 7px; margin-top: 10px; font-size: 13px; color: var(--muted); cursor: pointer; }
 .config .jobs { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-direction: column; gap: 4px; }
 .config .jobs li { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-.config .jobs li.error { color: #e2555a; }
+.config .jobs li.error { color: var(--danger); }
 .config .jobs .st { color: var(--muted); }
 .reqtable { border-collapse: collapse; font-size: 13px; }
 .reqtable td { padding: 5px 14px 5px 0; border-bottom: 1px solid var(--border); }
 .rq-user { font-weight: 600; color: var(--accent); }
 .rq-listen { text-decoration: none; display: inline-block; }
-.rq-reject { color: #e2555a; }
+.rq-reject { color: var(--danger); }
 </style>

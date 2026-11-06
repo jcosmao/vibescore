@@ -98,7 +98,7 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
 .ico svg { width: 18px; height: 18px; display: block; }
 .qbadge { position: absolute; top: -2px; right: -2px; min-width: 15px; height: 15px; padding: 0 3px;
   font-size: 10px; line-height: 15px; text-align: center; border-radius: 8px;
-  background: var(--accent); color: #1a1a1a; font-weight: 700; }
+  background: var(--accent); color: var(--on-accent); font-weight: 700; }
 .queue-pop { z-index: 60; width: 300px; /* position set inline (fixed, anchored to the button) */
   max-height: 60vh; overflow-y: auto; padding: 8px;
   background: var(--card); border: 1px solid var(--border); border-radius: 10px;
@@ -122,5 +122,5 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
 .qartist { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qitem.current .qname { color: var(--accent); font-weight: 600; }
 .qdel { flex: none; background: none; border: none; color: var(--muted); font-size: 16px; cursor: pointer; padding: 0 4px; }
-.qdel:hover { color: #e2555a; }
+.qdel:hover { color: var(--danger); }
 </style>

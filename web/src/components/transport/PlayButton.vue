@@ -22,7 +22,7 @@ defineEmits(['click'])
 .play {
   width: 48px; height: 48px; min-width: 48px; padding: 0; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center;
-  background: var(--accent); color: #1a1a1a; font-weight: 600; border: none; cursor: pointer;
+  background: var(--accent); color: var(--on-accent); font-weight: 600; border: none; cursor: pointer;
   transition: filter .12s;
 }
 .play:hover:not(:disabled) { filter: brightness(1.08); }

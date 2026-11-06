@@ -139,7 +139,7 @@ function onKey(e) { if (e.key === 'Escape') closeCinema() }
 .caret.open { transform: rotate(90deg); }
 .count { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 10px; padding: 0 6px; }
 .vbody { padding: 4px 0 0; }
-.verr { color: #e2555a; font-size: 12px; }
+.verr { color: var(--danger); font-size: 12px; }
 .vlist { list-style: none; padding: 0; margin: 0 0 8px; display: flex; flex-direction: column; gap: 4px; }
 .vlist li { display: flex; align-items: center; gap: 8px; }
 .vplay { display: inline-flex; align-items: center; justify-content: center; flex: none;
@@ -153,7 +153,7 @@ function onKey(e) { if (e.key === 'Escape') closeCinema() }
 .vname-edit { font-size: 13px; padding: 2px 5px; }
 .vby { flex: none; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vbtn { background: none; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); cursor: pointer; padding: 1px 7px; }
-.vbtn.del:hover { color: #e2555a; border-color: #e2555a; }
+.vbtn.del:hover { color: var(--danger); border-color: var(--danger); }
 .vupload { display: inline-block; padding: 5px 12px; border: 1px dashed var(--border); border-radius: 6px;
   cursor: pointer; font-size: 13px; color: var(--muted); }
 .vupload.busy { opacity: .6; pointer-events: none; }

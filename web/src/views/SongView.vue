@@ -317,8 +317,8 @@ async function rejectPreview() {
 .pb-actions button { font-size: 12px; padding: 4px 10px; border-radius: 7px; cursor: pointer; border: 1px solid var(--border); background: var(--card); color: var(--fg); }
 .pb-accept { border-color: #10b981 !important; color: #10b981 !important; }
 .pb-accept:hover:not(:disabled) { background: #10b981 !important; color: #fff !important; }
-.pb-reject { border-color: #e2555a !important; color: #e2555a !important; }
-.pb-reject:hover:not(:disabled) { background: #e2555a !important; color: #fff !important; }
+.pb-reject { border-color: var(--danger) !important; color: var(--danger) !important; }
+.pb-reject:hover:not(:disabled) { background: var(--danger) !important; color: #fff !important; }
 .song-title { display: flex; align-items: center; gap: 12px; margin: 8px 0 0; }
 /* phone: let the title row wrap — overflowing past the viewport would widen
    the page layout and zoom the whole app out */
@@ -345,7 +345,7 @@ async function rejectPreview() {
 .share-url { width: 100%; font-size: 12px; padding: 5px 7px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
 .share-actions { display: flex; gap: 8px; margin-top: 10px; }
 .share-actions button { padding: 4px 10px; font-size: 13px; cursor: pointer; }
-.share-actions .danger { color: #e2555a; }
+.share-actions .danger { color: var(--danger); }
 
 /* reaches SongNote: its root element is .note-panel */
 .note-panel {

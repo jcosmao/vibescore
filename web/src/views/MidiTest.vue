@@ -273,12 +273,12 @@ h2 { color: var(--accent); }
 .btn.busy { opacity: 0.6; pointer-events: none; }
 .chk { font-size: 13px; }
 .link { background: none; border: none; cursor: pointer; }
-.link.danger { color: #e2555a; }
+.link.danger { color: var(--danger); }
 .jobs { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .jobs li { display: flex; align-items: center; gap: 8px; }
-.jobs li.error { color: #e2555a; }
+.jobs li.error { color: var(--danger); }
 .jobs .st { color: var(--muted); }
-.err { color: #e2555a; background: var(--bg); border: 1px solid var(--border); padding: 8px; white-space: pre-wrap; font-size: 12px; }
+.err { color: var(--danger); background: var(--bg); border: 1px solid var(--border); padding: 8px; white-space: pre-wrap; font-size: 12px; }
 .kbd { display: flex; gap: 2px; margin-top: 12px; }
 .key { width: 42px; height: 90px; border: 1px solid var(--border); background: #f6f6f6; color: #333;
   border-radius: 0 0 5px 5px; cursor: pointer; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; font-size: 11px; }

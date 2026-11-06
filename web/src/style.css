@@ -1,13 +1,17 @@
 :root {
-  --bg: #16181d;
-  --fg: #e7e7e7;
-  --muted: #8b909a;
-  --accent: #e0a020;
-  --card: #1e2128;
-  --border: #2a2e36;
+  /* Theme v2 (B3): warm neutral grays pulled toward the amber logo, flat. */
+  --bg: #121110;
+  --fg: #eeece8;
+  --muted: #928d85;
+  --accent: #ffb224;
+  --card: #1a1917;
+  --border: #2a2825;
+  --danger: #f2555a;
+  --on-accent: #14110a; /* text drawn on an accent fill, both themes */
   /* native controls (scrollbars, pickers, selects) render dark */
   color-scheme: dark;
-  --track: #24262c; /* unused part of a slider track */
+  accent-color: var(--accent); /* checkboxes, radios, native ranges */
+  --track: #282623; /* unused part of a slider track */
   /* app-header height — sticky elements (playbar) park just below it */
   --header-h: 63px;
   /* scale-degree colours I..VII — Gruvbox Material flavour, a touch lighter, on
@@ -22,20 +26,20 @@
   --deg-6: #a9c46b; /* VII green  */
   /* text drawn ON a degree colour (tab note dots): the degree hues are light
      pastels here, so the label is the dark page ground */
-  --dot-ink: #16181d;
+  --dot-ink: #121110;
 }
-/* Light theme: bright warm paper, golden accent (not the muddy brown the dark
-   gold used to darken into), and vivid degree colours so the sheet doesn't
-   look washed out. */
+/* Light theme: warm off-white, golden accent, and vivid degree colours so the
+   sheet doesn't look washed out. */
 :root[data-theme='light'] {
-  --bg: #f4f1ea;
-  --fg: #2a2721;
-  --muted: #6e6759;
-  --accent: #c8860a;
-  --card: #fdfbf6;
-  --border: #ddd5c3;
+  --bg: #f8f7f4;
+  --fg: #1a1815;
+  --muted: #6b665d;
+  --accent: #e89a00;
+  --card: #ffffff;
+  --border: #e6e3dc;
+  --danger: #d93d42;
   color-scheme: light;
-  --track: #d8d2c2;
+  --track: #e9e6df;
   /* saturated degree colours tuned for the light paper */
   --deg-0: #e03131; /* I   red    — tonic */
   --deg-1: #2f9e44;
@@ -45,7 +49,7 @@
   --deg-5: #d6336c;
   --deg-6: #099268;
   /* the light theme's degree hues are saturated and dark — label goes pale */
-  --dot-ink: #fdfbf6;
+  --dot-ink: #ffffff;
 }
 /* SMuFL music font for the tab's rhythm lane and articulations (Steinberg,
    OFL, see assets/bravura-LICENSE.txt). Shipped unmodified: the OFL reserves
@@ -64,12 +68,13 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body {
-  font-family: system-ui, sans-serif;
+  font-family: 'Inter Variable', system-ui, sans-serif;
   background: var(--bg);
   color: var(--fg);
   transition: background 0.15s, color 0.15s;
 }
 a { color: inherit; text-decoration: none; }
+h1, h2, h3 { font-weight: 600; letter-spacing: -0.02em; }
 
 .app-header {
   padding: 14px 24px;
@@ -91,7 +96,7 @@ main { padding: 24px; width: 95%; margin: 0 auto; }
 .pill {
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-radius: 6px;
   padding: 4px 12px;
   font-size: 13px;
   color: var(--muted);
@@ -238,9 +243,9 @@ input[type='range']:disabled { opacity: 0.45; cursor: default; }
   color: var(--fg); cursor: pointer; font-size: 12px;
 }
 .tag-pill:hover { border-color: var(--accent); }
-.tag-pill.on { background: var(--accent); border-color: var(--accent); color: #1a1a1a; }
+.tag-pill.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .tag-pill .tp-count { color: var(--muted); font-variant-numeric: tabular-nums; }
-.tag-pill.on .tp-count { color: #1a1a1a; opacity: .7; }
+.tag-pill.on .tp-count { color: var(--on-accent); opacity: .7; }
 
 /* per-row tags column: chips + inline add */
 .col-tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; cursor: default; }
@@ -249,7 +254,7 @@ input[type='range']:disabled { opacity: 0.45; cursor: default; }
   border: 1px solid var(--border); border-radius: 10px; font-size: 11px; color: var(--muted);
 }
 .stag-x { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1; padding: 0 2px; }
-.stag-x:hover { color: #e2555a; }
+.stag-x:hover { color: var(--danger); }
 .stag-add { width: 20px; height: 20px; border: 1px dashed var(--border); border-radius: 50%;
   background: none; color: var(--muted); cursor: pointer; line-height: 1; padding: 0; }
 .stag-add:hover { border-color: var(--accent); color: var(--accent); }
