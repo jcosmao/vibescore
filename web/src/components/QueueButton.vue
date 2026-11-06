@@ -6,7 +6,7 @@
 // in the background without leaving the current page.
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { queue, queueIndex, playQueueAt, removeFromQueue, moveInQueue, clearQueue, player } from '../player.js'
+import { queue, queueIndex, playQueueAt, removeFromQueue, moveInQueue, clearQueue } from '../player.js'
 
 const router = useRouter()
 // play the item and switch to its song sheet (the title click)
@@ -39,7 +39,7 @@ function toggle() {
 }
 
 function onDrop(to) { if (dragIdx.value != null) moveInQueue(dragIdx.value, to); dragIdx.value = null }
-function isCurrent(i) { return String(queue[i].id) === String(player.currentSongId) }
+function isCurrent(i) { return i === queueIndex.value }
 function onDocClick(e) {
   if (!open.value) return
   if ((root.value && root.value.contains(e.target)) || (pop.value && pop.value.contains(e.target))) return

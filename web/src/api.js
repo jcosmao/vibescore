@@ -389,9 +389,10 @@ export function fetchTab(id) {
 export function soundfontFileUrl(name) {
   return '/api/soundfont/file/' + encodeURIComponent(name)
 }
-export function soundfontInfo() {
+export function soundfontInfo(usage = false) {
   // { present, selected, files, tags: { name: [..] }, kinds: { name: 'gm'|'specific' } }
-  return getJSON('/api/soundfont/info', 'soundfont info failed')
+  // usage adds used: { name: count of saved mixes }, a scan of every mix server-side.
+  return getJSON('/api/soundfont/info' + (usage ? '?usage=1' : ''), 'soundfont info failed')
 }
 export function renameSoundfont(from, to) {
   presetCache.delete(from)

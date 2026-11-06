@@ -298,14 +298,7 @@ func parseDLSIns(r io.Reader) *sfPreset {
 // build the cross-font instrument picker). The name must be a listed file.
 func (s *Server) soundfontPresets(c *echo.Context) error {
 	name := c.Param("name")
-	ok := false
-	for _, f := range s.listSoundfonts() {
-		if f == name {
-			ok = true
-			break
-		}
-	}
-	if !ok {
+	if !s.isListedSoundfont(name) {
 		return echo.NewHTTPError(http.StatusNotFound, "no soundfont")
 	}
 	presets, err := parseSoundfontPresets(filepath.Join(s.soundfontDir, name))

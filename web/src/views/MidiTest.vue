@@ -43,7 +43,7 @@ function usageOf(f) {
 const sfJobs = ref([])
 let jobPoll = null
 async function refreshSf() {
-  try { const i = await soundfontInfo(); i.files = i.files || []; sf.value = i } catch { /* ignore */ }
+  try { const i = await soundfontInfo(true); i.files = i.files || []; sf.value = i } catch { /* ignore */ }
 }
 async function pollJobs() {
   try {

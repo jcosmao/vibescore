@@ -1,4 +1,4 @@
-import { reactive, computed, watch } from 'vue'
+import { reactive, computed, watch, ref } from 'vue'
 import { transposeSong } from './chordlib.js'
 import { getSong } from './api.js'
 import { usePlayback } from './usePlayback.js'
@@ -50,11 +50,19 @@ function loadQueue() { try { return JSON.parse(localStorage.getItem(QKEY) || '[]
 export const queue = reactive(loadQueue())
 function persistQueue() { try { localStorage.setItem(QKEY, JSON.stringify([...queue])) } catch { /* quota */ } }
 
-// index of the current song within the queue (−1 if the current song isn't queued)
-export const queueIndex = computed(() => queue.findIndex((q) => String(q.id) === String(player.currentSongId)))
+// Position last played from the queue. Kept explicitly because the same song can
+// be queued twice: looking it up by id would always find the first copy, so
+// auto-advance from the second one jumped back and looped.
+const queuePos = ref(-1)
+// index of the current song within the queue (-1 if the current song isn't queued)
+export const queueIndex = computed(() => {
+  const i = queuePos.value
+  if (i >= 0 && i < queue.length && String(queue[i].id) === String(player.currentSongId)) return i
+  return queue.findIndex((q) => String(q.id) === String(player.currentSongId))
+})
 
 // Append a song to the queue WITHOUT touching current playback. `s` is a song row
-// (id + metadata) or a {id,title,artist} lite ref. Skips exact duplicates in a row.
+// (id + metadata) or a {id,title,artist} lite ref.
 export function enqueue(s) {
   const id = s.id
   if (id == null) return
@@ -65,8 +73,9 @@ export function enqueue(s) {
 }
 export function removeFromQueue(i) {
   if (i < 0 || i >= queue.length) return
-  const wasCurrent = String(queue[i].id) === String(player.currentSongId)
+  const wasCurrent = i === queueIndex.value
   queue.splice(i, 1)
+  if (i < queuePos.value) queuePos.value--
   persistQueue()
   // removing the current song advances to what slid into its slot (spec)
   if (wasCurrent) { if (i < queue.length) playQueueAt(i); else pausePlayback() }
@@ -75,15 +84,23 @@ export function moveInQueue(from, to) {
   if (from === to || from < 0 || to < 0 || from >= queue.length || to >= queue.length) return
   const [it] = queue.splice(from, 1)
   queue.splice(to, 0, it)
+  const p = queuePos.value
+  if (p === from) queuePos.value = to
+  else if (from < p && to >= p) queuePos.value = p - 1
+  else if (from > p && to <= p) queuePos.value = p + 1
   persistQueue()
 }
-export function clearQueue() { queue.splice(0, queue.length); persistQueue() }
+export function clearQueue() { queue.splice(0, queue.length); queuePos.value = -1; persistQueue() }
 
 // Play the queue item at index i (fetch its full song, become current, play).
 export async function playQueueAt(i) {
   const it = queue[i]
   if (!it) return
-  try { playSong(await getSong(it.id), it.id) } catch { /* gone / unreachable */ }
+  try {
+    const song = await getSong(it.id)
+    queuePos.value = i
+    playSong(song, it.id)
+  } catch { /* gone / unreachable */ }
 }
 // Prev/next walk the queue order relative to the current song. If the current song
 // isn't in the queue, next starts at the top.

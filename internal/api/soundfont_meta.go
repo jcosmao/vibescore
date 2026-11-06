@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -287,10 +288,5 @@ func (s *Server) renameSoundfont(c *echo.Context) error {
 
 // isListedSoundfont reports whether name is one of the served font files.
 func (s *Server) isListedSoundfont(name string) bool {
-	for _, f := range s.listSoundfonts() {
-		if f == name {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(s.listSoundfonts(), name)
 }

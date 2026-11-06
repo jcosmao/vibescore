@@ -182,6 +182,7 @@ func (s *Server) Register(e *echo.Echo) {
 		"/api/soundfont/upload":     true, // admin: upload a soundfont
 		"/api/soundfont/select":     true, // admin: set the global default
 		"/api/soundfont/kind":       true, // admin: classify a font gm/specific
+		"/api/soundfont/rename":     true, // admin: renames a shared file (breaks other users' selection)
 		"/api/soundfont/file/:name": true, // DELETE is admin (GET is open: handled first)
 		"/api/songs/:id/prefs/:kind/default": true, // admin: promote a user's prefs to song default
 		"/api/admin/pref-requests/accept":    true,
@@ -1431,17 +1432,22 @@ func (s *Server) soundfontList(c *echo.Context) error {
 }
 
 // soundfontInfo: whether a usable soundfont is available + the selected name.
+// Playback calls this on every play, so the usage count (a scan of every saved
+// MIDI mix) is only computed when asked for with ?usage=1.
 func (s *Server) soundfontInfo(c *echo.Context) error {
 	sel := s.selectedSoundfont()
-	return c.JSON(http.StatusOK, map[string]any{
+	out := map[string]any{
 		"present":  sel != "",
 		"selected": sel,
 		"files":    s.listSoundfonts(),
 		"tags":     s.soundfontTags(),
 		"kinds":    s.soundfontKinds(),
 		"sizes":    s.soundfontSizes(),
-		"used":     s.soundfontUsage(),
-	})
+	}
+	if c.QueryParam("usage") != "" {
+		out["used"] = s.soundfontUsage()
+	}
+	return c.JSON(http.StatusOK, out)
 }
 
 // selectSoundfont sets the global default soundfont (admin only).
@@ -1452,14 +1458,7 @@ func (s *Server) selectSoundfont(c *echo.Context) error {
 	if err := c.Bind(&body); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
 	}
-	ok := false
-	for _, f := range s.listSoundfonts() {
-		if f == body.Name {
-			ok = true
-			break
-		}
-	}
-	if !ok {
+	if !s.isListedSoundfont(body.Name) {
 		return echo.NewHTTPError(http.StatusBadRequest, "unknown soundfont")
 	}
 	// only a full GM font may be the global default; subset fonts are override-only.
@@ -1482,14 +1481,7 @@ func (s *Server) soundfontFile(c *echo.Context) error { return s.serveSoundfont(
 // serveSoundfont serves a soundfont by name, but only if it is one of the listed
 // files (guards against path traversal).
 func (s *Server) serveSoundfont(c *echo.Context, name string) error {
-	ok := false
-	for _, f := range s.listSoundfonts() {
-		if f == name {
-			ok = true
-			break
-		}
-	}
-	if !ok {
+	if !s.isListedSoundfont(name) {
 		return echo.NewHTTPError(http.StatusNotFound, "no soundfont")
 	}
 	c.Response().Header().Set("Cache-Control", "public, max-age=31536000, immutable")
