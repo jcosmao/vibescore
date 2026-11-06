@@ -79,10 +79,11 @@ const songForMode = computed(() => {
 const view = computed(() => transposeSong(songForMode.value, props.song.transpose || 0))
 const meta = computed(() => view.value.metadata || {})
 
-// startNote() is exposed for the parent toolbar; delegate to the note panel.
+// The note panel's own startNote/startMyNote back the Notes tab's add buttons.
 const songNote = ref(null)
 const trackFile = ref(null)
-defineExpose({ startNote: () => songNote.value?.startNote(), startMyNote: () => songNote.value?.startMyNote() })
+function startNote() { songNote.value?.startNote() }
+function startMyNote() { songNote.value?.startMyNote() }
 
 // Source file format tag (from the indexed file on disk).
 const fileFormat = computed(() => {
@@ -282,10 +283,33 @@ const overriddenSet = computed(() => new Set(view.value.chord_overrides || []))
 // Diatonic chords (I..VII) of the song key, for the scale strip at the top.
 const scaleChords = computed(() => diatonicChords(meta.value.key))
 
-// Chord-diagram strips fold to save vertical space; collapsed by default (click
-// the heading to expand) so the song sheet starts right at the top.
-const scaleFolded = ref(true)
-const chordsFolded = ref(true)
+// Notes / Videos / Scale / Chords share one tab bar. Clicking the open tab
+// closes it. The last choice is remembered per device; with none stored, Notes
+// opens when the song has a note and everything else starts closed, so the
+// sheet stays high on the screen.
+const SHEET_TAB_KEY = 'vibescore.songTab'
+const sheetTabs = computed(() => {
+  const out = []
+  if (props.songId != null) out.push({ id: 'notes', label: 'Notes' })
+  if (props.songId != null || (props.publicToken && (props.song.videos || []).length)) {
+    out.push({ id: 'videos', label: 'Videos', count: (props.song.videos || []).length })
+  }
+  if (scaleChords.value.length) out.push({ id: 'scale', label: 'Scale' })
+  if (chordEntries.value.length) out.push({ id: 'chords', label: 'Chords' })
+  return out
+})
+function defaultSheetTab() {
+  let stored = null
+  try { stored = localStorage.getItem(SHEET_TAB_KEY) } catch { /* storage blocked */ }
+  if (stored === '' || sheetTabs.value.some((t) => t.id === stored)) return stored
+  return props.songId != null && (props.note || props.myNote) ? 'notes' : ''
+}
+const sheetTab = ref(defaultSheetTab())
+watch(() => props.songId, () => { sheetTab.value = defaultSheetTab() })
+function toggleSheetTab(id) {
+  sheetTab.value = sheetTab.value === id ? '' : id
+  try { localStorage.setItem(SHEET_TAB_KEY, sheetTab.value) } catch { /* storage blocked */ }
+}
 
 // Fingering for a scale chord: the song's own diagram if it uses that chord,
 // otherwise a standard fingering from the library.
@@ -1084,25 +1108,37 @@ function tokenizeRow(row) {
     <span class="pill" v-if="meta.tempo_bpm">♩ = {{ meta.tempo_bpm }} bpm</span>
     <span class="pill" v-if="meta.album">{{ meta.album }}</span>
   </div>
+  <slot name="tags" />
 
-  <SongNote
-    v-if="songId != null"
-    ref="songNote"
-    :note="note"
-    :my-note="myNote"
-    @save-note="(t) => emit('save-note', t)"
-    @save-my-note="(t) => emit('save-my-note', t)"
-  />
-  <!-- recorded video memos (below the notes); folded, hidden when none + read-only.
-       Visible (play-only) in the shared view too. -->
-  <VideoPanel v-if="songId != null || publicToken" :song-id="songId" :public-token="publicToken"
-    :videos="song.videos || []" />
+  <div class="songtabs" v-if="sheetTabs.length" role="tablist">
+    <button v-for="t in sheetTabs" :key="t.id" role="tab" class="songtab" :class="{ on: sheetTab === t.id }"
+      :aria-selected="sheetTab === t.id" @click="toggleSheetTab(t.id)">
+      {{ t.label }}<span v-if="t.count" class="tabcount">{{ t.count }}</span>
+    </button>
+  </div>
 
-  <div class="scale" v-if="scaleChords.length">
-    <h3 class="fold" :class="{ open: !scaleFolded }" @click="scaleFolded = !scaleFolded">
-      <span class="caret">▸</span> Scale — {{ meta.key }}
-    </h3>
-    <div class="scale-row" v-show="!scaleFolded">
+  <div class="tabpanel" v-show="sheetTab === 'notes'" v-if="songId != null">
+    <SongNote
+      ref="songNote"
+      :note="note"
+      :my-note="myNote"
+      @save-note="(t) => emit('save-note', t)"
+      @save-my-note="(t) => emit('save-my-note', t)"
+    />
+    <div class="note-adds" v-if="!note || !myNote">
+      <button v-if="!note" class="note-add" @click="startNote" :disabled="!cw"
+        :title="cw ? 'Shared note, visible to everyone' : 'Read-only access'">+ Shared note</button>
+      <button v-if="!myNote" class="note-add" @click="startMyNote" title="Visible to you only">+ My private note</button>
+    </div>
+  </div>
+  <!-- recorded video memos; play-only in the shared view -->
+  <div class="tabpanel" v-show="sheetTab === 'videos'" v-if="songId != null || publicToken">
+    <VideoPanel embedded :song-id="songId" :public-token="publicToken" :videos="song.videos || []" />
+  </div>
+
+  <div class="scale tabpanel" v-if="scaleChords.length" v-show="sheetTab === 'scale'">
+    <div class="tabsub">{{ meta.key }}</div>
+    <div class="scale-row">
       <div class="scale-chord" v-for="sc in scaleChords" :key="sc.roman">
         <span class="roman">{{ sc.roman }}</span>
         <ChordDiagram
@@ -1116,11 +1152,8 @@ function tokenizeRow(row) {
     </div>
   </div>
 
-  <div class="chords" v-if="chordEntries.length">
-    <h3 class="fold" :class="{ open: !chordsFolded }" @click="chordsFolded = !chordsFolded">
-      <span class="caret">▸</span> Song chords
-    </h3>
-    <div class="chords-row" v-show="!chordsFolded">
+  <div class="chords tabpanel" v-if="chordEntries.length" v-show="sheetTab === 'chords'">
+    <div class="chords-row">
       <div class="song-chord" v-for="[nm, c] in chordEntries" :key="nm">
         <span class="roman" v-if="degree(nm)">{{ degree(nm) }}</span>
         <ChordDiagram :name="nm" :frets="c.frets" :base-fret="c.base_fret" :color="chordColor(nm)"
@@ -1785,7 +1818,12 @@ function tokenizeRow(row) {
 
 <style scoped>
 /* "Play this" affordance shown when the sheet is NOT the current player song */
-.playthis-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 12px 0; }
+/* stays under the app header while scrolling, until this song becomes current
+   and the full transport (fixed at the bottom) takes over */
+.playthis-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 12px 0;
+  position: sticky; top: var(--header-h); z-index: 5; padding: 8px 10px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
+.playthis-bar .segtoggle { margin-left: auto; }
 .playthis {
   display: inline-flex; align-items: center; gap: 8px;
   padding: 8px 16px; font-size: 14px; font-weight: 600; cursor: pointer;
@@ -1981,20 +2019,19 @@ h3 {
   letter-spacing: 0.5px;
   margin: 0 0 8px;
 }
-/* foldable strip header */
-h3.fold {
-  cursor: pointer; user-select: none;
-  display: inline-flex; align-items: center; gap: 6px;
-}
-h3.fold .caret { display: inline-block; transition: transform .15s; font-size: 10px; }
-h3.fold.open .caret { transform: rotate(90deg); }
-.scale {
-  margin: 18px 0 24px;
-}
-.chords {
-  display: block;
-  margin: 18px 0 30px;
-}
+/* Notes / Videos / Scale / Chords tab bar; the open tab's panel sits under it */
+.songtabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin: 4px 0 0; overflow-x: auto; }
+.songtab { background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; margin-bottom: -1px;
+  padding: 7px 12px; color: var(--muted); font-weight: 500; cursor: pointer; white-space: nowrap; }
+.songtab:hover { color: var(--fg); }
+.songtab.on { color: var(--fg); border-bottom-color: var(--accent); }
+.tabcount { font-size: 11px; margin-left: 5px; padding: 0 5px; border: 1px solid var(--border); border-radius: 5px; color: var(--muted); }
+.tabpanel { background: var(--card); border: 1px solid var(--border); border-top: none; border-radius: 0 0 8px 8px;
+  padding: 12px 14px; margin: 0 0 16px; }
+.tabsub { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+.note-adds { display: flex; gap: 8px; flex-wrap: wrap; }
+.note-add { font-size: 12px; padding: 4px 10px; }
+.chords { display: block; }
 .scale-row,
 .chords-row {
   display: flex;

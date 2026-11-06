@@ -90,7 +90,7 @@ async function toggleStar(song) {
   }
 }
 
-// --- inline tag editing (writers) ---------------------------------------- //
+// --- inline tag editing (personal: every user edits their own tags) ------- //
 const editingTagsId = ref(null) // song id whose add-tag input is open
 
 async function saveTags(song, tags) {
@@ -99,7 +99,6 @@ async function saveTags(song, tags) {
   try {
     const res = await setSongTags(song.id, tags)
     song.tags = res.tags // server-normalised
-    song.mine = res.mine
     getFacets().then((f) => { facets.value = f }).catch(() => {})
   } catch (e) {
     song.tags = prev
@@ -308,9 +307,9 @@ const pageInfo = () => {
       <span class="num col-time">{{ song.time_signatures || '—' }}</span>
       <span class="col-tags" @click.stop>
         <span v-for="t in song.tags" :key="t" class="stag">
-          {{ t }}<button v-if="auth.canWrite && (song.mine || []).includes(t)" class="stag-x" @click="removeTag(song, t)" title="Remove tag">×</button>
+          {{ t }}<button class="stag-x" @click="removeTag(song, t)" title="Remove tag">×</button>
         </span>
-        <template v-if="auth.canWrite">
+        <template v-if="!auth.enabled || auth.user">
           <input
             v-if="editingTagsId === song.id"
             class="stag-input"

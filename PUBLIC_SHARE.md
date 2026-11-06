@@ -9,7 +9,7 @@ tab, and play it back; nobody can edit anything or reach any other song.
 
 - **Token**: stored per song (`songs.share_token`, nullable, unique). Created /
   rotated via `POST /api/songs/:id/share`, revoked via
-  `DELETE /api/songs/:id/share` (both writer-only, behind the normal auth).
+  `DELETE /api/songs/:id/share` (both admin-only, behind the normal auth).
 - **Public API** (no auth, token-scoped, read-only) under `/api/public`:
   - `GET /api/public/song/:token` — the song document (shared MIDI mix; private
     fields like the owner note and the token itself are stripped).

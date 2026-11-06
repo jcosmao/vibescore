@@ -13,72 +13,86 @@ import (
 )
 
 // putTags PUTs a tags body to the song's tags endpoint as the given caller and
-// returns the decoded response and status code (via echo.HTTPError when the
-// handler returns an error instead of writing a body).
-func putTags(s *Server, songID int64, user, group string, tags []string) (int, struct {
-	Tags []string `json:"tags"`
-	Mine []string `json:"mine"`
-}) {
+// returns the status code and the decoded tags.
+func putTags(s *Server, songID int64, user, group string, tags []string) (int, []string) {
 	body, _ := json.Marshal(map[string]any{"tags": tags})
 	req := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(string(body)))
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	rec := httptest.NewRecorder()
 	c := ctxAs(s, user, group, req, rec)
 	c.SetPathValues(echo.PathValues{{Name: "id", Value: strconv.FormatInt(songID, 10)}})
-
-	var out struct {
-		Tags []string `json:"tags"`
-		Mine []string `json:"mine"`
-	}
 	err := s.putSongTags(c)
 	if code := echo.StatusCode(err); code != 0 {
-		return code, out
+		return code, nil
 	}
 	if err != nil {
-		return http.StatusInternalServerError, out
+		return http.StatusInternalServerError, nil
+	}
+	var out struct {
+		Tags []string `json:"tags"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		panic(err)
 	}
-	return rec.Code, out
+	return rec.Code, out.Tags
 }
 
-func contains(list []string, want string) bool {
-	for _, v := range list {
-		if v == want {
-			return true
-		}
-	}
-	return false
+// serve sends one request through the registered routes (auth middleware
+// included) as user/group and returns the status code.
+func serve(e *echo.Echo, method, path, user, group, body string) int {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	req.Header.Set("Remote-User", user)
+	req.Header.Set("Remote-Groups", group)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+	return rec.Code
 }
 
-// The owner/"mine" coupling between putSongTags (identityFromCtx(c).owner())
-// and searchSongs (also identityFromCtx(c).owner()) is what drives the delete
-// button in the UI. A drift between the two would hide every delete button
-// for everyone, so this exercises putSongTags end to end across two callers.
-func TestPutSongTagsOwnership(t *testing.T) {
+// Tags are personal: a PUT only replaces the caller's own set and returns it.
+func TestPutSongTagsPerUser(t *testing.T) {
 	s, songID := newAuthTestServer(t)
 
-	status, resp := putTags(s, songID, "alice", "writers", []string{"acoustic", "chant"})
-	if status != http.StatusOK {
-		t.Fatalf("alice PUT status = %d, want 200", status)
+	if status, tags := putTags(s, songID, "alice", "writers", []string{"acoustic", "chant"}); status != http.StatusOK || len(tags) != 2 {
+		t.Fatalf("alice PUT = %d %v, want 200 [acoustic chant]", status, tags)
 	}
-	if !contains(resp.Tags, "acoustic") || !contains(resp.Tags, "chant") {
-		t.Fatalf("alice tags = %v, want acoustic and chant", resp.Tags)
+	status, tags := putTags(s, songID, "bob", "writers", []string{"acoustic"})
+	if status != http.StatusOK || len(tags) != 1 || tags[0] != "acoustic" {
+		t.Fatalf("bob PUT = %d %v, want 200 [acoustic] (alice's chant is not his)", status, tags)
 	}
-	if !contains(resp.Mine, "acoustic") || !contains(resp.Mine, "chant") {
-		t.Fatalf("alice mine = %v, want acoustic and chant", resp.Mine)
+	if got, _ := s.st.Tags(songID, "alice"); len(got) != 2 {
+		t.Fatalf("bob's PUT changed alice's tags: %v", got)
 	}
+}
 
-	status, resp = putTags(s, songID, "bob", "writers", []string{"acoustic"})
-	if status != http.StatusOK {
-		t.Fatalf("bob PUT status = %d, want 200", status)
+// Tagging is a personal write, like the star: read-only users may tag.
+func TestReadOnlyUserCanTag(t *testing.T) {
+	s, songID := newAuthTestServer(t)
+	e := echo.New()
+	s.Register(e)
+	path := "/api/songs/" + strconv.FormatInt(songID, 10) + "/tags"
+	if got := serve(e, http.MethodPut, path, "reader", "readers", `{"tags":["mine"]}`); got != http.StatusOK {
+		t.Fatalf("reader PUT tags = %d, want 200", got)
 	}
-	if !contains(resp.Tags, "chant") {
-		t.Fatalf("bob's PUT deleted alice's chant tag: tags = %v", resp.Tags)
-	}
-	if len(resp.Mine) != 0 {
-		t.Fatalf("bob mine = %v, want none (acoustic was already alice's)", resp.Mine)
+}
+
+// Public share links and cache clearing are admin actions.
+func TestShareAndRecacheAreAdminOnly(t *testing.T) {
+	s, songID := newAuthTestServer(t)
+	e := echo.New()
+	s.Register(e)
+	base := "/api/songs/" + strconv.FormatInt(songID, 10)
+	for _, r := range []struct{ method, path string }{
+		{http.MethodPost, base + "/share"},
+		{http.MethodDelete, base + "/share"},
+		{http.MethodPost, base + "/recache"},
+	} {
+		if got := serve(e, r.method, r.path, "w", "writers", ""); got != http.StatusForbidden {
+			t.Errorf("writer %s %s = %d, want 403", r.method, r.path, got)
+		}
+		if got := serve(e, r.method, r.path, "boss", "admins", ""); got == http.StatusForbidden {
+			t.Errorf("admin %s %s = 403, want allowed", r.method, r.path)
+		}
 	}
 }
 

@@ -1,7 +1,7 @@
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { getSong, getAnnotations, setStar, setTranspose, setNote, putMyPref, deleteMyPref, recacheSong, createShare, revokeShare, acceptPrefRequest, rejectPrefRequest } from '../api.js'
+import { getSong, getAnnotations, getFacets, setStar, setSongTags, setTranspose, setNote, putMyPref, deleteMyPref, recacheSong, createShare, revokeShare, acceptPrefRequest, rejectPrefRequest } from '../api.js'
 import { auth } from '../auth.js'
 import { enqueue, setCurrentTranspose } from '../player.js'
 import SongSheet from '../components/SongSheet.vue'
@@ -20,9 +20,6 @@ const starred = ref(false)
 const loading = ref(true)
 const error = ref('')
 const sheet = ref(null)
-
-function addNote() { sheet.value?.startNote() }
-function addMyNote() { sheet.value?.startMyNote() }
 
 async function saveNote(text) {
   try {
@@ -59,6 +56,7 @@ async function load(id) {
   try {
     song.value = await getSong(id, previewAs.value)
     starred.value = !!song.value.starred
+    tags.value = song.value.tags || []
     annotations.value = await getAnnotations(id)
   } catch (e) {
     error.value = String(e)
@@ -76,6 +74,42 @@ async function toggleStar() {
     error.value = String(e)
   }
 }
+
+// --- personal tags: each user has their own set; nobody else sees them -------
+const tags = ref([])
+const addingTag = ref(false)
+const tagSuggestions = ref([]) // the caller's existing tags, for the datalist
+let cancelingTag = false
+async function openTagInput() {
+  addingTag.value = true
+  if (!tagSuggestions.value.length) {
+    try { tagSuggestions.value = ((await getFacets()).tags || []).map((t) => t.name) } catch { /* no suggestions */ }
+  }
+}
+async function saveTags(next) {
+  const prev = tags.value
+  tags.value = next
+  try { tags.value = (await setSongTags(props.id, next)).tags || [] } catch (e) { tags.value = prev; error.value = String(e) }
+}
+function addTag(name) {
+  // Escape removes the focused input, which fires a blur first: skip that commit.
+  if (cancelingTag) { cancelingTag = false; return }
+  addingTag.value = false
+  const t = String(name || '').trim()
+  if (!t || tags.value.some((x) => x.toLowerCase() === t.toLowerCase())) return
+  saveTags([...tags.value, t])
+}
+function cancelTag() { cancelingTag = true; addingTag.value = false }
+function removeTag(t) { saveTags(tags.value.filter((x) => x !== t)) }
+
+// --- admin actions (JSON, share link, clear cache) behind one "..." menu ------
+const adminOpen = ref(false)
+function onDocClick(e) {
+  if (adminOpen.value && !e.target.closest('.admin-wrap')) adminOpen.value = false
+}
+onMounted(() => document.addEventListener('click', onDocClick))
+onUnmounted(() => document.removeEventListener('click', onDocClick))
+function adminAction(fn) { adminOpen.value = false; fn() }
 
 // Transpose applies locally right away and persists as the caller's personal
 // overlay — read-only users included (the shared default is admin-promoted).
@@ -209,23 +243,6 @@ async function rejectPreview() {
         :title="starred ? 'Remove from your starred songs' : 'Add to your starred songs'"
       >{{ starred ? '★' : '☆' }}</span>
       <span class="top-actions">
-        <button v-if="!song.note" class="ico" @click="addNote" :disabled="!auth.canWrite" :title="auth.canWrite ? 'Add a shared note' : 'Read-only access'">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
-          </svg>
-        </button>
-        <button v-if="!myNote" class="ico mynote" @click="addMyNote" title="Ajouter ma note privée (visible par toi seul)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
-            <circle cx="19" cy="19" r="4" fill="currentColor" stroke="none" />
-            <path d="M17.3 19h3.4M19 17.3v3.4" stroke="var(--card)" stroke-width="1.4" />
-          </svg>
-        </button>
-        <button v-if="auth.canWrite" class="ico" :class="{ spin: recaching }" @click="refreshCache" :disabled="recaching" title="Re-parse this song (clear its cache)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 12a9 9 0 0 1 15-6.7L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-15 6.7L3 16" /><path d="M3 21v-5h5" />
-          </svg>
-        </button>
         <button class="ico" :class="{ on: queued }" @click="addToQueue"
           :title="queued ? 'Added to the playlist' : 'Add to playlist (plays after the current song)'">
           <svg v-if="!queued" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -235,18 +252,23 @@ async function rejectPreview() {
             <polyline points="4 12 10 18 20 6" />
           </svg>
         </button>
-        <button class="ico" @click="showJson" :disabled="jsonBusy" title="Show this song's JSON">
+        <a class="ico" :href="'/api/songs/' + encodeURIComponent(id) + '/download'" download title="Download source file">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1" /><path d="M16 21h1a2 2 0 0 0 2-2v-5a2 2 0 0 1 2-2 2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1" />
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" />
           </svg>
-        </button>
-        <span v-if="auth.canWrite" class="share-wrap">
-          <button class="ico" :class="{ on: shareToken }" @click="createOrCopyShare" :title="shareToken ? 'Public share link' : 'Create public read-only link'">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" />
-              <line x1="8.6" y1="13.5" x2="15.4" y2="17.5" /><line x1="15.4" y1="6.5" x2="8.6" y2="10.5" />
+        </a>
+        <span v-if="auth.admin" class="admin-wrap">
+          <button class="ico" :class="{ on: adminOpen, spin: recaching }" @click="adminOpen = !adminOpen" title="Admin actions" aria-haspopup="menu">
+            <svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
+              <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
             </svg>
           </button>
+          <div v-if="adminOpen" class="admin-menu" role="menu">
+            <div class="admin-label">Admin</div>
+            <button role="menuitem" @click="adminAction(showJson)" :disabled="jsonBusy">Show the JSON</button>
+            <button role="menuitem" @click="adminAction(createOrCopyShare)">{{ shareToken ? 'Public share link' : 'Create a public link' }}</button>
+            <button role="menuitem" @click="adminAction(refreshCache)" :disabled="recaching">Clear the cache (re-parse)</button>
+          </div>
           <div v-if="shareOpen && shareToken" class="share-pop" @click.stop>
             <div class="share-title">Public read-only link</div>
             <input class="share-url" :value="shareUrl" readonly @focus="$event.target.select()" />
@@ -257,11 +279,6 @@ async function rejectPreview() {
             </div>
           </div>
         </span>
-        <a class="ico" :href="'/api/songs/' + encodeURIComponent(id) + '/download'" download title="Download source file">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" />
-          </svg>
-        </a>
       </span>
     </div>
     <div class="muted" v-if="song.metadata.artist">{{ song.metadata.artist }}</div>
@@ -277,7 +294,17 @@ async function rejectPreview() {
       @save-note="saveNote"
       @save-my-note="saveMyNote"
       @transpose="setTransposeLocal"
-    />
+    >
+      <template #tags>
+        <div class="song-tags">
+          <span v-for="t in tags" :key="t" class="stag">{{ t }}<button class="stag-x" @click="removeTag(t)" :title="'Remove ' + t">×</button></span>
+          <input v-if="addingTag" class="stag-input" list="my-tags" v-focus placeholder="tag…"
+            @keydown.enter="addTag($event.target.value)" @keydown.esc="cancelTag()" @blur="addTag($event.target.value)" />
+          <button v-else class="tag-new" @click="openTagInput" title="Your personal tags (only you see them)">+ tag</button>
+          <datalist id="my-tags"><option v-for="t in tagSuggestions" :key="t" :value="t" /></datalist>
+        </div>
+      </template>
+    </SongSheet>
   </template>
   <Teleport to="body">
     <div v-if="jsonHtml" class="json-back" @click.self="jsonHtml = ''" @keydown.esc="jsonHtml = ''" tabindex="-1" v-focus>
@@ -338,7 +365,16 @@ async function rejectPreview() {
 .top-actions .ico:hover { color: var(--fg); background: var(--border); }
 .top-actions .ico svg { width: 18px; height: 18px; display: block; }
 .top-actions .ico.on { color: var(--accent); }
-.share-wrap { position: relative; display: inline-flex; }
+.admin-wrap { position: relative; display: inline-flex; }
+.admin-menu { position: absolute; right: 0; top: 36px; z-index: 20; min-width: 210px; padding: 4px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
+.admin-menu button { display: block; width: 100%; text-align: left; background: none; border: none; border-radius: 5px;
+  padding: 7px 10px; color: var(--fg); cursor: pointer; font-size: 13px; }
+.admin-menu button:hover:not(:disabled) { background: var(--bg); }
+.admin-label { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; padding: 4px 10px 2px; }
+.song-tags { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: -8px 0 14px; }
+.tag-new { font-size: 11px; padding: 2px 8px; border: 1px dashed var(--border); border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
+.tag-new:hover { border-color: var(--accent); color: var(--accent); }
 .share-pop { position: absolute; right: 0; top: 36px; z-index: 20; width: 300px; padding: 12px;
   background: var(--card); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
 .share-title { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin-bottom: 8px; }

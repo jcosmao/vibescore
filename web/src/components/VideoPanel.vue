@@ -13,6 +13,7 @@ const props = defineProps({
   songId: { type: [String, Number], default: null },
   videos: { type: Array, default: () => [] },
   publicToken: { type: String, default: '' }, // shared read-only view: play-only via /api/public
+  embedded: { type: Boolean, default: false }, // inside a tab: no fold header, always open
 })
 // ANY authenticated user (read-only included) may add their own memo; only the
 // uploader — or an admin — may rename/delete it (mirrors the backend ownsVideo).
@@ -83,11 +84,11 @@ function onKey(e) { if (e.key === 'Escape') closeCinema() }
 
 <template>
   <div class="vpanel" v-if="visible">
-    <button class="vhead" @click="open = !open">
+    <button v-if="!embedded" class="vhead" @click="open = !open">
       <span class="caret" :class="{ open }">▸</span> Videos
       <span class="count" v-if="list.length">{{ list.length }}</span>
     </button>
-    <div class="vbody" v-if="open">
+    <div class="vbody" v-if="open || embedded">
       <p v-if="err" class="verr">{{ err }}</p>
       <ul class="vlist" v-if="list.length">
         <li v-for="v in list" :key="v.id">
@@ -133,6 +134,7 @@ function onKey(e) { if (e.key === 'Escape') closeCinema() }
 
 <style scoped>
 .vpanel { margin: 8px 0 0; }
+.vpanel:has(> .vbody:first-child) { margin: 0; }
 .vhead { display: flex; align-items: center; gap: 8px; background: none; border: none; cursor: pointer;
   color: var(--fg); font-size: 14px; font-weight: 600; padding: 4px 0; }
 .caret { display: inline-block; transition: transform .15s; color: var(--muted); }

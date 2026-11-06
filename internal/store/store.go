@@ -39,8 +39,7 @@ type Song struct {
 	PatternType    string `json:"pattern_type"` // for patterns: "bass" | "drum" | "" (the _patterns/<type>/ folder)
 	MidiMix        string `json:"midi_mix"`     // JSON: per-song MIDI mixer state (master + per-channel)
 	ShareToken     string `json:"-"`            // public read-only share capability ("" = not shared)
-	Tags           []string `json:"tags"`       // user-assigned tags (acoustic, chant, …); loaded from song_tags
-	Mine           []string `json:"mine"`       // subset of Tags owned by the requesting user; loaded by AttachMine
+	Tags           []string `json:"tags"`       // the requesting user's personal tags; loaded from song_tags
 	Mtime          int64  `json:"-"`
 	Size           int64  `json:"-"`
 }
@@ -133,16 +132,16 @@ CREATE TABLE IF NOT EXISTS videos (
 );
 CREATE INDEX IF NOT EXISTS idx_videos_song ON videos(song_id);
 
--- User-assigned tags on songs (acoustic, chant, …). Kept in their own table so
--- they survive reindex: Upsert only touches the songs row, never this one, and
--- song_id is stable across reindex (the rel_path upsert preserves the id).
+-- Personal tags on songs (acoustic, chant, …): each user has their own set and
+-- never sees anyone else's. Kept in their own table so they survive reindex:
+-- Upsert only touches the songs row, never this one, and song_id is stable
+-- across reindex (the rel_path upsert preserves the id).
 CREATE TABLE IF NOT EXISTS song_tags (
   song_id INTEGER NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
   tag     TEXT NOT NULL,
   owner   TEXT NOT NULL DEFAULT '',
-  PRIMARY KEY (song_id, tag)
+  PRIMARY KEY (song_id, owner, tag)
 );
-CREATE INDEX IF NOT EXISTS idx_song_tags_tag ON song_tags(tag);
 
 -- Per-user MIDI mixer state, overriding the shared per-song midi_mix default.
 CREATE TABLE IF NOT EXISTS user_midi_mix (
@@ -272,7 +271,47 @@ WHERE backing <> '' AND id NOT IN (SELECT song_id FROM backing_tracks)`)
 	// Ownership of song tags (empty for tags added before multi-user).
 	_, _ = db.Exec(`ALTER TABLE song_tags ADD COLUMN owner TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`UPDATE song_tags SET owner = 'ju' WHERE owner = ''`)
+	if err := migrateTagsPerUser(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_song_tags_owner_tag ON song_tags(owner, tag)`)
 	return &Store{db: db}, nil
+}
+
+// migrateTagsPerUser rebuilds song_tags with the owner in its primary key, so
+// two users can put the same tag on the same song. Tags were shared before;
+// every existing row keeps its recorded owner and becomes that user's tag.
+// SQLite cannot change a primary key in place, hence the copy.
+func migrateTagsPerUser(db *sql.DB) error {
+	var ddl string
+	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'song_tags'`).Scan(&ddl); err != nil {
+		return err
+	}
+	if strings.Contains(ddl, "PRIMARY KEY (song_id, owner, tag)") {
+		return nil
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, q := range []string{
+		`CREATE TABLE song_tags_new (
+  song_id INTEGER NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
+  tag     TEXT NOT NULL,
+  owner   TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (song_id, owner, tag)
+)`,
+		`INSERT INTO song_tags_new (song_id, tag, owner) SELECT song_id, tag, owner FROM song_tags`,
+		`DROP TABLE song_tags`,
+		`ALTER TABLE song_tags_new RENAME TO song_tags`,
+	} {
+		if _, err := tx.Exec(q); err != nil {
+			return fmt.Errorf("migrate song_tags: %w", err)
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -563,10 +602,10 @@ type SearchParams struct {
 	Sig         string
 	Key         string
 	Starred     bool
-	User        string // identity for the Starred filter (per-user starred list)
+	User        string // identity for the Starred and Tags filters (both personal)
 	Category    string // "pattern" = only patterns; anything else = exclude patterns
 	PatternType string // when listing patterns: filter by "bass" | "drum"
-	Tags        []string // OR filter: song must carry at least one listed tag
+	Tags        []string // OR filter: song must carry at least one listed tag of User
 	Sort        string // title|artist|album|tempo|bars (optionally with " desc")
 	Limit       int
 	Offset      int
@@ -631,7 +670,8 @@ func (p SearchParams) where() (string, []any) {
 	// at least one requested tag).
 	if len(p.Tags) > 0 {
 		ph := strings.TrimSuffix(strings.Repeat("?,", len(p.Tags)), ",")
-		conds = append(conds, "id IN (SELECT song_id FROM song_tags WHERE tag IN ("+ph+"))")
+		conds = append(conds, "id IN (SELECT song_id FROM song_tags WHERE owner = ? AND tag IN ("+ph+"))")
+		args = append(args, p.User)
 		for _, t := range p.Tags {
 			args = append(args, t)
 		}
@@ -697,20 +737,21 @@ func (s *Store) Search(p SearchParams) ([]Song, int, error) {
 	if err := rows.Err(); err != nil {
 		return nil, 0, err
 	}
-	if err := s.attachTags(out); err != nil {
+	if err := s.attachTags(p.User, out); err != nil {
 		return nil, 0, err
 	}
 	return out, total, nil
 }
 
-// attachTags fills the Tags slice of each song in one grouped query (no N+1).
-func (s *Store) attachTags(songs []Song) error {
+// attachTags fills the Tags slice of each song with user's tags, in one
+// grouped query (no N+1).
+func (s *Store) attachTags(user string, songs []Song) error {
 	if len(songs) == 0 {
 		return nil
 	}
 	idx := make(map[int64]int, len(songs))
 	ph := make([]byte, 0, len(songs)*2)
-	args := make([]any, 0, len(songs))
+	args := []any{user}
 	for i := range songs {
 		songs[i].Tags = nil
 		idx[songs[i].ID] = i
@@ -718,7 +759,7 @@ func (s *Store) attachTags(songs []Song) error {
 		args = append(args, songs[i].ID)
 	}
 	// #nosec G202 -- the interpolated part is only a run of "?" placeholders; every id goes through args.
-	q := `SELECT song_id, tag FROM song_tags WHERE song_id IN (` + string(ph[:len(ph)-1]) + `) ORDER BY tag COLLATE NOCASE`
+	q := `SELECT song_id, tag FROM song_tags WHERE owner = ? AND song_id IN (` + string(ph[:len(ph)-1]) + `) ORDER BY tag COLLATE NOCASE`
 	rows, err := s.db.Query(q, args...)
 	if err != nil {
 		return err
@@ -737,9 +778,9 @@ func (s *Store) attachTags(songs []Song) error {
 	return rows.Err()
 }
 
-// Tags returns one song's tags (sorted), or an empty slice.
-func (s *Store) Tags(id int64) ([]string, error) {
-	rows, err := s.db.Query(`SELECT tag FROM song_tags WHERE song_id = ? ORDER BY tag COLLATE NOCASE`, id)
+// Tags returns user's tags on one song (sorted), or an empty slice.
+func (s *Store) Tags(id int64, user string) ([]string, error) {
+	rows, err := s.db.Query(`SELECT tag FROM song_tags WHERE song_id = ? AND owner = ? ORDER BY tag COLLATE NOCASE`, id, user)
 	if err != nil {
 		return nil, err
 	}
@@ -755,70 +796,30 @@ func (s *Store) Tags(id int64) ([]string, error) {
 	return out, rows.Err()
 }
 
-// SetTags replaces a song's tag set with tags (already normalised by the
-// caller), scoped to owner: a tag belonging to a different owner is never
-// deleted even if it's absent from tags, and re-adding an existing tag does
-// not change its owner. Returns the resulting tag list and the subset of it
-// owned by owner.
-func (s *Store) SetTags(id int64, tags []string, owner string) (final []string, mine []string, err error) {
+// SetTags replaces owner's tag set on a song with tags (already normalised by
+// the caller). Other users' tags are separate rows and never touched. Returns
+// owner's resulting tags, sorted.
+func (s *Store) SetTags(id int64, tags []string, owner string) ([]string, error) {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-
-	cur := map[string]string{} // tag -> owner
-	rows, err := tx.Query(`SELECT tag, owner FROM song_tags WHERE song_id = ?`, id)
-	if err != nil {
-		return nil, nil, err
+	if _, err := tx.Exec(`DELETE FROM song_tags WHERE song_id = ? AND owner = ?`, id, owner); err != nil {
+		return nil, err
 	}
-	for rows.Next() {
-		var t, o string
-		if err := rows.Scan(&t, &o); err != nil {
-			rows.Close()
-			return nil, nil, err
-		}
-		cur[t] = o
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, nil, err
-	}
-	rows.Close()
-
-	want := make(map[string]bool, len(tags))
 	for _, t := range tags {
-		want[t] = true
-	}
-	for t, o := range cur {
-		if !want[t] && o == owner {
-			if _, err := tx.Exec(`DELETE FROM song_tags WHERE song_id = ? AND tag = ?`, id, t); err != nil {
-				return nil, nil, err
-			}
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO song_tags (song_id, tag, owner) VALUES (?, ?, ?)`, id, t, owner); err != nil {
+			return nil, err
 		}
 	}
-	for t := range want {
-		if _, ok := cur[t]; !ok {
-			if _, err := tx.Exec(`INSERT INTO song_tags (song_id, tag, owner) VALUES (?, ?, ?)`, id, t, owner); err != nil {
-				return nil, nil, err
-			}
-		}
-	}
-
-	final, err = queryTags(tx, `SELECT tag FROM song_tags WHERE song_id = ? ORDER BY tag COLLATE NOCASE`, id)
+	final, err := queryTags(tx, `SELECT tag FROM song_tags WHERE song_id = ? AND owner = ? ORDER BY tag COLLATE NOCASE`, id, owner)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	mine, err = queryTags(tx, `SELECT tag FROM song_tags WHERE song_id = ? AND owner = ? ORDER BY tag COLLATE NOCASE`, id, owner)
-	if err != nil {
-		return nil, nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, nil, err
-	}
-	return final, mine, nil
+	return final, tx.Commit()
 }
 
 func queryTags(tx *sql.Tx, q string, args ...any) ([]string, error) {
@@ -852,9 +853,7 @@ func (s *Store) Get(id int64) (Song, error) {
 	if err != nil {
 		return sg, err
 	}
-	rows.Close()
-	sg.Tags, err = s.Tags(sg.ID)
-	return sg, err
+	return sg, nil
 }
 
 // GetByShareToken returns the song published under a public share token. An empty
@@ -875,9 +874,7 @@ func (s *Store) GetByShareToken(token string) (Song, error) {
 	if err != nil {
 		return sg, err
 	}
-	rows.Close()
-	sg.Tags, err = s.Tags(sg.ID)
-	return sg, err
+	return sg, nil
 }
 
 // SetShareToken sets (or rotates) a song's public share token.
@@ -908,8 +905,9 @@ type Facets struct {
 	Count        int        `json:"count"`
 }
 
-// Facets returns distinct artists (capped), signature tokens, and the tempo range.
-func (s *Store) Facets() (Facets, error) {
+// Facets returns distinct artists (capped), signature tokens, the tempo range,
+// and user's own tags with their counts.
+func (s *Store) Facets(user string) (Facets, error) {
 	var f Facets
 	// Facets describe the song library, which excludes the bass/drum patterns
 	// (those live on the Create page, see searchWhere).
@@ -988,8 +986,8 @@ func (s *Store) Facets() (Facets, error) {
 
 	// Tags with usage counts over library songs (not patterns), most-used first.
 	tagRows, err := s.db.Query(`SELECT t.tag, COUNT(*) FROM song_tags t
-	  JOIN songs s ON s.id = t.song_id WHERE s.category = ''
-	  GROUP BY t.tag ORDER BY COUNT(*) DESC, t.tag COLLATE NOCASE`)
+	  JOIN songs s ON s.id = t.song_id WHERE s.category = '' AND t.owner = ?
+	  GROUP BY t.tag ORDER BY COUNT(*) DESC, t.tag COLLATE NOCASE`, user)
 	if err != nil {
 		return f, err
 	}
@@ -1088,41 +1086,6 @@ func (s *Store) AttachStarred(user string, songs []Song) error {
 		}
 		for _, i := range idx[id] {
 			songs[i].Starred = true
-		}
-	}
-	return rows.Err()
-}
-
-// AttachMine overwrites each song's Mine slice with the tags on it owned by
-// user (the tags that user is allowed to delete).
-func (s *Store) AttachMine(user string, songs []Song) error {
-	if user == "" || len(songs) == 0 {
-		return nil
-	}
-	idx := make(map[int64][]int, len(songs))
-	ph := make([]byte, 0, len(songs)*2)
-	args := []any{user}
-	for i := range songs {
-		songs[i].Mine = nil
-		idx[songs[i].ID] = append(idx[songs[i].ID], i)
-		ph = append(ph, '?', ',')
-		args = append(args, songs[i].ID)
-	}
-	// #nosec G202 -- the interpolated part is only a run of "?" placeholders; every id goes through args.
-	q := `SELECT song_id, tag FROM song_tags WHERE owner = ? AND song_id IN (` + string(ph[:len(ph)-1]) + `)`
-	rows, err := s.db.Query(q, args...)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id int64
-		var tag string
-		if err := rows.Scan(&id, &tag); err != nil {
-			return err
-		}
-		for _, i := range idx[id] {
-			songs[i].Mine = append(songs[i].Mine, tag)
 		}
 	}
 	return rows.Err()

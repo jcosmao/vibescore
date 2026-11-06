@@ -15,8 +15,8 @@ aligned above the lyrics — all colored by scale degree.
 - **Public read-only sharing**: `/share/<token>` links (chart + playback
   only). See [`PUBLIC_SHARE.md`](PUBLIC_SHARE.md).
 - **Multi-user practice state**: each user keeps their own starred list, MIDI
-  mix/FX, backing volumes, sync, transpose, markdown note and video memos.
-  Song tags are shared but only the adder can delete theirs. Admins can
+  mix/FX, backing volumes, sync, transpose, markdown note, video memos and
+  tags (personal: nobody else sees them, read-only users included). Admins can
   promote any user's setup as the song's shared default, or publish a draft
   setup in one click.
 - **Key detection** inferred from the chords actually played, not the file's

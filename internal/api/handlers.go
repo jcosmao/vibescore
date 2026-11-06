@@ -188,6 +188,8 @@ func (s *Server) Register(e *echo.Echo) {
 		"/api/admin/pref-requests/accept":    true,
 		"/api/admin/pref-requests/reject":    true,
 		"/api/songs/:id/publish":             true, // admin: make the song's draft setup live
+		"/api/songs/:id/share":               true, // admin: create/rotate/revoke the public link
+		"/api/songs/:id/recache":             true, // admin: drop and re-parse the song's cache
 	}, map[string]bool{
 		// read-only callers may trigger MIDI generation so they can play a song
 		// (it only writes the derived .mid, like a cache).
@@ -196,6 +198,7 @@ func (s *Server) Register(e *echo.Echo) {
 		// (starred list, practice overlays, their MIDI mix) — never the shared
 		// library — so read-only callers may use them too.
 		"/api/songs/:id/star":              true,
+		"/api/songs/:id/tags":              true, // tags are personal: each user has their own
 		"/api/songs/:id/prefs/:kind":       true,
 		"/api/songs/:id/midi/mix":          true,
 		"/api/songs/:id/backing/sync":      true,
@@ -216,8 +219,8 @@ func (s *Server) Register(e *echo.Echo) {
 	g.POST("/songs/upload", s.uploadSong)
 	g.GET("/songs/:id/download", s.downloadSong)
 	g.GET("/songs/:id/tab", s.getTab)
-	g.POST("/songs/:id/share", s.postShare)   // create/rotate public share link (writers)
-	g.DELETE("/songs/:id/share", s.deleteShare) // revoke public share link (writers)
+	g.POST("/songs/:id/share", s.postShare)   // create/rotate public share link (admin)
+	g.DELETE("/songs/:id/share", s.deleteShare) // revoke public share link (admin)
 	g.POST("/songs/:id/recache", s.postRecacheSong)
 	g.POST("/songs/:id/star", s.postStar)
 	// Per-user practice overlays (see user_song_prefs): each caller reads and
@@ -335,9 +338,6 @@ func (s *Server) searchSongs(c *echo.Context) error {
 	if err := s.st.AttachStarred(p.User, songs); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
-	if err := s.st.AttachMine(p.User, songs); err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
-	}
 	return c.JSON(http.StatusOK, map[string]any{
 		"total":  total,
 		"limit":  p.Limit,
@@ -392,6 +392,7 @@ func (s *Server) loadSongDoc(row store.Song) (song gpx.Song, overridden []string
 type songEnvelope struct {
 	gpx.Song
 	Starred        bool                 `json:"starred"`
+	Tags           []string             `json:"tags,omitempty"` // the caller's personal tags; never in the public share
 	Transpose      int                  `json:"transpose"`
 	Note           string               `json:"note,omitempty"`
 	BackingTracks  []store.BackingTrack `json:"backing_tracks"`
@@ -530,6 +531,7 @@ func (s *Server) getSong(c *echo.Context) error {
 	}
 	applyBackingOverlay(tracks, userPrefs["backing"])
 	videos, _ := s.st.Videos(id)
+	tags, _ := s.st.Tags(id, ident.owner()) // the caller's own, even in an admin preview
 	reqUsers, _ := s.st.PrefRequestUsers(id)
 	myReq := false
 	for _, u := range reqUsers {
@@ -541,7 +543,7 @@ func (s *Server) getSong(c *echo.Context) error {
 		reqUsers = nil // the pending list is admin information
 	}
 	return c.JSON(http.StatusOK, songEnvelope{
-		Song: song, Starred: sg[0].Starred, Transpose: transpose, Note: row.Note,
+		Song: song, Starred: sg[0].Starred, Tags: tags, Transpose: transpose, Note: row.Note,
 		BackingTracks: tracks, BackingSync: backingSync,
 		ChordOverrides: overridden, Format: row.Format, Filename: row.Filename,
 		Category: row.Category, PatternType: row.PatternType, MidiMix: midiMix,
@@ -2055,13 +2057,10 @@ func (s *Server) postNote(c *echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"id": id, "note": body.Note})
 }
 
-// putSongTags replaces a song's tag set for the caller: tags are added under
-// the caller's ownership, and a tag omitted from the list is only deleted if
-// the caller owns it -- tags owned by other users are left untouched. Body:
-// {"tags": [string]}. Tags are normalised (trimmed, deduped) before storage;
-// a request with more than 16 tags after normalisation is rejected rather
-// than silently truncated, since truncation could delete a tag the caller
-// never asked to remove.
+// putSongTags replaces the caller's personal tag set on a song (other users'
+// tags are separate and untouched). Body: {"tags": [string]}. Tags are
+// normalised (trimmed, deduped) before storage; more than 16 after
+// normalisation is rejected rather than silently truncated.
 func (s *Server) putSongTags(c *echo.Context) error {
 	id, err := idParam(c)
 	if err != nil {
@@ -2078,11 +2077,14 @@ func (s *Server) putSongTags(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "too many tags (max 16)")
 	}
 	owner := identityFromCtx(c).owner()
-	final, mine, err := s.st.SetTags(id, tags, owner)
+	final, err := s.st.SetTags(id, tags, owner)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
-	return c.JSON(http.StatusOK, map[string]any{"id": id, "tags": final, "mine": mine})
+	if final == nil {
+		final = []string{}
+	}
+	return c.JSON(http.StatusOK, map[string]any{"id": id, "tags": final})
 }
 
 // postTranspose sets the display transposition. Body: {"semitones": int}.
@@ -2296,7 +2298,7 @@ func (s *Server) cachedSong(id int64, row store.Song) (gpx.Song, bool) {
 
 // getFacets handles GET /api/facets, returning filter values for the UI.
 func (s *Server) getFacets(c *echo.Context) error {
-	f, err := s.st.Facets()
+	f, err := s.st.Facets(identityFromCtx(c).owner())
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}

@@ -30,7 +30,7 @@ func TestPatternsKeptOutOfLibrary(t *testing.T) {
 		t.Errorf("pattern got tags %v at index time, want none (its type is pattern_type)", songs[0].Tags)
 	}
 
-	f, err := st.Facets()
+	f, err := st.Facets("")
 	if err != nil {
 		t.Fatalf("Facets: %v", err)
 	}
