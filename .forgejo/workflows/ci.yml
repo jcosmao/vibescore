@@ -96,8 +96,11 @@ jobs:
           tar -C /usr/local -xzf /tmp/go.tgz
           rm /tmp/go.tgz
           echo /usr/local/go/bin >> "$GITHUB_PATH"
-      - name: go test
-        run: go test ./...
+      # -race needs cgo (gcc ships in node:lts); the release binary stays cgo-free.
+      - name: go test (race detector)
+        env:
+          CGO_ENABLED: "1"
+        run: go test -race ./...
       - name: install chromium (for the smoke test)
         run: |
           apt-get update -qq

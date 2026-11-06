@@ -161,7 +161,7 @@ make smoke       # drives a headless browser through Play, fails on any JS error
 `testdata/` into a throwaway database, opens a song, clicks Play and fails on
 any exception. Needs chromium or chrome on `PATH` (or `CHROME=/path/to/binary`);
 without one it skips, unless `SMOKE_REQUIRE_BROWSER=1` is set (CI sets it).
-CI runs `go test` and the smoke test in its `test` job, and only deploys once
+CI runs `go test -race` and the smoke test in its `test` job, and only deploys once
 it and the security jobs pass.
 
 ## API
