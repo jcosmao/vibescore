@@ -154,7 +154,9 @@ jobs:
           TRIVY_VERSION: "0.73.0"
         run: |
           set -eu
-          curl -fsSL -o /tmp/trivy.tgz \
+          # The runner's link to GitHub drops connections now and then (a reset
+          # failed this step); retry on any error, with bounded timeouts.
+          curl -fsSL --retry 4 --retry-all-errors --connect-timeout 20 --max-time 300 -o /tmp/trivy.tgz \
             "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
           tar -xzf /tmp/trivy.tgz -C /tmp trivy
           install -m 0755 /tmp/trivy /usr/local/bin/trivy
