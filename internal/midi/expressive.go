@@ -1,7 +1,6 @@
 package midi
 
 import (
-	"math"
 	"sort"
 )
 
@@ -193,36 +192,11 @@ func humanizeTrackVel(evs []smfEvent, lv humanLevel, sigs []sigSeg, division, to
 		if s.tpbar <= 0 || s.tpb <= 0 {
 			continue
 		}
-		tickInBar := (e.tick - s.tick) % s.tpbar
-		beatPos := tickInBar % s.tpb
-		beatIndex := tickInBar / s.tpb
-		onBeat := beatPos <= tol || s.tpb-beatPos <= tol
-		accent := lv.offAccent
-		if onBeat {
-			if beatIndex == 0 {
-				accent = lv.downAccent
-			} else {
-				accent = lv.onAccent
-			}
-		}
+		voices := 0 // percussion is never chord-ducked
 		if e.b[0]&0x0F != 9 {
-			if cnt := noteCount[e.tick]; cnt > 1 {
-				scale := 1.0 / (1.0 + 0.6*float64(cnt-1))
-				if scale < 0.34 {
-					scale = 0.34
-				}
-				accent = int(math.Round(float64(accent) * scale))
-			}
+			voices = noteCount[e.tick]
 		}
-		h := hash(e.tick, e.b[1], e.b[0])
-		jit := int(h%uint32(2*lv.jitter+1)) - lv.jitter
-		v := int(e.b[2]) + accent + jit
-		if v < 1 {
-			v = 1
-		} else if v > 127 {
-			v = 127
-		}
-		e.b[2] = byte(v)
+		e.b[2] = lv.velocity(e.b[2], e.tick, s, tol, voices, e.b[1], e.b[0])
 	}
 	return n
 }

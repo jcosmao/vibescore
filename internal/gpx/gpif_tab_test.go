@@ -125,7 +125,7 @@ func TestParseTabGraceAndFlags(t *testing.T) {
 </Notes>
 <Rhythms><Rhythm id="0"><NoteValue>Quarter</NoteValue></Rhythm><Rhythm id="1"><NoteValue>16th</NoteValue></Rhythm></Rhythms>
 </GPIF>`)
-	tab, err := gpifParser{}.ParseTab(doc)
+	tab, err := parseTab(doc)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -134,12 +134,11 @@ export function createOverrides(pb) {
     seededOverride.add(tid)     // local state now owns this binding
     overrideCh[tid] = g         // reactive → mutes the channel + starts the MP3 if playing
     pb.ensureBuffer(tid)        // decode on demand in case it wasn't loaded yet
-    pb.refreshMidiChannels()
+    // no explicit mixer refresh: usePlayback watches overrideOf and re-applies it
     if (!pb.pubTok && pb.props.songId != null) updateBackingTrack(pb.props.songId, tid, { midi_channel: g }).catch(() => {})
   }
   function unbindOverride(tid) {
     delete overrideCh[tid]      // reactive → unmutes the channel, stops the MP3
-    pb.refreshMidiChannels()
     if (!pb.pubTok && pb.props.songId != null) updateBackingTrack(pb.props.songId, tid, { midi_channel: null }).catch(() => {})
   }
 

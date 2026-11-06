@@ -1,33 +1,11 @@
 package gpx
 
-import "fmt"
+import (
+	"errors"
+	"strings"
+)
 
-// Parser turns a decoded document (the inner score.gpif bytes, or a future
-// format's payload) into song data. Register additional formats by implementing
-// this interface and calling Register; selection is by CanParse on the document
-// content, so new formats slot in without touching existing code.
-type Parser interface {
-	Name() string
-	CanParse(doc []byte) bool
-	ParseMetadata(doc []byte) (Metadata, error)
-	ParseSong(doc []byte) (Song, error)
-	ParseTab(doc []byte) (Tab, error)
-}
-
-var registry []Parser
-
-// Register adds a parser to the dispatch registry.
-func Register(p Parser) { registry = append(registry, p) }
-
-// Select returns the first registered parser that accepts the document.
-func Select(doc []byte) (Parser, error) {
-	for _, p := range registry {
-		if p.CanParse(doc) {
-			return p, nil
-		}
-	}
-	return nil, fmt.Errorf("no parser for document")
-}
+var errNotGPIF = errors.New("not a GP6/GP7 (score.gpif) document")
 
 // LoadMetadata reads a Guitar Pro file from disk and extracts lightweight
 // metadata for indexing. It also returns the physical container format label.
@@ -36,11 +14,10 @@ func LoadMetadata(path string) (Metadata, string, error) {
 	if err != nil {
 		return Metadata{}, "", err
 	}
-	p, err := Select(doc)
-	if err != nil {
-		return Metadata{}, format, err
+	if !isGPIF(doc) {
+		return Metadata{}, format, errNotGPIF
 	}
-	m, err := p.ParseMetadata(doc)
+	m, err := parseMetadata(doc)
 	return m, format, err
 }
 
@@ -50,11 +27,10 @@ func LoadSong(path string) (Song, error) {
 	if err != nil {
 		return Song{}, err
 	}
-	p, err := Select(doc)
-	if err != nil {
-		return Song{}, err
+	if !isGPIF(doc) {
+		return Song{}, errNotGPIF
 	}
-	song, err := p.ParseSong(doc)
+	song, err := parseSong(doc)
 	if err != nil {
 		return Song{}, err
 	}
@@ -72,29 +48,19 @@ func LoadTab(path string) (Tab, error) {
 	if err != nil {
 		return Tab{}, err
 	}
-	p, err := Select(doc)
-	if err != nil {
-		return Tab{}, err
+	if !isGPIF(doc) {
+		return Tab{}, errNotGPIF
 	}
-	return p.ParseTab(doc)
+	return parseTab(doc)
 }
 
 func fileStem(path string) string {
 	base := path
-	if i := lastIndexByte(base, '/'); i >= 0 {
+	if i := strings.LastIndexByte(base, '/'); i >= 0 {
 		base = base[i+1:]
 	}
-	if i := lastIndexByte(base, '.'); i > 0 {
+	if i := strings.LastIndexByte(base, '.'); i > 0 {
 		base = base[:i]
 	}
 	return base
-}
-
-func lastIndexByte(s string, c byte) int {
-	for i := len(s) - 1; i >= 0; i-- {
-		if s[i] == c {
-			return i
-		}
-	}
-	return -1
 }

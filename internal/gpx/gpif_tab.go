@@ -19,7 +19,7 @@ func trackTuning(track *etree.Element) []int {
 		return nil
 	}
 	var out []int
-	for _, f := range fields(text(p)) {
+	for _, f := range strings.Fields(text(p)) {
 		out = append(out, atoi(f))
 	}
 	return out
@@ -32,7 +32,7 @@ func trackColor(track *etree.Element) string {
 	if c == nil {
 		return ""
 	}
-	parts := fields(text(c))
+	parts := strings.Fields(text(c))
 	if len(parts) < 3 {
 		return ""
 	}
@@ -96,12 +96,12 @@ func parseTabNote(n *etree.Element) (TabNote, bool) {
 	return note, true
 }
 
-// ParseTab extracts per-track tablature (string/fret per beat on the song's master
+// parseTab extracts per-track tablature (string/fret per beat on the song's master
 // timeline). Only fretted tracks (those with a tuning) that actually carry notes
 // are returned. Beat onsets/durations are in quarter notes, bar-relative, on the
 // same master-bar numbering as the chord grid, so the UI can map them to playback
 // time via the existing per-bar time map.
-func (gpifParser) ParseTab(doc []byte) (Tab, error) {
+func parseTab(doc []byte) (Tab, error) {
 	root, err := parseRoot(doc)
 	if err != nil {
 		return Tab{}, err
@@ -141,7 +141,7 @@ func (gpifParser) ParseTab(doc []byte) (Tab, error) {
 	tracks := childList(root, "Tracks")
 
 	barFor := func(mb *etree.Element, pos int) *etree.Element {
-		ids := fields(findtext(mb, "Bars"))
+		ids := strings.Fields(findtext(mb, "Bars"))
 		if pos < len(ids) {
 			return bars[ids[pos]]
 		}
@@ -151,7 +151,7 @@ func (gpifParser) ParseTab(doc []byte) (Tab, error) {
 		if bar == nil {
 			return nil
 		}
-		for _, vid := range fields(findtext(bar, "Voices")) {
+		for _, vid := range strings.Fields(findtext(bar, "Voices")) {
 			if vid == "-1" {
 				continue
 			}
@@ -159,7 +159,7 @@ func (gpifParser) ParseTab(doc []byte) (Tab, error) {
 			if v == nil {
 				continue
 			}
-			bl := fields(findtext(v, "Beats"))
+			bl := strings.Fields(findtext(v, "Beats"))
 			if len(bl) > 0 {
 				out := make([]*etree.Element, 0, len(bl))
 				for _, b := range bl {
@@ -201,7 +201,7 @@ func (gpifParser) ParseTab(doc []byte) (Tab, error) {
 				if lg := b.SelectElement("Legato"); lg != nil && attr(lg, "origin") == "true" {
 					tb.Legato = true
 				}
-				for _, nid := range fields(findtext(b, "Notes")) {
+				for _, nid := range strings.Fields(findtext(b, "Notes")) {
 					nn := notes[nid]
 					if nn == nil {
 						continue
@@ -242,7 +242,7 @@ func (gpifParser) ParseTab(doc []byte) (Tab, error) {
 
 // parseTabLyrics extracts sung syllables (bar + bar-relative onset + text) from
 // the track that carries lyrics, on the same master-bar timeline as the tracks,
-// so the UI can align lyrics under the tab. Mirrors ParseSong's vocal handling.
+// so the UI can align lyrics under the tab. Mirrors parseSong's vocal handling.
 func parseTabLyrics(
 	tracks, masterBars []*etree.Element,
 	barFor func(*etree.Element, int) *etree.Element,
@@ -302,7 +302,7 @@ func parseTabLyrics(
 		return strings.TrimSpace(lines[lineIdx].Text())
 	}
 	tieDest := func(b *etree.Element) bool {
-		for _, nid := range fields(findtext(b, "Notes")) {
+		for _, nid := range strings.Fields(findtext(b, "Notes")) {
 			if nn := notes[nid]; nn != nil {
 				if tie := nn.SelectElement("Tie"); tie != nil && attr(tie, "destination") == "true" {
 					return true

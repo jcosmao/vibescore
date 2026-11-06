@@ -2,7 +2,9 @@ package gpx
 
 import (
 	"bytes"
+	"maps"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -11,15 +13,9 @@ import (
 	"github.com/beevik/etree"
 )
 
-func init() { Register(gpifParser{}) }
-
-// gpifParser handles GP6/GP7 score.gpif documents (the format the reference
-// converter targets). Additional formats register their own Parser.
-type gpifParser struct{}
-
-func (gpifParser) Name() string { return "gpif" }
-
-func (gpifParser) CanParse(doc []byte) bool {
+// isGPIF reports whether doc is a GP6/GP7 score.gpif document (the only format
+// parsed here; .gp5 and older are not supported).
+func isGPIF(doc []byte) bool {
 	d := bytes.TrimLeft(doc, "\x00 \t\r\n")
 	// score.gpif documents have a <GPIF> root.
 	return bytes.HasPrefix(d, []byte("<?xml")) && bytes.Contains(d[:min(512, len(d))], []byte("<GPIF")) ||
@@ -85,11 +81,9 @@ func indexByID(root *etree.Element, tag string) map[string]*etree.Element {
 	return out
 }
 
-func fields(s string) []string { return strings.Fields(s) }
-
 // --- the parser ----------------------------------------------------------- //
 
-func (gpifParser) ParseMetadata(doc []byte) (Metadata, error) {
+func parseMetadata(doc []byte) (Metadata, error) {
 	root, err := parseRoot(doc)
 	if err != nil {
 		return Metadata{}, err
@@ -108,14 +102,14 @@ func (gpifParser) ParseMetadata(doc []byte) (Metadata, error) {
 		Artist:         text(root.FindElement("./Score/Artist")),
 		Album:          text(root.FindElement("./Score/Album")),
 		TempoBPM:       firstTempo(root),
-		TimeSignatures: sortedKeys(sigSet),
+		TimeSignatures: slices.Sorted(maps.Keys(sigSet)),
 		Key:            detectKey(root),
 		Bars:           len(masterBars),
 		HasTab:         hasFrettedTrack(root),
 	}, nil
 }
 
-func (gpifParser) ParseSong(doc []byte) (Song, error) {
+func parseSong(doc []byte) (Song, error) {
 	root, err := parseRoot(doc)
 	if err != nil {
 		return Song{}, err
@@ -160,7 +154,7 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 	}
 
 	barFor := func(mb *etree.Element, pos int) *etree.Element {
-		ids := fields(findtext(mb, "Bars"))
+		ids := strings.Fields(findtext(mb, "Bars"))
 		if pos < len(ids) {
 			return bars[ids[pos]]
 		}
@@ -170,7 +164,7 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 		if bar == nil {
 			return nil
 		}
-		for _, vid := range fields(findtext(bar, "Voices")) {
+		for _, vid := range strings.Fields(findtext(bar, "Voices")) {
 			if vid == "-1" {
 				continue
 			}
@@ -178,7 +172,7 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 			if v == nil {
 				continue
 			}
-			bl := fields(findtext(v, "Beats"))
+			bl := strings.Fields(findtext(v, "Beats"))
 			if len(bl) > 0 {
 				out := make([]*etree.Element, 0, len(bl))
 				for _, b := range bl {
@@ -318,7 +312,7 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 			return strings.TrimSpace(lines[lyricLineIdx].Text())
 		}
 		beatTieDest := func(b *etree.Element) bool {
-			for _, nid := range fields(findtext(b, "Notes")) {
+			for _, nid := range strings.Fields(findtext(b, "Notes")) {
 				if nn := notes[nid]; nn != nil {
 					if tie := nn.SelectElement("Tie"); tie != nil && attr(tie, "destination") == "true" {
 						return true
@@ -590,7 +584,7 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 		secStarts[i] = s.StartBar - 1
 	}
 	sectionIndex := func(bar int) int {
-		i := bisectRightInt(secStarts, bar) - 1
+		i := sort.Search(len(secStarts), func(j int) bool { return secStarts[j] > bar }) - 1
 		if i < 0 {
 			return 0
 		}
@@ -731,7 +725,7 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 			Artist:         text(root.FindElement("./Score/Artist")),
 			Album:          text(root.FindElement("./Score/Album")),
 			TempoBPM:       firstTempo(root),
-			TimeSignatures: sortedKeys(sigSet),
+			TimeSignatures: slices.Sorted(maps.Keys(sigSet)),
 			Key:            songKey,
 			Bars:           len(masterBars),
 			LyricTrack:     lyricTrack,
@@ -743,7 +737,7 @@ func (gpifParser) ParseSong(doc []byte) (Song, error) {
 	}, nil
 }
 
-// --- helpers used by ParseSong / ParseMetadata ---------------------------- //
+// --- helpers used by parseSong / parseMetadata ---------------------------- //
 
 func childList(root *etree.Element, tag string) []*etree.Element {
 	el := root.SelectElement(tag)
@@ -865,35 +859,6 @@ func keyName(acc int, mode string) string {
 		return tonic + " Minor"
 	}
 	return tonic + " Major"
-}
-
-func sortedKeys(m map[string]struct{}) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
-func bisectRightInt(a []int, x int) int {
-	lo, hi := 0, len(a)
-	for lo < hi {
-		mid := (lo + hi) / 2
-		if x < a[mid] {
-			hi = mid
-		} else {
-			lo = mid + 1
-		}
-	}
-	return lo
-}
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }
 
 // normWord lowercases a token and strips everything but letters, digits and

@@ -195,7 +195,7 @@ func chordSequence(root *etree.Element) []string {
 	beats := indexByID(root, "Beats")
 
 	barFor := func(mb *etree.Element, pos int) *etree.Element {
-		ids := fields(findtext(mb, "Bars"))
+		ids := strings.Fields(findtext(mb, "Bars"))
 		if pos < len(ids) {
 			return bars[ids[pos]]
 		}
@@ -205,7 +205,7 @@ func chordSequence(root *etree.Element) []string {
 		if bar == nil {
 			return nil
 		}
-		for _, vid := range fields(findtext(bar, "Voices")) {
+		for _, vid := range strings.Fields(findtext(bar, "Voices")) {
 			if vid == "-1" {
 				continue
 			}
@@ -213,7 +213,7 @@ func chordSequence(root *etree.Element) []string {
 			if v == nil {
 				continue
 			}
-			if bl := fields(findtext(v, "Beats")); len(bl) > 0 {
+			if bl := strings.Fields(findtext(v, "Beats")); len(bl) > 0 {
 				out := make([]*etree.Element, 0, len(bl))
 				for _, b := range bl {
 					out = append(out, beats[b])
@@ -224,7 +224,7 @@ func chordSequence(root *etree.Element) []string {
 		return nil
 	}
 
-	// Pick the track with the most chord refs (same heuristic as ParseSong).
+	// Pick the track with the most chord refs (same heuristic as parseSong).
 	chordPos, best := -1, 0
 	for ti := range tracks {
 		n := 0

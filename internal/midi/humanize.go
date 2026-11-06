@@ -43,10 +43,7 @@ func Humanize(data []byte, level int) []byte {
 		return data // SMPTE timing or invalid — leave it alone
 	}
 
-	// A time-signature segment starting at absTick. ticksPerBeat is one denominator
-	// note; ticksPerBar = beats * ticksPerBeat.
-	type tsig struct{ tick, ticksPerBeat, ticksPerBar int }
-	sigs := []tsig{{0, division, division * 4}} // default 4/4 from tick 0
+	sigs := []sigSeg{{0, division, division * 4}} // default 4/4 from tick 0
 
 	// walk invokes cb for every event of every track. For channel messages status
 	// is the channel status byte and payload is the (mutable) data-byte sub-slice;
@@ -135,7 +132,7 @@ func Humanize(data []byte, level int) []byte {
 			if tpb <= 0 {
 				return
 			}
-			sigs = append(sigs, tsig{absTick, tpb, num * tpb})
+			sigs = append(sigs, sigSeg{absTick, tpb, num * tpb})
 		}
 	})
 
@@ -150,15 +147,6 @@ func Humanize(data []byte, level int) []byte {
 		}
 	})
 
-	activeSig := func(tick int) tsig {
-		s := sigs[0]
-		for _, c := range sigs {
-			if c.tick <= tick && c.tick >= s.tick {
-				s = c
-			}
-		}
-		return s
-	}
 	tol := division / 16 // "on the beat" tolerance in ticks
 
 	// Pass 2: rewrite Note-On velocities.
@@ -166,45 +154,39 @@ func Humanize(data []byte, level int) []byte {
 		if status&0xF0 != 0x90 || len(payload) < 2 || payload[1] == 0 {
 			return // not a real Note-On (0x90 with velocity 0 is a Note-Off)
 		}
-		s := activeSig(absTick)
-		if s.ticksPerBar <= 0 || s.ticksPerBeat <= 0 {
+		s := activeSeg(sigs, absTick)
+		if s.tpbar <= 0 || s.tpb <= 0 {
 			return
 		}
-		tickInBar := (absTick - s.tick) % s.ticksPerBar
-		beatPos := tickInBar % s.ticksPerBeat
-		beatIndex := tickInBar / s.ticksPerBeat
-		onBeat := beatPos <= tol || s.ticksPerBeat-beatPos <= tol
-
-		accent := lv.offAccent
-		if onBeat {
-			if beatIndex == 0 {
-				accent = lv.downAccent
-			} else {
-				accent = lv.onAccent
-			}
-		}
-		// Chord-duck the accent (not the audio): solo note = full, dense chord ~1/3,
-		// so tutti downbeats don't spike the master bus into pumping.
-		if n := noteCount[absTick]; n > 1 {
-			scale := 1.0 / (1.0 + 0.6*float64(n-1))
-			if scale < 0.34 {
-				scale = 0.34
-			}
-			accent = int(math.Round(float64(accent) * scale))
-		}
-		h := hash(absTick, payload[0], status)
-		jitter := int(h%uint32(2*lv.jitter+1)) - lv.jitter // deterministic +/- jitter
-
-		v := int(payload[1]) + accent + jitter
-		if v < 1 {
-			v = 1
-		} else if v > 127 {
-			v = 127
-		}
-		payload[1] = byte(v)
+		payload[1] = lv.velocity(payload[1], absTick, s, tol, noteCount[absTick], payload[0], status)
 	})
 
 	return out
+}
+
+// velocity returns the humanized velocity of one Note-On at tick inside time
+// signature segment s: a beat-position accent, chord-ducked by the number of
+// simultaneous voices, plus a deterministic jitter keyed on (tick, note, status).
+func (lv humanLevel) velocity(vel byte, tick int, s sigSeg, tol, voices int, note, status byte) byte {
+	tickInBar := (tick - s.tick) % s.tpbar
+	beatPos := tickInBar % s.tpb
+	accent := lv.offAccent
+	if beatPos <= tol || s.tpb-beatPos <= tol {
+		if tickInBar/s.tpb == 0 {
+			accent = lv.downAccent
+		} else {
+			accent = lv.onAccent
+		}
+	}
+	// Chord-duck the accent (not the audio): solo note = full, dense chord ~1/3,
+	// so tutti downbeats don't spike the master bus into pumping.
+	if voices > 1 {
+		scale := max(1.0/(1.0+0.6*float64(voices-1)), 0.34)
+		accent = int(math.Round(float64(accent) * scale))
+	}
+	h := hash(tick, note, status)
+	jitter := int(h%uint32(2*lv.jitter+1)) - lv.jitter
+	return byte(min(max(int(vel)+accent+jitter, 1), 127))
 }
 
 // readVLQ reads a MIDI variable-length quantity at pos, bounded by end.

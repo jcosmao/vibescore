@@ -62,7 +62,7 @@ func inferBarChords(
 					continue
 				}
 				dur := duration(attr(b.SelectElement("Rhythm"), "ref")) * mult
-				for _, nid := range fields(findtext(b, "Notes")) {
+				for _, nid := range strings.Fields(findtext(b, "Notes")) {
 					nn := notes[nid]
 					if nn == nil {
 						continue
@@ -183,7 +183,7 @@ func inferChordShapes(
 				if b == nil {
 					continue
 				}
-				for _, nid := range fields(findtext(b, "Notes")) {
+				for _, nid := range strings.Fields(findtext(b, "Notes")) {
 					nn := notes[nid]
 					if nn == nil {
 						continue
@@ -254,7 +254,7 @@ func voicingFromBeats(name string, beats []*etree.Element, tuning []int, notes m
 		}
 		stack := make([]*int, len(tuning))
 		n := 0
-		for _, nid := range fields(findtext(b, "Notes")) {
+		for _, nid := range strings.Fields(findtext(b, "Notes")) {
 			nn := notes[nid]
 			if nn == nil {
 				continue
@@ -373,7 +373,7 @@ func inferBarVoicings(
 				if b == nil {
 					continue
 				}
-				for _, nid := range fields(findtext(b, "Notes")) {
+				for _, nid := range strings.Fields(findtext(b, "Notes")) {
 					if nn := notes[nid]; nn != nil {
 						if _, ok := parseTabNote(nn); ok {
 							p.notes++
