@@ -83,6 +83,38 @@ jobs:
         working-directory: web
         run: rm -rf node_modules
 
+  # --- Go tests + playback smoke (the only check that executes the page) ---
+  test:
+    runs-on: docker
+    steps:
+      - uses: actions/checkout@v4
+      - name: install Go (version from go.mod)
+        run: |
+          v=$(sed -n 's/^go //p' go.mod)
+          curl -fsSL --retry 3 --connect-timeout 20 --max-time 300 \
+            -o /tmp/go.tgz "https://go.dev/dl/go$v.linux-amd64.tar.gz"
+          tar -C /usr/local -xzf /tmp/go.tgz
+          rm /tmp/go.tgz
+          echo /usr/local/go/bin >> "$GITHUB_PATH"
+      - name: go test
+        run: go test ./...
+      - name: install chromium (for the smoke test)
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends chromium >/dev/null
+      - name: build SPA
+        working-directory: web
+        run: npm ci && npm run build
+      - name: playback smoke test
+        env:
+          SMOKE_REQUIRE_BROWSER: "1"
+        run: node web/scripts/smoke-playback.mjs
+      # Same teardown deadline issue as the web job: empty node_modules first.
+      - name: drop node_modules (fast container cleanup)
+        if: always()
+        working-directory: web
+        run: rm -rf node_modules
+
   # --- Cross-ecosystem: one scan over go.sum AND package-lock.json ----------
   osv:
     runs-on: docker
@@ -233,7 +265,7 @@ jobs:
   # chart, templates/ci-deploy-rbac.yaml).
   deploy:
     if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
-    needs: [go, web, osv, trivy-fs, hadolint, app]
+    needs: [go, web, test, osv, trivy-fs, hadolint, app]
     runs-on: docker
     container:
       # bitnami/kubectl dropped its versioned tags (only `latest` remains on

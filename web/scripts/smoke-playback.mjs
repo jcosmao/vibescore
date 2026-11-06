@@ -42,6 +42,11 @@ function findBrowser() {
 
 const browser = findBrowser()
 if (!browser) {
+  // CI sets SMOKE_REQUIRE_BROWSER so a missing browser fails instead of passing silently.
+  if (process.env.SMOKE_REQUIRE_BROWSER) {
+    console.error('FAIL: no chromium/chrome on PATH and SMOKE_REQUIRE_BROWSER is set')
+    process.exit(1)
+  }
   console.log('SKIP: no chromium/chrome on PATH (set CHROME=/path/to/binary to run this check)')
   process.exit(0)
 }

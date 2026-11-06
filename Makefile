@@ -80,7 +80,7 @@ security-go:
 	@command -v $(GOBIN)/gosec >/dev/null || go install github.com/securego/gosec/v2/cmd/gosec@latest
 	# G115 (int overflow on conversion) excluded to match CI: every hit is an intentional narrowing
 	$(GOBIN)/gosec -severity medium -confidence medium -exclude=G115 ./...
-	@command -v $(GOBIN)/golangci-lint >/dev/null || go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
+	@command -v $(GOBIN)/golangci-lint >/dev/null || go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
 	$(GOBIN)/golangci-lint run
 	@# The two lockfiles by name rather than a recursive scan: --skip-git is gone
 	@# in v2, and .claude/worktrees holds detached checkouts whose stale go.mod
