@@ -23,6 +23,9 @@ tab, and play it back; nobody can edit anything or reach any other song.
     it belongs to that song **and is published**: a stem still in draft is
     absent from the shared song document and 404s here, so a share link never
     exposes a setup being worked on.
+  - `GET /api/public/song/:token/videos/:vid/file` and
+    `GET /api/public/song/:token/attachments/:aid/file` — a video memo or a
+    linked file (PDF, photo), only if it belongs to that song.
   - `GET /api/public/soundfont` and `GET /api/public/soundfont/file/:name` — the
     global soundfont needed to render MIDI in the browser.
 - **SPA route**: `/share/:token` renders the song read-only (the `SongSheet`

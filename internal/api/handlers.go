@@ -208,6 +208,9 @@ func (s *Server) Register(e *echo.Echo) {
 		// ownsVideo in the handlers (uploader or admin only)
 		"/api/songs/:id/videos":       true,
 		"/api/songs/:id/videos/:vid":  true,
+		// linked files (PDF, photos): same rule as videos, ownsAttachment guards edits
+		"/api/songs/:id/attachments":      true,
+		"/api/songs/:id/attachments/:aid": true,
 		"/api/songs/:id/prefs/request": true, // file/cancel your own promotion request
 	}))
 	g.Use(s.auditMiddleware()) // logs every mutating call (user / ip / path / status)
@@ -256,6 +259,11 @@ func (s *Server) Register(e *echo.Echo) {
 	g.GET("/songs/:id/videos/:vid/file", s.getVideoFile)
 	g.PATCH("/songs/:id/videos/:vid", s.renameVideo)
 	g.DELETE("/songs/:id/videos/:vid", s.deleteVideo)
+	// Files linked to a song (PDF sheet music, photos): same rules as videos.
+	g.POST("/songs/:id/attachments", s.uploadAttachment)
+	g.GET("/songs/:id/attachments/:aid/file", s.getAttachmentFile)
+	g.PATCH("/songs/:id/attachments/:aid", s.renameAttachment)
+	g.DELETE("/songs/:id/attachments/:aid", s.deleteAttachment)
 	g.POST("/songs/:id/backing/sync", s.postBackingSync)
 	g.POST("/songs/:id/midi/mix", s.postMidiMix)
 	// Per-song MIDI backing (played in the browser via the global soundfont).
@@ -298,6 +306,7 @@ func (s *Server) Register(e *echo.Echo) {
 	pub.GET("/song/:token/midi", s.publicMidi)
 	pub.GET("/song/:token/backing/:tid/audio", s.publicBackingAudio)
 	pub.GET("/song/:token/videos/:vid/file", s.publicVideoFile)
+	pub.GET("/song/:token/attachments/:aid/file", s.publicAttachmentFile)
 	pub.GET("/soundfont", s.publicSoundfontInfo)
 	pub.GET("/soundfont/file/:name", s.publicSoundfontFile)
 
@@ -406,7 +415,8 @@ type songEnvelope struct {
 	HasMidi        bool                 `json:"has_midi"`
 	ShareToken     string               `json:"share_token,omitempty"`
 	Public         bool                 `json:"public,omitempty"`
-	Videos         []store.Video        `json:"videos,omitempty"` // private memos; omitted from the public share
+	Videos         []store.Video        `json:"videos,omitempty"`
+	Attachments    []store.Attachment   `json:"attachments,omitempty"` // linked files (PDF, photos)
 	// Prefs lists the caller's OWN per-user overlays by kind ('sync',
 	// 'transpose', 'backing', plus 'midi_mix' from user_midi_mix). The
 	// top-level fields above already carry the merged values; this map tells
@@ -531,6 +541,7 @@ func (s *Server) getSong(c *echo.Context) error {
 	}
 	applyBackingOverlay(tracks, userPrefs["backing"])
 	videos, _ := s.st.Videos(id)
+	attachments, _ := s.st.Attachments(id)
 	tags, _ := s.st.Tags(id, ident.owner()) // the caller's own, even in an admin preview
 	reqUsers, _ := s.st.PrefRequestUsers(id)
 	myReq := false
@@ -547,7 +558,7 @@ func (s *Server) getSong(c *echo.Context) error {
 		BackingTracks: tracks, BackingSync: backingSync,
 		ChordOverrides: overridden, Format: row.Format, Filename: row.Filename,
 		Category: row.Category, PatternType: row.PatternType, MidiMix: midiMix,
-		HasMidi: fileExists(s.midiPath(id)), ShareToken: row.ShareToken, Videos: videos,
+		HasMidi: fileExists(s.midiPath(id)), ShareToken: row.ShareToken, Videos: videos, Attachments: attachments,
 		Prefs: prefs, MyPrefRequest: myReq, PrefRequests: reqUsers, PreviewUser: previewUser,
 		DraftTracks: drafts,
 	})

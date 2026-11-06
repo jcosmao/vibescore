@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import ChordDiagram from './ChordDiagram.vue'
 import SongNote from './SongNote.vue'
+import FilesPanel from './FilesPanel.vue'
 import VideoPanel from './VideoPanel.vue'
 import Knob from './Knob.vue'
 import UploadChip from './UploadChip.vue'
@@ -288,11 +289,17 @@ const scaleChords = computed(() => diatonicChords(meta.value.key))
 // opens when the song has a note and everything else starts closed, so the
 // sheet stays high on the screen.
 const SHEET_TAB_KEY = 'vibescore.songTab'
+// files tab count: follows uploads/deletes in the panel, reset on a song swap
+const filesCount = ref((props.song.attachments || []).length)
+watch(() => props.song.attachments, (a) => { filesCount.value = (a || []).length })
 const sheetTabs = computed(() => {
   const out = []
   if (props.songId != null) out.push({ id: 'notes', label: 'Notes' })
   if (props.songId != null || (props.publicToken && (props.song.videos || []).length)) {
     out.push({ id: 'videos', label: 'Videos', count: (props.song.videos || []).length })
+  }
+  if (props.songId != null || (props.publicToken && filesCount.value)) {
+    out.push({ id: 'files', label: 'Files', count: filesCount.value })
   }
   if (scaleChords.value.length) out.push({ id: 'scale', label: 'Scale' })
   if (chordEntries.value.length) out.push({ id: 'chords', label: 'Chords' })
@@ -1134,6 +1141,10 @@ function tokenizeRow(row) {
   <!-- recorded video memos; play-only in the shared view -->
   <div class="tabpanel" v-show="sheetTab === 'videos'" v-if="songId != null || publicToken">
     <VideoPanel embedded :song-id="songId" :public-token="publicToken" :videos="song.videos || []" />
+  </div>
+  <div class="tabpanel" v-show="sheetTab === 'files'" v-if="songId != null || publicToken">
+    <FilesPanel :song-id="songId" :public-token="publicToken" :attachments="song.attachments || []"
+      @count="(n) => { filesCount = n }" />
   </div>
 
   <div class="scale tabpanel" v-if="scaleChords.length" v-show="sheetTab === 'scale'">

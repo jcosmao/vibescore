@@ -132,6 +132,17 @@ CREATE TABLE IF NOT EXISTS videos (
 );
 CREATE INDEX IF NOT EXISTS idx_videos_song ON videos(song_id);
 
+-- Files linked to a song (PDF sheet music, photos), stored like videos.
+CREATE TABLE IF NOT EXISTS attachments (
+  id       INTEGER PRIMARY KEY,
+  song_id  INTEGER NOT NULL,
+  name     TEXT NOT NULL DEFAULT '',
+  filename TEXT NOT NULL,
+  sort     INTEGER NOT NULL DEFAULT 0,
+  added_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_attachments_song ON attachments(song_id);
+
 -- Personal tags on songs (acoustic, chant, …): each user has their own set and
 -- never sees anyone else's. Kept in their own table so they survive reindex:
 -- Upsert only touches the songs row, never this one, and song_id is stable
@@ -580,6 +591,7 @@ func (s *Store) Prune(seen map[string]bool) (int, error) {
 		_, _ = s.db.Exec(`DELETE FROM chord_overrides WHERE song_id = ?`, id)
 		_, _ = s.db.Exec(`DELETE FROM backing_tracks WHERE song_id = ?`, id)
 		_, _ = s.db.Exec(`DELETE FROM videos WHERE song_id = ?`, id)
+		_, _ = s.db.Exec(`DELETE FROM attachments WHERE song_id = ?`, id)
 		_, _ = s.db.Exec(`DELETE FROM song_tags WHERE song_id = ?`, id)
 		_, _ = s.db.Exec(`DELETE FROM user_midi_mix WHERE song_id = ?`, id)
 		_, _ = s.db.Exec(`DELETE FROM user_starred WHERE song_id = ?`, id)

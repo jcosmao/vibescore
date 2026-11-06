@@ -119,6 +119,9 @@ export function publicMidiUrl(token) { return '/api/public/song/' + encodeURICom
 export function publicVideoFileUrl(token, vid) {
   return '/api/public/song/' + encodeURIComponent(token) + '/videos/' + encodeURIComponent(vid) + '/file'
 }
+export function publicAttachmentFileUrl(token, aid) {
+  return '/api/public/song/' + encodeURIComponent(token) + '/attachments/' + encodeURIComponent(aid) + '/file'
+}
 export function publicBackingAudioUrl(token, tid) {
   return '/api/public/song/' + encodeURIComponent(token) + '/backing/' + encodeURIComponent(tid) + '/audio'
 }
@@ -317,6 +320,20 @@ export async function renameVideo(id, vid, name) {
 }
 export async function deleteVideo(id, vid) {
   await call(songUrl(id) + '/videos/' + encodeURIComponent(vid), 'video delete failed', { method: 'DELETE' })
+}
+
+// --- per-song linked files (PDF sheet music, photos) --------------------------
+export function attachmentFileUrl(id, aid) {
+  return songUrl(id) + '/attachments/' + encodeURIComponent(aid) + '/file'
+}
+export function uploadAttachment(id, file) {
+  return postForm(songUrl(id) + '/attachments', 'file upload failed', { file }) // { id, name, ... }
+}
+export async function renameAttachment(id, aid, name) {
+  await call(songUrl(id) + '/attachments/' + encodeURIComponent(aid), 'file rename failed', jsonOpts({ name }, 'PATCH'))
+}
+export async function deleteAttachment(id, aid) {
+  await call(songUrl(id) + '/attachments/' + encodeURIComponent(aid), 'file delete failed', { method: 'DELETE' })
 }
 
 export function addBackingTrack(id, file, name, onProgress) {

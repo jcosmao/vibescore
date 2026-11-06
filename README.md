@@ -19,6 +19,9 @@ aligned above the lyrics — all colored by scale degree.
   tags (personal: nobody else sees them, read-only users included). Admins can
   promote any user's setup as the song's shared default, or publish a draft
   setup in one click.
+- **Linked files**: PDF sheet music and photos attached to a song (Files tab),
+  visible to everyone and on the public share; added by any user, renamed or
+  deleted by their uploader or an admin.
 - **Key detection** inferred from the chords actually played, not the file's
   notated signature.
 - **Song view**: scale strip with fingerings, chords colored by degree, bar

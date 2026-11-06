@@ -99,12 +99,13 @@ func (s *Server) publicSong(c *echo.Context) error {
 	}
 	tracks := publishedOnly(s.st.BackingTracks(row.ID))
 	videos, _ := s.st.Videos(row.ID)
+	attachments, _ := s.st.Attachments(row.ID)
 	return c.JSON(http.StatusOK, songEnvelope{
 		Song: song, Starred: row.Starred, Transpose: row.Transpose,
 		BackingTracks: tracks, BackingSync: backingSync,
 		ChordOverrides: overridden, Format: row.Format,
 		Category: row.Category, PatternType: row.PatternType, MidiMix: midiMix,
-		HasMidi: fileExists(s.midiPath(row.ID)), Public: true, Videos: videos,
+		HasMidi: fileExists(s.midiPath(row.ID)), Public: true, Videos: videos, Attachments: attachments,
 	})
 }
 
