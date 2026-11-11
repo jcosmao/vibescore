@@ -27,7 +27,8 @@ defineProps({ barClass: { type: String, default: '' } })
 
 <style scoped>
 .transport {
-  position: fixed; bottom: 0; left: 0; right: 0; z-index: 30;
+  /* clear of the sidebar (desktop) and of the tab bar (phone), both set on .shell */
+  position: fixed; bottom: var(--tabbar-h, 0px); left: var(--sidebar-w, 0px); right: 0; z-index: 30;
   margin: 0; border-radius: 0;
   max-height: 82vh; overflow-y: auto;
   display: flex; flex-direction: column-reverse;

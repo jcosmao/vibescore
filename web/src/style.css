@@ -12,8 +12,15 @@
   color-scheme: dark;
   accent-color: var(--accent); /* checkboxes, radios, native ranges */
   --track: #282623; /* unused part of a slider track */
-  /* app-header height — sticky elements (playbar) park just below it */
-  --header-h: 63px;
+  /* height of a fixed top bar sticky elements park under: none since the
+     navigation moved to the sidebar */
+  --header-h: 0px;
+  --sidebar: #171614;
+  --active-bg: #2a2620; /* selected nav item / active chip ground */
+  --chip-bg: #24221f; /* key badge, phone key tile */
+  --border-strong: #3a3731;
+  --display: 'Space Grotesk Variable', 'Inter Variable', system-ui, sans-serif;
+  --mono: 'JetBrains Mono Variable', ui-monospace, monospace;
   /* scale-degree colours I..VII — Gruvbox Material flavour, a touch lighter, on
      the dark background. Warm/earthy but hue-separated so adjacent degrees stay
      distinct on the chord tiles. */
@@ -39,6 +46,10 @@
   --border: #e6e3dc;
   --danger: #d93d42;
   color-scheme: light;
+  --sidebar: #f1efea;
+  --active-bg: #fbecd0;
+  --chip-bg: #efece5;
+  --border-strong: #d6d2c8;
   --track: #e9e6df;
   /* saturated degree colours tuned for the light paper */
   --deg-0: #e03131; /* I   red    — tonic */
@@ -75,22 +86,8 @@ body {
 }
 a { color: inherit; text-decoration: none; }
 h1, h2, h3 { font-weight: 600; letter-spacing: -0.02em; }
+h1 { font-family: var(--display); }
 
-.app-header {
-  padding: 14px 24px;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  gap: 32px;
-  align-items: center;
-  position: sticky;
-  top: 0;
-  background: var(--bg);
-  z-index: 10;
-}
-.app-header h1 { font-size: 18px; margin: 0; }
-.app-header h1 a { display: inline-flex; align-items: center; gap: 9px; }
-.app-header .brand { height: 34px; width: auto; display: block; }
-main { padding: 24px; width: 95%; margin: 0 auto; }
 
 .muted { color: var(--muted); }
 .pill {
@@ -125,19 +122,6 @@ button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled { opacity: 0.5; cursor: default; }
 
 /* search */
-.search-bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-.upload-btn { padding: 6px 14px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--fg); cursor: pointer; font-size: 13px; }
-.upload-btn:hover { background: var(--border); }
-.upload-btn.busy { opacity: .6; cursor: progress; }
-.search-bar .grow { flex: 1 1 280px; }
-.filters {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin: 14px 0 6px;
-  align-items: center;
-}
-.filters label { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
 
 /* charte: all sliders + progress bars use the accent (yellow), theme-aware */
 /* Sliders: fully custom (native rendering varies wildly — Chromium's
@@ -196,7 +180,6 @@ input[type='range']:disabled { opacity: 0.45; cursor: default; }
   background: var(--accent); border: 2px solid var(--bg); cursor: pointer;
 }
 
-.results { margin-top: 16px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .row {
   display: grid;
   grid-template-columns: 28px 1fr 1fr 70px 64px 90px 70px 70px minmax(150px, 1.4fr);
@@ -211,19 +194,6 @@ input[type='range']:disabled { opacity: 0.45; cursor: default; }
 .row.head { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .5px; cursor: default; background: var(--card); }
 .row.head:hover { background: var(--card); }
 .row .title { font-weight: 600; }
-.row.head .sortable { cursor: pointer; }
-.row.head .sortable:hover { color: var(--fg); }
-.sort-mark { color: var(--accent); }
-.row.current { box-shadow: inset 3px 0 0 var(--accent); }
-.row.current .title { color: var(--accent); }
-.np-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; margin-right: 7px; }
-.np-eq i { width: 3px; height: 4px; background: var(--accent); border-radius: 1px; }
-.np-eq.on i { animation: np-eq .9s ease-in-out infinite alternate; }
-.np-eq.on i:nth-child(2) { animation-delay: -.3s; }
-.np-eq.on i:nth-child(3) { animation-delay: -.6s; }
-@keyframes np-eq { from { height: 3px; } to { height: 11px; } }
-@media (prefers-reduced-motion: reduce) { .np-eq.on i { animation: none; height: 8px; } }
-
 /* loading skeletons */
 .sk { display: block; height: 10px; width: 60%; border-radius: 5px;
   background: linear-gradient(90deg, var(--border) 25%, var(--card) 50%, var(--border) 75%);
@@ -231,22 +201,13 @@ input[type='range']:disabled { opacity: 0.45; cursor: default; }
 .sk-dot { width: 14px; height: 14px; border-radius: 50%; margin: 0 auto; }
 @keyframes sk { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
-.row.skel { cursor: default; }
-.row.skel:hover { background: none; }
 .song-skel { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; }
 .song-skel .sk-h1 { width: min(360px, 70%); height: 26px; border-radius: 7px; }
 .sk-sheet { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin-top: 14px; }
 .sk-sheet .sk-bar { width: auto; height: 56px; border-radius: 8px; }
 .song-skel p { margin: 4px 0 0; font-size: 13px; }
 
-/* empty starred list */
-.empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 44px 20px; text-align: center; }
-.empty p { margin: 0; max-width: 360px; }
-.empty-ico { width: 34px; height: 34px; color: var(--accent); margin-bottom: 6px; }
-.empty-title { font-weight: 600; font-size: 16px; }
-.empty .btn { margin-top: 12px; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--accent);
-  color: var(--accent); font-size: 14px; text-decoration: none; }
-.empty .btn:hover { background: var(--accent); color: var(--on-accent); }
+
 .row .num { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .star-col { text-align: center; }
@@ -255,33 +216,16 @@ input[type='range']:disabled { opacity: 0.45; cursor: default; }
 .col-backing.has-backing { color: var(--accent); font-weight: 600; }
 .col-backing.multi { color: var(--accent); font-weight: 700; font-variant-numeric: tabular-nums; }
 
-/* phone: keep only title / artist / backing */
-@media (max-width: 640px) {
-  .row {
-    grid-template-columns: 28px 1fr 1fr 70px;
-  }
-  .col-type, .col-key, .col-tempo, .col-time, .col-tags { display: none; }
-  /* tighter header so it doesn't wrap into a tall block (and never wider than
-     the viewport — overflow would zoom the whole page out on phones) */
-  .app-header { gap: 10px; padding: 8px 10px; }
-  .app-header .brand { height: 26px; }
-  /* Full width on a phone. The desktop `width: 95%` plus 24px of padding threw
-     away a quarter of a 390px screen (351 - 48 = 303px of content), which is
-     what squeezed the chord grid. Keep a little side padding for the text, and
-     leave room for the fixed transport bar pinned to the bottom. */
-  main { width: 100%; padding: 12px 10px 96px; }
-}
-/* tag filter pills (above the results table) */
-.tag-filter { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+/* tag filter pills (sidebar, search page) */
 .tag-pill {
   display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px;
   border: 1px solid var(--border); border-radius: 14px; background: none;
   color: var(--fg); cursor: pointer; font-size: 12px;
 }
 .tag-pill:hover { border-color: var(--accent); }
-.tag-pill.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.tag-pill.on { background: var(--active-bg); border-color: var(--accent); color: var(--accent); }
 .tag-pill .tp-count { color: var(--muted); font-variant-numeric: tabular-nums; }
-.tag-pill.on .tp-count { color: var(--on-accent); opacity: .7; }
+.tag-pill.on .tp-count { color: var(--accent); opacity: .75; }
 
 /* per-row tags column: chips + inline add */
 .col-tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; cursor: default; }

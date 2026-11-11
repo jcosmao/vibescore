@@ -1,7 +1,8 @@
 <script setup>
 import { ref, reactive, watch, onMounted, computed, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { searchSongs, getFacets, setStar, setSongTags, uploadSong } from '../api.js'
+import { searchSongs, setStar, setSongTags, uploadSong } from '../api.js'
+import { ui, facets, loadFacets } from '../ui.js'
 import { auth } from '../auth.js'
 import { player, usePlayer } from '../player.js'
 import Icon from '../components/Icon.vue'
@@ -30,7 +31,6 @@ const result = ref({ songs: [], total: 0 })
 const loading = ref(false)
 const uploading = ref(false)
 const error = ref('')
-const facets = ref({ signatures: [], keys: [], pattern_types: [], tags: [], tempo_min: 0, tempo_max: 0, count: 0 })
 
 // Tag filter (OR: each selected tag adds its songs). Sent as repeated `tag`
 // query params. Kept out of `filters` so it can be an array watched on its own.
@@ -50,6 +50,11 @@ function readQuery() {
   offset.value = Number(q.offset) || 0
 }
 readQuery()
+// the sidebar's tag links change the query while this page stays mounted
+watch(() => route.query.tag, (t) => {
+  const next = t == null ? [] : [].concat(t)
+  if (next.join('\n') !== selectedTags.value.join('\n')) selectedTags.value = next
+})
 // scroll the list had when we left it (vue-router keeps it in history.state)
 const savedScroll = window.history.state && window.history.state.scroll
 
@@ -125,7 +130,7 @@ async function saveTags(song, tags) {
   try {
     const res = await setSongTags(song.id, tags)
     song.tags = res.tags // server-normalised
-    getFacets().then((f) => { facets.value = f }).catch(() => {})
+    loadFacets()
   } catch (e) {
     song.tags = prev
     error.value = String(e)
@@ -179,7 +184,6 @@ watch(selectedTags, debouncedSearch, { deep: true })
 watch(starredOnly, () => { offset.value = 0; runSearch() })
 
 onMounted(async () => {
-  try { facets.value = await getFacets() } catch { /* ignore */ }
   await runSearch()
   if (savedScroll) { await nextTick(); window.scrollTo(savedScroll.left, savedScroll.top) }
 })
@@ -223,12 +227,6 @@ const tempoFill = computed(() => {
   }
 })
 
-// File type label from the source filename extension (e.g. "GP", "GPX", "MSCZ").
-function fileType(song) {
-  const name = song.filename || song.rel_path || ''
-  const dot = name.lastIndexOf('.')
-  return dot >= 0 ? name.slice(dot + 1).toUpperCase() : '—'
-}
 // number of backing stems (falls back to the legacy single-backing flag)
 function trackCount(song) {
   if (typeof song.backing_count === 'number') return song.backing_count
@@ -241,6 +239,42 @@ function backingTitle(song) {
   return 'No backing track'
 }
 
+// --- filter chips ------------------------------------------------------- //
+// Active filters show as removable chips; the others as "+ Name" adders. Either
+// opens a small popover holding that filter's control.
+const openFilter = ref('')
+const FILTERS = [
+  { k: 'artist', name: 'Artist' },
+  { k: 'album', name: 'Album' },
+  { k: 'tempo', name: 'Tempo' },
+  { k: 'sig', name: 'Time sig.' },
+  { k: 'key', name: 'Key' },
+]
+function isActive(k) {
+  if (k === 'tempo') return filters.tempo_min !== '' || filters.tempo_max !== ''
+  return filters[k] !== ''
+}
+function chipLabel(k) {
+  if (k === 'tempo') return 'Tempo ' + tlo.value + ' - ' + thi.value
+  if (k === 'artist') return 'Artist: ' + filters.artist
+  if (k === 'album') return 'Album: ' + filters.album
+  return filters[k]
+}
+function clearFilter(k) {
+  if (k === 'tempo') {
+    filters.tempo_min = ''; filters.tempo_max = ''
+    tlo.value = tempoBounds.value.min; thi.value = tempoBounds.value.max
+  } else filters[k] = ''
+  if (openFilter.value === k) openFilter.value = ''
+}
+
+// "Eb Major" -> "Eb", "C# Minor" -> "C#m": the phone row's key tile
+function shortKey(key) {
+  if (!key) return '-'
+  const [root, mode] = key.split(' ')
+  return mode === 'Minor' ? root + 'm' : root
+}
+
 const pageInfo = () => {
   const from = result.value.total ? offset.value + 1 : 0
   const to = Math.min(offset.value + limit, result.value.total)
@@ -249,138 +283,287 @@ const pageInfo = () => {
 </script>
 
 <template>
-  <div class="search-bar">
-    <input
-      class="grow"
-      type="text"
-      v-model="filters.q"
-      placeholder="Search by title or artist…"
-      :autofocus="!player.hasSong"
-    />
-    <span class="pill" v-if="facets.count">{{ facets.count.toLocaleString() }} songs indexed</span>
-    <label v-if="auth.canWrite" class="upload-btn" :class="{ busy: uploading }">
-      {{ uploading ? 'Uploading…' : '+ Upload' }}
-      <input type="file" accept=".gp,.gpx,.gp5" @change="onUpload" :disabled="uploading" hidden />
-    </label>
-  </div>
-
-
-  <div class="filters">
-    <label>Artist <input type="text" v-model="filters.artist" placeholder="e.g. Bowie" /></label>
-    <label>Album <input type="text" v-model="filters.album" /></label>
-    <label class="tempo-filter">
-      Tempo
-      <span class="dual-range" v-if="tempoBounds.max > tempoBounds.min">
-        <span class="dr-track"></span>
-        <span class="dr-fill" :style="tempoFill"></span>
-        <input type="range" :min="tempoBounds.min" :max="tempoBounds.max" :value="tlo" @input="onTempoLo" />
-        <input type="range" :min="tempoBounds.min" :max="tempoBounds.max" :value="thi" @input="onTempoHi" />
-      </span>
-      <span class="tempo-val">{{ tlo }}–{{ thi }}</span>
-    </label>
-    <label>
-      Time sig.
-      <select v-model="filters.sig">
-        <option value="">all</option>
-        <option v-for="s in facets.signatures" :key="s" :value="s">{{ s }}</option>
-      </select>
-    </label>
-    <label>
-      Key
-      <select v-model="filters.key">
-        <option value="">all</option>
-        <option v-for="k in facets.keys" :key="k" :value="k">{{ k }}</option>
-      </select>
-    </label>
-  </div>
-
-  <div class="tag-filter" v-if="facets.tags && facets.tags.length">
-    <button
-      v-for="t in facets.tags"
-      :key="t.name"
-      class="tag-pill"
-      :class="{ on: selectedTags.includes(t.name) }"
-      @click="toggleTagFilter(t.name)"
-    >{{ t.name }} <span class="tp-count">{{ t.count }}</span></button>
-  </div>
-
-  <div v-if="error" class="state"><Icon name="warn" /> {{ error }}</div>
-
-  <div class="results">
-    <div class="row head">
-      <span class="star-col"></span>
-      <span class="col-title sortable" @click="setSort('title')">Title <span class="sort-mark">{{ sortMark('title') }}</span></span>
-      <span class="col-artist sortable" @click="setSort('artist')">Artist <span class="sort-mark">{{ sortMark('artist') }}</span></span>
-      <span class="col-backing" title="Backing track">Backing</span>
-      <span class="col-type">Type</span>
-      <span class="col-key">Key</span>
-      <span class="num col-tempo sortable" @click="setSort('tempo')"><span class="sort-mark">{{ sortMark('tempo') }}</span> Tempo</span>
-      <span class="num col-time">Time</span>
-      <span class="col-tags">Tags</span>
+  <div class="lib">
+    <div class="lib-head">
+      <h1>{{ starredOnly ? 'Starred' : 'Library' }}</h1>
+      <span class="muted lib-count" v-if="!loading || result.total">
+        {{ result.total.toLocaleString() }} {{ starredOnly ? 'starred' : (result.total === 1 ? 'song' : 'songs') }}</span>
+      <label v-if="auth.canWrite" class="upload-btn" :class="{ busy: uploading }">
+        {{ uploading ? 'Uploading…' : '+ Upload' }}
+        <input type="file" accept=".gp,.gpx,.gp5" @change="onUpload" :disabled="uploading" hidden />
+      </label>
     </div>
-    <template v-if="loading && !result.songs.length">
-      <div v-for="n in 8" :key="n" class="row skel" aria-hidden="true">
-        <span class="star-col"><i class="sk sk-dot" /></span>
-        <span class="col-title"><i class="sk" :style="{ width: 40 + (n * 37) % 45 + '%' }" /></span>
-        <span class="col-artist"><i class="sk" :style="{ width: 30 + (n * 23) % 40 + '%' }" /></span>
-        <span class="col-backing"><i class="sk sk-dot" /></span>
-        <span class="col-type"><i class="sk" /></span>
-        <span class="col-key"><i class="sk" /></span>
-        <span class="col-tempo"><i class="sk" /></span>
-        <span class="col-time"><i class="sk" /></span>
-        <span class="col-tags"><i class="sk" style="width: 50%" /></span>
-      </div>
-    </template>
-    <div v-else-if="!result.songs.length && starredOnly && !filters.q && !selectedTags.length" class="empty">
-      <Icon class="empty-ico" name="star" />
-      <p class="empty-title">No starred songs yet</p>
-      <p class="muted">Click the star next to a song, in the search list or on its page, to keep it here.</p>
-      <RouterLink class="btn" :to="{ path: '/', query: { starred: 0 } }">Browse all songs</RouterLink>
+
+    <label class="search-bar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
+      </svg>
+      <input type="text" v-model="filters.q" placeholder="Search by title or artist" aria-label="Search songs"
+        :autofocus="!player.hasSong" />
+      <kbd title="Press / anywhere to search">/</kbd>
+    </label>
+
+    <div class="lib-tags" :class="{ always: !ui.sidebarOpen }" v-if="facets.tags && facets.tags.length">
+      <button v-for="t in facets.tags" :key="t.name" class="tag-pill" :class="{ on: selectedTags.includes(t.name) }"
+        @click="toggleTagFilter(t.name)">{{ t.name }} <span class="tp-count">{{ t.count }}</span></button>
     </div>
-    <div v-else-if="!result.songs.length" class="state">No results.</div>
-    <div v-for="song in result.songs" :key="song.id" class="row" :class="{ current: isCurrent(song) }" @click="open(song)">
-      <!-- starred is PERSONAL: every authenticated user (read-only too) keeps their own list -->
-      <span
-        class="star-col star"
-        :class="{ on: song.starred }"
-        @click.stop="toggleStar(song)"
-        :title="song.starred ? 'Remove from your starred songs' : 'Add to your starred songs'"
-      ><Icon name="star" :filled="song.starred" /></span>
-      <span class="title ellipsis col-title"><span v-if="isCurrent(song)" class="np-eq" :class="{ on: pb.playing.value }"
-        :title="pb.playing.value ? 'Playing' : 'Loaded in the player'"><i></i><i></i><i></i></span>{{ song.title }}</span>
-      <span class="ellipsis muted col-artist">{{ song.artist || '—' }}</span>
-      <span
-        class="col-backing"
-        :class="{ 'has-backing': trackCount(song) > 0, multi: trackCount(song) > 1, muted: trackCount(song) === 0 }"
-        :title="backingTitle(song)"
-      ><template v-if="trackCount(song) > 1"><Icon name="note" /> {{ trackCount(song) }}</template><Icon v-else-if="trackCount(song) === 1" name="check" /><template v-else>—</template></span>
-      <span class="col-type muted">{{ fileType(song) }}</span>
-      <span class="muted col-key">{{ song.key || '—' }}</span>
-      <span class="num col-tempo">{{ song.tempo_bpm || '—' }}</span>
-      <span class="num col-time">{{ song.time_signatures || '—' }}</span>
-      <span class="col-tags" @click.stop>
-        <span v-for="t in song.tags" :key="t" class="stag">
-          {{ t }}<button class="stag-x" @click="removeTag(song, t)" title="Remove tag">×</button>
+
+    <div class="chips">
+      <template v-for="f in FILTERS" :key="f.k">
+        <span v-if="isActive(f.k)" class="chip on">
+          <button class="chip-main" @click="openFilter = openFilter === f.k ? '' : f.k">{{ chipLabel(f.k) }}</button>
+          <button class="chip-x" @click="clearFilter(f.k)" :title="'Clear ' + f.name">&times;</button>
         </span>
-        <template v-if="!auth.enabled || auth.user">
-          <input
-            v-if="editingTagsId === song.id"
-            class="stag-input"
-            v-focus
-            @keydown.enter="addTag(song, $event.target.value)"
-            @keydown.esc="cancelAddTag()"
-            @blur="addTag(song, $event.target.value)"
-            placeholder="tag…"
-          />
-          <button v-else class="stag-add" @click="editingTagsId = song.id" title="Add tag">+</button>
-        </template>
-      </span>
-    </div>
-  </div>
+        <button v-else class="chip add" @click="openFilter = openFilter === f.k ? '' : f.k">+ {{ f.name }}</button>
+      </template>
+      <label class="sort">Sort
+        <select v-model="filters.sort">
+          <option value="title">Title A-Z</option>
+          <option value="title desc">Title Z-A</option>
+          <option value="artist">Artist A-Z</option>
+          <option value="artist desc">Artist Z-A</option>
+          <option value="tempo">Tempo, slow first</option>
+          <option value="tempo desc">Tempo, fast first</option>
+        </select>
+      </label>
 
-  <div class="pager" v-if="result.total > limit">
-    <button :disabled="offset === 0" @click="page(-1)">‹ Previous</button>
-    <span class="muted">{{ pageInfo() }}</span>
-    <button :disabled="offset + limit >= result.total" @click="page(1)">Next ›</button>
+      <div v-if="openFilter" class="pop-veil" @click="openFilter = ''"></div>
+      <div v-if="openFilter" class="pop" @keydown.esc="openFilter = ''">
+        <template v-if="openFilter === 'artist'">
+          <label>Artist <input type="text" v-model="filters.artist" placeholder="e.g. Bowie" v-focus @keydown.enter="openFilter = ''" /></label>
+        </template>
+        <template v-else-if="openFilter === 'album'">
+          <label>Album <input type="text" v-model="filters.album" v-focus @keydown.enter="openFilter = ''" /></label>
+        </template>
+        <template v-else-if="openFilter === 'tempo'">
+          <label class="tempo-filter">Tempo
+            <span class="dual-range" v-if="tempoBounds.max > tempoBounds.min">
+              <span class="dr-track"></span>
+              <span class="dr-fill" :style="tempoFill"></span>
+              <input type="range" :min="tempoBounds.min" :max="tempoBounds.max" :value="tlo" @input="onTempoLo" aria-label="Minimum tempo" />
+              <input type="range" :min="tempoBounds.min" :max="tempoBounds.max" :value="thi" @input="onTempoHi" aria-label="Maximum tempo" />
+            </span>
+            <span class="tempo-val">{{ tlo }} - {{ thi }}</span>
+          </label>
+        </template>
+        <template v-else-if="openFilter === 'sig'">
+          <label>Time sig.
+            <select v-model="filters.sig" v-focus @change="openFilter = ''">
+              <option value="">all</option>
+              <option v-for="s in facets.signatures" :key="s" :value="s">{{ s }}</option>
+            </select>
+          </label>
+        </template>
+        <template v-else-if="openFilter === 'key'">
+          <label>Key
+            <select v-model="filters.key" v-focus @change="openFilter = ''">
+              <option value="">all</option>
+              <option v-for="k in facets.keys" :key="k" :value="k">{{ k }}</option>
+            </select>
+          </label>
+        </template>
+      </div>
+    </div>
+
+    <div v-if="error" class="state"><Icon name="warn" /> {{ error }}</div>
+
+    <div class="results">
+      <div class="lrow head">
+        <span class="c-star"></span>
+        <span class="c-song sortable" @click="setSort('title')">Song <span class="sort-mark">{{ sortMark('title') }}</span></span>
+        <span class="c-key">Key</span>
+        <span class="c-bpm sortable" @click="setSort('tempo')"><span class="sort-mark">{{ sortMark('tempo') }}</span> BPM</span>
+        <span class="c-time">Time</span>
+        <span class="c-back">Backing</span>
+        <span class="c-tags">Tags</span>
+      </div>
+      <template v-if="loading && !result.songs.length">
+        <div v-for="n in 8" :key="n" class="lrow skel" aria-hidden="true">
+          <span class="c-star"><i class="sk sk-dot" /></span>
+          <span class="ktile"></span>
+          <span class="c-song">
+            <i class="sk" :style="{ width: 40 + (n * 37) % 45 + '%' }" />
+            <i class="sk sk-sub" :style="{ width: 25 + (n * 23) % 30 + '%' }" />
+          </span>
+          <span class="c-key"><i class="sk" style="width: 70px" /></span>
+          <span class="c-bpm"><i class="sk" style="width: 30px; margin-left: auto" /></span>
+          <span class="c-time"><i class="sk" style="width: 30px" /></span>
+          <span class="c-back"><i class="sk" style="width: 40px" /></span>
+          <span class="c-tags"><i class="sk" style="width: 50%" /></span>
+        </div>
+      </template>
+      <div v-else-if="!result.songs.length && starredOnly && !filters.q && !selectedTags.length" class="empty">
+        <Icon class="empty-ico" name="star" />
+        <p class="empty-title">No starred songs yet</p>
+        <p class="muted">Click the star next to a song, in the library or on its page, to keep it here.</p>
+        <RouterLink class="btn" :to="{ path: '/', query: { starred: 0 } }">Browse the library</RouterLink>
+      </div>
+      <div v-else-if="!result.songs.length" class="state">No results.</div>
+
+      <div v-for="song in result.songs" :key="song.id" class="lrow" :class="{ current: isCurrent(song) }" @click="open(song)">
+        <!-- starred is PERSONAL: every authenticated user (read-only too) keeps their own list -->
+        <button class="c-star star" :class="{ on: song.starred }" @click.stop="toggleStar(song)"
+          :title="song.starred ? 'Remove from your starred songs' : 'Add to your starred songs'"
+          :aria-label="song.starred ? 'Unstar' : 'Star'"><Icon name="star" :filled="song.starred" /></button>
+        <span class="ktile" aria-hidden="true">
+          <b>{{ shortKey(song.key) }}</b><span>{{ song.tempo_bpm || '' }}</span>
+        </span>
+        <span class="c-song">
+          <span class="title">
+            <span v-if="isCurrent(song)" class="np-eq" :class="{ on: pb.playing.value }"
+              :title="pb.playing.value ? 'Playing' : 'Loaded in the player'"><i></i><i></i><i></i></span>{{ song.title }}</span>
+          <span class="artist">{{ song.artist || '-' }}</span>
+        </span>
+        <span class="c-key"><span v-if="song.key" class="kbadge">{{ song.key }}</span><span v-else class="muted">-</span></span>
+        <span class="c-bpm num">{{ song.tempo_bpm || '-' }}</span>
+        <span class="c-time num" :title="song.time_signatures">{{ song.time_signatures || '-' }}</span>
+        <span class="c-back" :class="{ 'has-backing': trackCount(song) > 0 }" :title="backingTitle(song)">
+          <template v-if="trackCount(song) > 1"><Icon name="note" /> {{ trackCount(song) }} stems</template>
+          <template v-else-if="trackCount(song) === 1"><Icon name="check" /> backing</template>
+          <span v-else class="muted">-</span>
+        </span>
+        <span class="c-tags" @click.stop>
+          <span v-for="t in song.tags" :key="t" class="stag">
+            {{ t }}<button class="stag-x" @click="removeTag(song, t)" title="Remove tag">×</button>
+          </span>
+          <template v-if="!auth.enabled || auth.user">
+            <input v-if="editingTagsId === song.id" class="stag-input" v-focus
+              @keydown.enter="addTag(song, $event.target.value)" @keydown.esc="cancelAddTag()"
+              @blur="addTag(song, $event.target.value)" placeholder="tag…" />
+            <button v-else class="stag-add" @click="editingTagsId = song.id" title="Add tag">+</button>
+          </template>
+        </span>
+      </div>
+    </div>
+
+    <div class="pager" v-if="result.total > limit">
+      <button :disabled="offset === 0" @click="page(-1)">‹ Previous</button>
+      <span class="muted">{{ pageInfo() }}</span>
+      <button :disabled="offset + limit >= result.total" @click="page(1)">Next ›</button>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.lib { display: flex; flex-direction: column; gap: 16px; }
+.lib-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 14px; }
+.lib-head h1 { margin: 0; font-family: var(--display); font-size: 32px; font-weight: 700; letter-spacing: -0.5px; }
+.lib-count { font-size: 14px; }
+.upload-btn {
+  margin-left: auto; align-self: center; padding: 9px 16px; border-radius: 10px; cursor: pointer;
+  background: var(--accent); color: var(--on-accent); font-size: 14px; font-weight: 600;
+}
+.upload-btn:hover { filter: brightness(1.08); }
+.upload-btn.busy { opacity: .6; cursor: progress; }
+
+.search-bar {
+  display: flex; align-items: center; gap: 12px; height: 50px; padding: 0 14px 0 16px;
+  border-radius: 14px; background: var(--card); border: 1px solid var(--border-strong); cursor: text;
+}
+.search-bar:focus-within { border-color: var(--accent); }
+.search-bar svg { width: 20px; height: 20px; color: var(--muted); flex: none; }
+.search-bar input { flex: 1; min-width: 0; height: 100%; font-size: 16px; background: none; border: none; padding: 0; outline: none; }
+.search-bar kbd {
+  font: 12px var(--mono); padding: 2px 8px; border-radius: 6px; color: var(--muted);
+  border: 1px solid var(--border-strong); border-bottom-width: 2px;
+}
+
+.lib-tags { display: none; flex-wrap: wrap; gap: 6px; }
+.lib-tags.always { display: flex; }
+
+.chips { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.chip { font-size: 13px; border-radius: 999px; }
+.chip.add { padding: 6px 12px; background: none; border: 1px dashed var(--border-strong); color: var(--muted); }
+.chip.add:hover { color: var(--fg); border-color: var(--accent); }
+.chip.on { display: inline-flex; align-items: center; border: 1px solid var(--accent); background: var(--active-bg); }
+.chip.on button { background: none; border: none; color: var(--accent); font-size: 13px; }
+.chip-main { padding: 6px 4px 6px 12px; border-radius: 999px 0 0 999px; }
+.chip-x { padding: 6px 10px 6px 6px; border-radius: 0 999px 999px 0; font-size: 15px !important; line-height: 1; }
+.chip-x:hover { color: var(--fg) !important; }
+.sort { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.sort select { padding: 6px 8px; font-size: 13px; }
+.pop-veil { position: fixed; inset: 0; z-index: 19; }
+.pop {
+  position: absolute; top: calc(100% + 8px); left: 0; z-index: 20; padding: 14px 16px;
+  background: var(--card); border: 1px solid var(--border-strong); border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .35);
+}
+.pop label { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+.tempo-val { font-family: var(--mono); color: var(--fg); min-width: 70px; }
+
+.results { border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+.lrow {
+  display: grid; grid-template-columns: 40px minmax(0, 2.4fr) 110px 64px 80px 100px minmax(0, 1.4fr);
+  gap: 12px; align-items: center; padding: 9px 16px; border-top: 1px solid var(--border); cursor: pointer;
+}
+.lrow:hover { background: var(--card); }
+.lrow.head {
+  border-top: none; padding: 11px 16px; background: var(--sidebar); cursor: default;
+  font-size: 11px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--muted);
+}
+.lrow.head:hover { background: var(--sidebar); }
+.sortable { cursor: pointer; }
+.sortable:hover { color: var(--fg); }
+.sort-mark { color: var(--accent); }
+.lrow.current { background: var(--active-bg); box-shadow: inset 3px 0 0 var(--accent); }
+.lrow.current .title { color: var(--accent); }
+
+.c-star { width: 32px; height: 32px; padding: 0; display: flex; align-items: center; justify-content: center;
+  background: none; border: none; font-size: 18px; }
+.c-song { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.title, .artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.title { font-weight: 600; font-size: 15px; }
+.artist { font-size: 13px; color: var(--muted); }
+.kbadge { font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 6px; background: var(--chip-bg); white-space: nowrap; }
+.num { font-family: var(--mono); font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.c-bpm { text-align: right; color: var(--fg); }
+.c-time { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-back { font-size: 12px; white-space: nowrap; color: var(--muted); }
+.c-back.has-backing { color: var(--accent); }
+.ktile { display: none; }
+
+.np-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; margin-right: 7px; }
+.np-eq i { width: 3px; height: 4px; background: var(--accent); border-radius: 1px; }
+.np-eq.on i { animation: np-eq .9s ease-in-out infinite alternate; }
+.np-eq.on i:nth-child(2) { animation-delay: -.3s; }
+.np-eq.on i:nth-child(3) { animation-delay: -.6s; }
+@keyframes np-eq { from { height: 3px; } to { height: 11px; } }
+@media (prefers-reduced-motion: reduce) { .np-eq.on i { animation: none; height: 8px; } }
+
+.lrow.skel { cursor: default; }
+.lrow.skel:hover { background: none; }
+.sk-sub { height: 8px; margin-top: 4px; }
+
+.empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 44px 20px; text-align: center; }
+.empty p { margin: 0; max-width: 360px; }
+.empty-ico { width: 34px; height: 34px; color: var(--accent); margin-bottom: 6px; }
+.empty-title { font-weight: 600; font-size: 16px; }
+.empty .btn { margin-top: 12px; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--accent);
+  color: var(--accent); font-size: 14px; }
+.empty .btn:hover { background: var(--accent); color: var(--on-accent); }
+
+.pager { display: flex; align-items: center; justify-content: center; gap: 16px; font-size: 13px; }
+
+/* phone: key tile, title/artist, backing (the mobile design) */
+@media (max-width: 640px) {
+  .lib { gap: 12px; }
+  .lib-head h1 { font-size: 26px; }
+  .upload-btn { padding: 8px 14px; }
+  .search-bar { height: 46px; }
+  .search-bar kbd { display: none; }
+  .lib-tags { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .lib-tags .tag-pill { flex: none; padding: 6px 12px; font-size: 13px; }
+  .sort { margin-left: 0; }
+  .results { border: none; border-radius: 0; margin: 0 -12px; }
+  .lrow { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; padding: 10px 12px; }
+  .lrow.head, .c-star, .c-key, .c-bpm, .c-time, .c-tags { display: none; }
+  .ktile {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    width: 44px; height: 44px; border-radius: 10px; background: var(--chip-bg);
+  }
+  .ktile b { font-family: var(--display); font-size: 15px; }
+  .ktile span { font: 10px var(--mono); color: var(--muted); }
+  .lrow.current .ktile b { color: var(--accent); }
+  .c-back { font-size: 11px; }
+}
+</style>

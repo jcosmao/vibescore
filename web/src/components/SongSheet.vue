@@ -523,6 +523,14 @@ function playThis() { playSong(props.song, props.songId, props.publicToken) }
 // glitch). It only needs the real bar when paused, to settle the cursor.
 const tabSettleIdx = computed(() => (playingHere.value ? -1 : (isCurrent.value ? currentBarIdx.value : 0)))
 const tabMode = ref(false)
+// Wide screen, chords view: the open mixer docks to the right of the chord grid,
+// in place of the lyrics, instead of rising over the sheet from the transport.
+const wideMq = window.matchMedia('(min-width: 900px)')
+const wide = ref(wideMq.matches)
+const onWide = (e) => { wide.value = e.matches }
+wideMq.addEventListener('change', onWide)
+onUnmounted(() => wideMq.removeEventListener('change', onWide))
+const dockMix = computed(() => cfgOpen.value && wide.value && !tabMode.value && isCurrent.value)
 // phone: the bar shows only the essentials; this reveals the secondary controls
 const mobExtra = ref(false)
 const eqOpen = ref(false)
@@ -1419,6 +1427,7 @@ function tokenizeRow(row) {
       </div>
     </template>
   </div>
+  <Teleport defer to="#mixdock" :disabled="!dockMix">
   <!-- MIDI panel — config for 'midi' source -->
   <div class="cfgpanel" v-if="hasSong && cfgOpen && source === 'midi'">
     <div class="col-title">MIDI backing
@@ -1624,6 +1633,7 @@ function tokenizeRow(row) {
     <SyncEditor v-if="syncEditOpen"
       v-bind="syncEditorProps" @seek="seekAudio" @save="onSyncSave" />
   </div>
+  </Teleport>
     </template>
   </TransportBar><!-- /transport -->
 
@@ -1658,7 +1668,8 @@ function tokenizeRow(row) {
     :playing="playingHere" :autoscroll="autoscroll" @seek="onTabSeek" @loop="onTabLoop"
     @chord-click="onTabChordClick" @voicing-click="onTabVoicingClick" />
 
-  <template v-if="!tabMode">
+  <div class="sheet-wrap" :class="{ docked: dockMix }" :style="{ '--gridw': (gridShare * 100) + '%' }">
+  <div v-if="!tabMode" class="sheet-sections">
   <!-- sheet-current: the playback clock's autoscroll (scrollToBar) only targets
        the sheet of the CURRENT player song, never a merely-viewed one -->
   <div class="section" :class="{ 'sheet-current': isCurrent, 'sheet-playing': playingHere }" v-for="(sec, si) in view.sections" :key="si">
@@ -1773,7 +1784,11 @@ function tokenizeRow(row) {
       </div>
     </div>
   </div>
-  </template><!-- /chords-lyrics mode -->
+  </div>
+  <!-- the open mixer lands here (Teleport) and hides the lyrics. Always in the
+       DOM: a Teleport cannot find a target created in the same update. -->
+  <aside v-show="dockMix" id="mixdock" class="mixdock"></aside>
+  </div><!-- /chords-lyrics mode -->
 
   <!-- lets the content scroll out from under the bottom-fixed transport -->
   <div v-if="hasSong" class="transport-clearance"></div>
@@ -2168,6 +2183,16 @@ h3 {
 }
 /* clearance so the page content can scroll out from under the fixed bar */
 .transport-clearance { height: 150px; }
+/* mixer docked beside the chord grid, replacing the lyrics column */
+.sheet-wrap.docked { display: flex; align-items: flex-start; gap: 20px; }
+.sheet-wrap.docked .sheet-sections { flex: 0 1 var(--gridw, 50%); min-width: 320px; }
+.sheet-wrap.docked .barchords { flex: 1 1 100%; }
+.sheet-wrap.docked .lyrics, .sheet-wrap.docked .colgrip { display: none; }
+.mixdock {
+  flex: 1 1 0; min-width: 340px; position: sticky; top: 12px; align-self: flex-start;
+  max-height: calc(100vh - 210px); overflow-y: auto; border-radius: 12px; border: 1px solid var(--border);
+}
+.mixdock .cfgpanel { border-top: none; padding: 14px 16px; }
 .masterrow .mrgroup { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .masterrow .transportg { gap: 8px; }
 /* tempo section on the top row: metronome + bpm stepper + snapshots */

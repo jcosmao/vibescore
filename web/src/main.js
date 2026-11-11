@@ -7,6 +7,8 @@ import PublicSongView from './views/PublicSongView.vue'
 import MidiTest from './views/MidiTest.vue'
 import ConfigView from './views/ConfigView.vue'
 import '@fontsource-variable/inter'
+import '@fontsource-variable/space-grotesk'
+import '@fontsource-variable/jetbrains-mono'
 import './style.css'
 
 const router = createRouter({
