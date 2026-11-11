@@ -1,10 +1,10 @@
 <script setup>
 import { ref, reactive, watch, onMounted, computed, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { searchSongs, setStar, setSongTags, uploadSong } from '../api.js'
-import { ui, facets, loadFacets } from '../ui.js'
+import { searchSongs, setStar, setSongTags, uploadSong, getSong } from '../api.js'
+import { ui, facets, loadFacets, shortKey } from '../ui.js'
 import { auth } from '../auth.js'
-import { player, usePlayer } from '../player.js'
+import { player, usePlayer, playSong, enqueue } from '../player.js'
 import Icon from '../components/Icon.vue'
 
 const router = useRouter()
@@ -175,8 +175,20 @@ function page(delta) {
   runSearch()
 }
 
-function open(song) {
-  router.push({ name: 'song', params: { id: song.id } })
+// row actions (hover): play right away, or append to the playlist
+const busyId = ref(null)
+const queuedId = ref(null)
+async function playFromList(song) {
+  busyId.value = song.id
+  try { playSong(await getSong(song.id), song.id) } catch (e) { error.value = String(e) }
+  finally { busyId.value = null }
+}
+let queuedTimer = null
+function queueFromList(song) {
+  enqueue(song)
+  queuedId.value = song.id
+  clearTimeout(queuedTimer)
+  queuedTimer = setTimeout(() => { queuedId.value = null }, 1500)
 }
 
 watch(() => ({ ...filters }), debouncedSearch, { deep: true })
@@ -266,13 +278,6 @@ function clearFilter(k) {
     tlo.value = tempoBounds.value.min; thi.value = tempoBounds.value.max
   } else filters[k] = ''
   if (openFilter.value === k) openFilter.value = ''
-}
-
-// "Eb Major" -> "Eb", "C# Minor" -> "C#m": the phone row's key tile
-function shortKey(key) {
-  if (!key) return '-'
-  const [root, mode] = key.split(' ')
-  return mode === 'Minor' ? root + 'm' : root
 }
 
 const pageInfo = () => {
@@ -376,6 +381,7 @@ const pageInfo = () => {
         <span class="c-time">Time</span>
         <span class="c-back">Backing</span>
         <span class="c-tags">Tags</span>
+        <span class="c-act"></span>
       </div>
       <template v-if="loading && !result.songs.length">
         <div v-for="n in 8" :key="n" class="lrow skel" aria-hidden="true">
@@ -390,6 +396,7 @@ const pageInfo = () => {
           <span class="c-time"><i class="sk" style="width: 30px" /></span>
           <span class="c-back"><i class="sk" style="width: 40px" /></span>
           <span class="c-tags"><i class="sk" style="width: 50%" /></span>
+          <span class="c-act"></span>
         </div>
       </template>
       <div v-else-if="!result.songs.length && starredOnly && !filters.q && !selectedTags.length" class="empty">
@@ -400,7 +407,7 @@ const pageInfo = () => {
       </div>
       <div v-else-if="!result.songs.length" class="state">No results.</div>
 
-      <div v-for="song in result.songs" :key="song.id" class="lrow" :class="{ current: isCurrent(song) }" @click="open(song)">
+      <div v-for="song in result.songs" :key="song.id" class="lrow" :class="{ current: isCurrent(song) }">
         <!-- starred is PERSONAL: every authenticated user (read-only too) keeps their own list -->
         <button class="c-star star" :class="{ on: song.starred }" @click.stop="toggleStar(song)"
           :title="song.starred ? 'Remove from your starred songs' : 'Add to your starred songs'"
@@ -409,9 +416,9 @@ const pageInfo = () => {
           <b>{{ shortKey(song.key) }}</b><span>{{ song.tempo_bpm || '' }}</span>
         </span>
         <span class="c-song">
-          <span class="title">
+          <RouterLink class="title row-link" :to="{ name: 'song', params: { id: song.id } }">
             <span v-if="isCurrent(song)" class="np-eq" :class="{ on: pb.playing.value }"
-              :title="pb.playing.value ? 'Playing' : 'Loaded in the player'"><i></i><i></i><i></i></span>{{ song.title }}</span>
+              :title="pb.playing.value ? 'Playing' : 'Loaded in the player'"><i></i><i></i><i></i></span>{{ song.title }}</RouterLink>
           <span class="artist">{{ song.artist || '-' }}</span>
         </span>
         <span class="c-key"><span v-if="song.key" class="kbadge">{{ song.key }}</span><span v-else class="muted">-</span></span>
@@ -432,6 +439,16 @@ const pageInfo = () => {
               @blur="addTag(song, $event.target.value)" placeholder="tag…" />
             <button v-else class="stag-add" @click="editingTagsId = song.id" title="Add tag">+</button>
           </template>
+        </span>
+        <span class="c-act">
+          <button class="act play" @click="playFromList(song)" :disabled="busyId === song.id" :title="'Play ' + song.title" aria-label="Play">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20" /></svg>
+          </button>
+          <button class="act" :class="{ done: queuedId === song.id }" @click="queueFromList(song)"
+            :title="queuedId === song.id ? 'Added to the playlist' : 'Add to playlist'" aria-label="Add to playlist">
+            <svg v-if="queuedId === song.id" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 12 10 18 20 6" /></svg>
+            <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h12M3 12h12M3 18h8M18 14v8M14 18h8" /></svg>
+          </button>
         </span>
       </div>
     </div>
@@ -493,9 +510,24 @@ const pageInfo = () => {
 
 .results { border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
 .lrow {
-  display: grid; grid-template-columns: 40px minmax(0, 2.4fr) 110px 64px 80px 100px minmax(0, 1.4fr);
-  gap: 12px; align-items: center; padding: 9px 16px; border-top: 1px solid var(--border); cursor: pointer;
+  position: relative;
+  display: grid; grid-template-columns: 40px minmax(0, 2.4fr) 110px 64px 80px 100px minmax(0, 1.4fr) 76px;
+  gap: 12px; align-items: center; padding: 9px 16px; border-top: 1px solid var(--border);
 }
+/* the title link covers the whole row (Ctrl/middle-click, keyboard); the other
+   controls sit above it */
+.row-link::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.row-link:focus-visible { outline: none; }
+.row-link:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
+.c-star, .c-tags, .c-act { position: relative; z-index: 1; }
+.c-act { display: flex; justify-content: flex-end; gap: 6px; opacity: 0; transition: opacity .1s; }
+.lrow:hover .c-act, .lrow:focus-within .c-act { opacity: 1; }
+.act { width: 32px; height: 32px; padding: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: none; border: 1px solid var(--border-strong); color: var(--fg); }
+.act svg { width: 15px; height: 15px; }
+.act.play { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.act.play svg { width: 13px; height: 13px; margin-left: 2px; }
+.act.done { color: var(--accent); border-color: var(--accent); }
 .lrow:hover { background: var(--card); }
 .lrow.head {
   border-top: none; padding: 11px 16px; background: var(--sidebar); cursor: default;
@@ -511,8 +543,9 @@ const pageInfo = () => {
 .c-star { width: 32px; height: 32px; padding: 0; display: flex; align-items: center; justify-content: center;
   background: none; border: none; font-size: 18px; }
 .c-song { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lrow.head .c-song { flex-direction: row; gap: 4px; }
 .title, .artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.title { font-weight: 600; font-size: 15px; }
+.title { display: block; font-weight: 600; font-size: 15px; color: var(--fg); }
 .artist { font-size: 13px; color: var(--muted); }
 .kbadge { font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 6px; background: var(--chip-bg); white-space: nowrap; }
 .num { font-family: var(--mono); font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -556,7 +589,7 @@ const pageInfo = () => {
   .sort { margin-left: 0; }
   .results { border: none; border-radius: 0; margin: 0 -12px; }
   .lrow { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; padding: 10px 12px; }
-  .lrow.head, .c-star, .c-key, .c-bpm, .c-time, .c-tags { display: none; }
+  .lrow.head, .c-star, .c-key, .c-bpm, .c-time, .c-tags, .c-act { display: none; }
   .ktile {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     width: 44px; height: 44px; border-radius: 10px; background: var(--chip-bg);

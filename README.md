@@ -11,7 +11,9 @@ aligned above the lyrics — all colored by scale degree.
 - **Library**: search by title, artist, album, tempo, time signature, key and
   tags, with removable filter chips, sorting and pagination; filters live in the
   URL. A collapsible sidebar (icon rail when collapsed) holds the navigation and
-  the personal tags; on a phone it becomes a drawer behind a bottom tab bar.
+  the personal tags and the recently opened songs; on a phone it becomes a
+  drawer behind a bottom tab bar. Each row is a link (Ctrl/middle-click opens a
+  tab) with Play and Add-to-playlist buttons on hover.
 - **Pattern library**: bass/drum patterns under `_patterns/<type>/` are
   indexed apart from the songs: kept out of the library and its filters.
 - **Public read-only sharing**: `/share/<token>` links (chart + playback
@@ -36,7 +38,8 @@ aligned above the lyrics — all colored by scale degree.
   a meter-aware metronome and count-in (per-bar signatures, dotted pulse in
   6/8, 9/8, 12/8), auto-scroll, a floating transport with waveform seek and
   looping, a 5-band master EQ, karaoke lyric highlighting, transposition. On a
-  wide screen the open mixer docks beside the chord grid, in place of the lyrics.
+  wide screen a quick mix (mute / solo / volume per track) can replace the
+  lyrics beside the chord grid; the full mixer stays in the transport.
 - **App-wide player and playlist**: playback survives navigation; a
   persistent player bar and playlist popover manage the queue.
 - **In-browser MIDI synth** (SpessaSynth): upload `.sf2`/`.sf3`/`.dls`

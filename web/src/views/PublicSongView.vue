@@ -36,7 +36,7 @@ watch(() => props.token, (t) => load(t), { immediate: true })
       <h1>{{ song.metadata.title }}</h1>
       <span class="shared muted">shared · read-only</span>
     </div>
-    <div class="muted" v-if="song.metadata.artist">{{ song.metadata.artist }}</div>
+    <div class="muted" v-if="song.metadata.artist || song.metadata.album">{{ song.metadata.artist }}<span v-if="song.metadata.album" class="album">{{ song.metadata.album.replace(/\(\s+/g, '(').replace(/\s+\)/g, ')') }}</span></div>
     <SongSheet :song="song" :song-id="null" :public-token="token" :annotations="[]" :note="''" />
   </template>
 </template>
@@ -46,4 +46,5 @@ watch(() => props.token, (t) => load(t), { immediate: true })
 .song-title h1 { margin: 0; }
 .shared { font-size: 12px; border: 1px solid var(--border); border-radius: 12px; padding: 2px 10px; }
 .state { padding: 40px 0; text-align: center; color: var(--muted); }
+.album { margin-left: 10px; padding-left: 10px; border-left: 1px solid var(--border); opacity: .8; }
 </style>

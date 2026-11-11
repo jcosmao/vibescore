@@ -523,14 +523,17 @@ function playThis() { playSong(props.song, props.songId, props.publicToken) }
 // glitch). It only needs the real bar when paused, to settle the cursor.
 const tabSettleIdx = computed(() => (playingHere.value ? -1 : (isCurrent.value ? currentBarIdx.value : 0)))
 const tabMode = ref(false)
-// Wide screen, chords view: the open mixer docks to the right of the chord grid,
-// in place of the lyrics, instead of rising over the sheet from the transport.
+// Quick mix: a minimal mute / solo / volume list that takes the place of the
+// lyrics beside the chord grid (wide screen, chords view). The full mixer stays
+// in the transport, full width. Toggle remembered per browser.
+const quickMix = ref(localStorage.getItem('quickMix') === '1')
+watch(quickMix, (v) => localStorage.setItem('quickMix', v ? '1' : '0'))
 const wideMq = window.matchMedia('(min-width: 900px)')
 const wide = ref(wideMq.matches)
 const onWide = (e) => { wide.value = e.matches }
 wideMq.addEventListener('change', onWide)
 onUnmounted(() => wideMq.removeEventListener('change', onWide))
-const dockMix = computed(() => cfgOpen.value && wide.value && !tabMode.value && isCurrent.value)
+const dockMix = computed(() => quickMix.value && wide.value && !tabMode.value && isCurrent.value)
 // phone: the bar shows only the essentials; this reveals the secondary controls
 const mobExtra = ref(false)
 const eqOpen = ref(false)
@@ -1117,14 +1120,13 @@ function tokenizeRow(row) {
 
 <template>
   <div class="song-meta">
-    <span class="pill fmt" v-if="fileFormat">{{ fileFormat }}</span>
-    <span class="pill">{{ meta.bars || '?' }} bars</span>
-    <span class="pill">{{ (meta.time_signatures || []).join(', ') }}</span>
-    <span class="pill" v-if="meta.key">♬ {{ meta.key }}</span>
-    <span class="pill" v-if="meta.tempo_bpm">♩ = {{ meta.tempo_bpm }} bpm</span>
-    <span class="pill" v-if="meta.album">{{ meta.album }}</span>
+    <span class="mbadge" v-if="meta.key">{{ meta.key }}</span>
+    <span class="mbadge num" v-if="meta.tempo_bpm">{{ meta.tempo_bpm }} BPM</span>
+    <span class="mbadge num" v-if="(meta.time_signatures || []).length">{{ meta.time_signatures.join(', ') }}</span>
+    <span class="mbadge num">{{ meta.bars || '?' }} bars</span>
+    <span class="fmtbadge" v-if="fileFormat">{{ fileFormat }}</span>
+    <template v-if="$slots.tags"><span class="msep"></span><slot name="tags" /></template>
   </div>
-  <slot name="tags" />
 
   <div class="songtabs" v-if="sheetTabs.length" role="tablist">
     <button v-for="t in sheetTabs" :key="t.id" role="tab" class="songtab" :class="{ on: sheetTab === t.id }"
@@ -1235,6 +1237,12 @@ function tokenizeRow(row) {
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z" />
         <circle cx="12" cy="12" r="3" />
+      </svg>
+    </IconToggle>
+    <IconToggle v-if="wide && !tabMode" class="qmix-btn" :on="quickMix" @click="quickMix = !quickMix"
+      title="Quick mix beside the chords (mute / solo / volume)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />
       </svg>
     </IconToggle>
     <!-- the ONE place to save the MIDI mix: edits stay local until saved, a
@@ -1427,7 +1435,6 @@ function tokenizeRow(row) {
       </div>
     </template>
   </div>
-  <Teleport defer to="#mixdock" :disabled="!dockMix">
   <!-- MIDI panel — config for 'midi' source -->
   <div class="cfgpanel" v-if="hasSong && cfgOpen && source === 'midi'">
     <div class="col-title">MIDI backing
@@ -1633,7 +1640,6 @@ function tokenizeRow(row) {
     <SyncEditor v-if="syncEditOpen"
       v-bind="syncEditorProps" @seek="seekAudio" @save="onSyncSave" />
   </div>
-  </Teleport>
     </template>
   </TransportBar><!-- /transport -->
 
@@ -1785,9 +1791,36 @@ function tokenizeRow(row) {
     </div>
   </div>
   </div>
-  <!-- the open mixer lands here (Teleport) and hides the lyrics. Always in the
-       DOM: a Teleport cannot find a target created in the same update. -->
-  <aside v-show="dockMix" id="mixdock" class="mixdock"></aside>
+  <!-- quick mix: replaces the lyrics column while on -->
+  <aside v-if="dockMix" class="qmix">
+    <div class="qmix-head">Quick mix <span class="muted">{{ source === 'midi' ? 'MIDI' : 'Tracks' }}</span>
+      <button class="qmix-x" @click="quickMix = false" title="Close (lyrics come back)">&times;</button></div>
+    <template v-if="source === 'midi'">
+      <div class="qrow" v-for="ch in midiChannels" :key="ch.g" :class="{ off: ch.muted }">
+        <span class="ptdot" :style="{ background: colorFor(ch.trackName) }" />
+        <span class="qname" :title="ch.trackName">{{ ch.trackName }}</span>
+        <button class="chbtn" :class="{ on: ch.muted }" @click="toggleMidiMute(ch.g)" title="Mute">M</button>
+        <button class="chbtn" :class="{ on: ch.solo }" @click="toggleMidiSolo(ch.g)" title="Solo">S</button>
+        <input v-if="ch.override" class="qvol" type="range" min="0" max="2" step="0.01" :value="trackVol[ch.override.id] ?? 1"
+          @input="setTrackVolume(ch.override.id, Number($event.target.value))" />
+        <input v-else class="qvol" type="range" min="0" max="1" step="0.01" :value="Math.min(1, ch.gain)"
+          @input="setMidiVolume(ch.g, Number($event.target.value))" />
+        <span class="qpct">{{ Math.round((ch.override ? (trackVol[ch.override.id] ?? 1) : Math.min(1, ch.gain)) * 100) }}%</span>
+      </div>
+      <span v-if="!midiChannels.length" class="muted small">Press Play to load the MIDI tracks</span>
+    </template>
+    <template v-else>
+      <div class="qrow" v-for="t in tracks" :key="t.id" :class="{ off: trackMuted[t.id] }">
+        <span class="ptdot" :style="{ background: colorFor(trackName[t.id]) }" />
+        <span class="qname" :title="trackName[t.id]">{{ trackName[t.id] || 'Track' }}</span>
+        <button class="chbtn" :class="{ on: trackMuted[t.id] }" @click="toggleTrackMuted(t.id)" title="Mute">M</button>
+        <button class="chbtn" :class="{ on: trackSolo[t.id] }" @click="toggleTrackSolo(t.id)" title="Solo">S</button>
+        <input class="qvol" type="range" min="0" max="1" step="0.01" :value="trackVol[t.id] ?? 1"
+          @input="setTrackVolume(t.id, Number($event.target.value))" />
+        <span class="qpct">{{ Math.round((trackVol[t.id] ?? 1) * 100) }}%</span>
+      </div>
+    </template>
+  </aside>
   </div><!-- /chords-lyrics mode -->
 
   <!-- lets the content scroll out from under the bottom-fixed transport -->
@@ -2112,7 +2145,11 @@ h3 {
 }
 .song-chord:hover .chord-edit { opacity: 1; }
 .chord-edit:hover { border-color: var(--accent); color: var(--accent); }
-.pill.fmt { font-weight: 600; letter-spacing: .5px; }
+.mbadge { font-size: 13px; font-weight: 600; padding: 5px 10px; border-radius: 8px; background: var(--chip-bg); white-space: nowrap; }
+.mbadge.num { font-family: var(--mono); font-weight: 500; }
+.fmtbadge { font-size: 11px; font-weight: 700; letter-spacing: .5px; padding: 3px 7px; border-radius: 6px;
+  border: 1px solid var(--border-strong); color: var(--muted); }
+.msep { width: 1px; height: 20px; background: var(--border); }
 
 .chord-edit.on {
   opacity: 1;
@@ -2183,16 +2220,26 @@ h3 {
 }
 /* clearance so the page content can scroll out from under the fixed bar */
 .transport-clearance { height: 150px; }
-/* mixer docked beside the chord grid, replacing the lyrics column */
+/* quick mix beside the chord grid, replacing the lyrics column */
 .sheet-wrap.docked { display: flex; align-items: flex-start; gap: 20px; }
 .sheet-wrap.docked .sheet-sections { flex: 0 1 var(--gridw, 50%); min-width: 320px; }
 .sheet-wrap.docked .barchords { flex: 1 1 100%; }
 .sheet-wrap.docked .lyrics, .sheet-wrap.docked .colgrip { display: none; }
-.mixdock {
-  flex: 1 1 0; min-width: 340px; position: sticky; top: 12px; align-self: flex-start;
-  max-height: calc(100vh - 210px); overflow-y: auto; border-radius: 12px; border: 1px solid var(--border);
+.qmix {
+  flex: 1 1 0; min-width: 320px; max-width: 520px; position: sticky; top: 12px; align-self: flex-start;
+  max-height: calc(100vh - 210px); overflow-y: auto; display: flex; flex-direction: column; gap: 2px;
+  padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--card); font-size: 13px;
 }
-.mixdock .cfgpanel { border-top: none; padding: 14px 16px; }
+.qmix-head { display: flex; align-items: baseline; gap: 8px; font-weight: 600; margin-bottom: 6px; }
+.qmix-head .muted { font-weight: 400; font-size: 12px; }
+.qmix-x { margin-left: auto; padding: 0 4px; background: none; border: none; color: var(--muted); font-size: 18px; line-height: 1; }
+.qmix-x:hover:not(:disabled) { color: var(--fg); }
+.qrow { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto auto 110px 40px; align-items: center; gap: 8px; min-height: 34px; }
+.qrow.off .qname { opacity: .45; }
+.qrow .ptdot { width: 10px; height: 10px; border-radius: 50%; }
+.qname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qvol { width: 100%; }
+.qpct { text-align: right; font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .masterrow .mrgroup { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .masterrow .transportg { gap: 8px; }
 /* tempo section on the top row: metronome + bpm stepper + snapshots */

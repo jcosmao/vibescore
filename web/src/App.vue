@@ -4,7 +4,7 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { prefetchSoundfont } from './api.js'
 import { auth, loadAuth } from './auth.js'
 import { initPlayer, player, queue } from './player.js'
-import { ui, toggleSidebar, facets, loadFacets } from './ui.js'
+import { ui, toggleSidebar, facets, loadFacets, recent, clearRecent, shortKey } from './ui.js'
 import PlayerBar from './components/PlayerBar.vue'
 import AppDialog from './components/AppDialog.vue'
 import ShortcutHelp from './components/ShortcutHelp.vue'
@@ -113,6 +113,15 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
           </svg><span class="sb-label">Configuration</span></RouterLink>
       </nav>
 
+      <div v-if="recent.length" class="sb-recent">
+        <span class="sb-title">Recent <button class="sb-clear" @click="clearRecent" title="Clear the recent list">Clear</button></span>
+        <RouterLink v-for="r in recent" :key="r.id" :to="{ name: 'song', params: { id: r.id } }" class="rc"
+          :class="{ cur: String(r.id) === String(player.currentSongId) }" :title="r.title + (r.artist ? ' - ' + r.artist : '')">
+          <span class="rc-key">{{ shortKey(r.key) }}</span>
+          <span class="rc-text"><span class="rc-title">{{ r.title }}</span><span class="rc-artist">{{ r.artist }}</span></span>
+        </RouterLink>
+      </div>
+
       <div v-if="facets.tags && facets.tags.length" class="sb-tags">
         <span class="sb-title">My tags</span>
         <div class="sb-tagrow">
@@ -207,6 +216,20 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
 .sb-count { margin-left: auto; font-family: var(--mono); font-size: 11px; font-weight: 400; color: var(--muted); }
 
 .sb-tags { display: flex; flex-direction: column; gap: 10px; }
+.sb-recent { display: flex; flex-direction: column; gap: 2px; }
+.sb-recent .sb-title { display: flex; align-items: center; margin-bottom: 4px; }
+.sb-clear { margin-left: auto; padding: 0; background: none; border: none; font-size: 11px; color: var(--muted);
+  text-transform: none; letter-spacing: 0; font-weight: 400; }
+.sb-clear:hover:not(:disabled) { color: var(--fg); }
+.rc { display: flex; align-items: center; gap: 10px; padding: 5px 10px; border-radius: 8px; min-width: 0; }
+.rc:hover { background: var(--card); }
+.rc.cur { background: var(--active-bg); }
+.rc.cur .rc-title, .rc.cur .rc-key { color: var(--accent); }
+.rc-key { width: 30px; height: 30px; flex: none; border-radius: 7px; background: var(--chip-bg); display: flex;
+  align-items: center; justify-content: center; font-family: var(--display); font-weight: 700; font-size: 12px; }
+.rc-text { display: flex; flex-direction: column; min-width: 0; }
+.rc-title { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-artist { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-title { padding: 0 12px; font-size: 11px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
 .sb-tagrow { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 8px; }
 
@@ -241,7 +264,7 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
 .rail .sb-toggle { margin-left: 0; }
 .rail .sb-brand .brand { display: none; }
 .rail .sb-brand .brand-ico { display: block; }
-.rail .sb-label, .rail .sb-count, .rail .sb-tags, .rail .ident-text { display: none; }
+.rail .sb-label, .rail .sb-count, .rail .sb-tags, .rail .ident-text, .rail .sb-recent { display: none; }
 .rail .sb-nav a { padding: 10px; justify-content: center; }
 .rail .ident { padding: 4px; background: none; }
 .rail .sb-tools { flex-direction: column; align-items: center; }
@@ -269,7 +292,7 @@ main.has-playerbar { padding-bottom: calc(var(--playerbar-h, 110px) + 16px); }
   .rail .sb-brand .brand { display: block; }
   .rail .sb-brand .brand-ico { display: none; }
   .rail .sb-label, .rail .sb-count, .rail .ident-text { display: initial; }
-  .rail .sb-tags { display: flex; }
+  .rail .sb-tags, .rail .sb-recent { display: flex; }
   .rail .sb-nav a { padding: 9px 12px; justify-content: flex-start; }
   .rail .ident { padding: 8px 10px; background: var(--card); }
   .rail .sb-tools { flex-direction: row; }

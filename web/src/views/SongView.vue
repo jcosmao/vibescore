@@ -4,6 +4,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { getSong, getAnnotations, getFacets, setStar, setSongTags, setTranspose, setNote, putMyPref, deleteMyPref, recacheSong, createShare, revokeShare, acceptPrefRequest, rejectPrefRequest } from '../api.js'
 import { auth } from '../auth.js'
 import { enqueue, setCurrentTranspose } from '../player.js'
+import { addRecent } from '../ui.js'
 import SongSheet from '../components/SongSheet.vue'
 import Icon from '../components/Icon.vue'
 
@@ -56,6 +57,7 @@ async function load(id) {
   annotations.value = []
   try {
     song.value = await getSong(id, previewAs.value)
+    addRecent(id, song.value.metadata || {})
     starred.value = !!song.value.starred
     tags.value = song.value.tags || []
     annotations.value = await getAnnotations(id)
@@ -216,6 +218,8 @@ async function rejectPreview() {
     previewBusy.value = false
   }
 }
+// "Young the Giant ( 2010 )" -> "Young the Giant (2010)"
+function tidyAlbum(a) { return a.replace(/\(\s+/g, '(').replace(/\s+\)/g, ')') }
 // opened from a direct link or bookmark: no in-app page to go back to
 function goBack() {
   if (window.history.state && window.history.state.back) router.back()
@@ -294,7 +298,7 @@ function goBack() {
         </span>
       </span>
     </div>
-    <div class="muted" v-if="song.metadata.artist">{{ song.metadata.artist }}</div>
+    <div class="muted byline" v-if="song.metadata.artist || song.metadata.album">{{ song.metadata.artist }}<span v-if="song.metadata.album" class="album">{{ tidyAlbum(song.metadata.album) }}</span></div>
 
     <SongSheet
       ref="sheet"
@@ -385,8 +389,12 @@ function goBack() {
   padding: 7px 10px; color: var(--fg); cursor: pointer; font-size: 13px; }
 .admin-menu button:hover:not(:disabled) { background: var(--bg); }
 .admin-label { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; padding: 4px 10px 2px; }
-.song-tags { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: -8px 0 14px; }
-.tag-new { font-size: 11px; padding: 2px 8px; border: 1px dashed var(--border); border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
+.byline .album { margin-left: 10px; padding-left: 10px; border-left: 1px solid var(--border); opacity: .8; }
+.song-tags { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.song-tags .stag { padding: 3px 4px 3px 10px; border-radius: 14px; border-color: var(--accent); background: var(--active-bg);
+  color: var(--accent); font-size: 12px; }
+.song-tags .stag-x { color: var(--accent); }
+.tag-new { font-size: 12px; padding: 3px 10px; border: 1px dashed var(--border-strong); border-radius: 14px; background: none; color: var(--muted); cursor: pointer; }
 .tag-new:hover { border-color: var(--accent); color: var(--accent); }
 .share-pop { position: absolute; right: 0; top: 36px; z-index: 20; width: 300px; padding: 12px;
   background: var(--card); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.25); }

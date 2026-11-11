@@ -16,3 +16,26 @@ export const facets = ref({ signatures: [], keys: [], pattern_types: [], tags: [
 export function loadFacets() {
   return getFacets().then((f) => { facets.value = f }).catch(() => { /* keep the last ones */ })
 }
+
+// Recently opened songs (sidebar), newest first, per browser like the playlist.
+const RKEY = 'vibescore.recent'
+function loadRecent() { try { return JSON.parse(localStorage.getItem(RKEY) || '[]') } catch { return [] } }
+export const recent = reactive(loadRecent())
+export function addRecent(id, m) {
+  const i = recent.findIndex((r) => String(r.id) === String(id))
+  if (i >= 0) recent.splice(i, 1)
+  recent.unshift({ id, title: m.title || '', artist: m.artist || '', key: m.key || '' })
+  recent.splice(8)
+  localStorage.setItem(RKEY, JSON.stringify(recent))
+}
+export function clearRecent() {
+  recent.splice(0)
+  localStorage.setItem(RKEY, '[]')
+}
+
+// "Eb Major" -> "Eb", "C# Minor" -> "C#m": key tiles (phone rows, recent list)
+export function shortKey(key) {
+  if (!key) return '-'
+  const [root, mode] = key.split(' ')
+  return mode === 'Minor' ? root + 'm' : root
+}

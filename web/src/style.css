@@ -249,7 +249,7 @@ input[type='range']:disabled { opacity: 0.45; cursor: default; }
 .pager { display: flex; gap: 10px; align-items: center; justify-content: center; margin: 16px 0; }
 
 /* song sheet (ported from viewer.html) */
-.song-meta { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 16px; }
+.song-meta { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 12px 0 16px; }
 .chords { display: flex; flex-wrap: wrap; gap: 14px; margin: 18px 0 30px; }
 .chord { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 8px 6px 4px; text-align: center; }
 .chord .nm { font-weight: 600; margin-bottom: 4px; }
