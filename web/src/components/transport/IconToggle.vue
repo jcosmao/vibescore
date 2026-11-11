@@ -7,7 +7,7 @@ defineEmits(['click'])
 </script>
 
 <template>
-  <button class="ico" :class="{ on, round }" :disabled="disabled" :title="title" @click="$emit('click')">
+  <button class="ico" :class="{ on, round }" :disabled="disabled" :title="title" @click="$emit('click', $event)">
     <slot />
   </button>
 </template>
