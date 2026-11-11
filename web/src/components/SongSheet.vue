@@ -2028,7 +2028,8 @@ function tokenizeRow(row) {
   font-size: 9px;
   padding: 1px 5px;
 }
-/* the roman-numeral degree: a legible plate on the tile (currentColor = text) */
+/* the roman-numeral degree: a legible plate on the tile (currentColor = text);
+   at night a solid plate in the ink colour, numeral in the tile colour */
 .chip-deg {
   font-size: 12px;
   font-weight: 800;
@@ -2036,7 +2037,8 @@ function tokenizeRow(row) {
   line-height: 1;
   padding: 2px 7px;
   border-radius: 999px;
-  background: color-mix(in srgb, currentColor 18%, transparent);
+  background: var(--ink, color-mix(in srgb, currentColor 18%, transparent));
+  color: var(--fill, inherit);
   font-variant-numeric: tabular-nums;
 }
 .chip.empty {

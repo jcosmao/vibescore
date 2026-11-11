@@ -1,8 +1,8 @@
 // Filled chord-tile styling for the song sheet chord grid.
 //
-// A chord grid renders each chord as a degree-coloured tile: the name and a thin
-// frame in the degree colour, on a pale tint of it by day and a deep shade of it
-// at night. Minor chords use a deeper shade of the same hue so major/minor read
+// A chord grid renders each chord as a degree-coloured tile: by day the name and
+// a thin frame in the degree colour on a pale tint of it, at night the tile
+// filled with the colour and the name in a dark shade of it. Minor chords use a deeper shade of the same hue so major/minor read
 // at a glance. Hues are read from the live CSS vars (single source of truth); a
 // MutationObserver re-resolves them when the theme toggles.
 import { ref, computed, onMounted, onUnmounted } from 'vue'
@@ -17,6 +17,11 @@ export function hexToRgb(h) {
 export function relLum([r, g, b]) {
   const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4) }
   return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+}
+// WCAG contrast ratio of two colours (1 = identical, 21 = black on white)
+function contrast(a, b) {
+  const la = relLum(a), lb = relLum(b)
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
 }
 function rgb2hsl(r, g, b) {
   r /= 255; g /= 255; b /= 255
@@ -93,8 +98,8 @@ export function useChordTiles(getKey) {
     return new Map()
   })
 
-  // Inline style for one chord tile: coloured name and frame on a tint (day) or
-  // a deep shade (night) of the degree colour.
+  // Inline style for one chord tile: coloured name and frame on a tint (day), or
+  // the colour as the fill under a dark shade of it (night).
   // `lit` marks the chord currently sounding — the tile shifts on top of the red
   // frame the grid already draws, so the eye lands on it without having to read
   // the outline.
@@ -132,15 +137,31 @@ export function useChordTiles(getKey) {
         boxShadow: `inset 0 0 0 1.5px rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${lit ? 0.9 : 0.55})`,
       }
     }
-    // Night mirrors the day recipe: the name and a frame in the full degree
-    // colour, on an opaque deep shade of the same hue (colour x 0.38). The
-    // sounding chord gets a brighter shade and a solid frame.
-    const bg = rgb.map((v) => Math.round(v * (lit ? 0.5 : 0.38)))
-    const c = `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`
+    // Night inverts it: the tile is filled with the degree colour, the name,
+    // frame and degree plate are a saturated dark shade of the same hue. The ink
+    // starts at 30% lightness and darkens until it reads at 4.5:1 on its tile, so
+    // the deeper minor fills stay as legible as the majors. A soft bottom edge
+    // gives the tile depth; the sounding chord brightens, takes a full frame and
+    // glows in its own colour. --ink / --fill feed the degree plate (.chip-deg).
+    const fill = lit ? rgb.map((v) => Math.round(v + (255 - v) * 0.22)) : rgb
+    const [h, sat] = rgb2hsl(rgb[0], rgb[1], rgb[2])
+    const inkSat = Math.min(1, sat * 1.4 + 0.15)
+    let inkL = 0.3
+    let ink = hsl2rgb(h, inkSat, inkL).map(Math.round)
+    while (contrast(ink, fill) < 4.5 && inkL > 0.08) {
+      inkL -= 0.02
+      ink = hsl2rgb(h, inkSat, inkL).map(Math.round)
+    }
+    const i3 = `${ink[0]}, ${ink[1]}, ${ink[2]}`
+    const f3 = `${fill[0]}, ${fill[1]}, ${fill[2]}`
     return {
-      background: `rgb(${bg[0]}, ${bg[1]}, ${bg[2]})`,
-      color: c,
-      boxShadow: `inset 0 0 0 1.5px rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${lit ? 1 : 0.6})`,
+      background: `rgb(${f3})`,
+      color: `rgb(${i3})`,
+      '--ink': `rgb(${i3})`,
+      '--fill': `rgb(${f3})`,
+      boxShadow: lit
+        ? `inset 0 0 0 2px rgb(${i3}), 0 0 14px rgba(${f3}, 0.55)`
+        : `inset 0 0 0 1.5px rgba(${i3}, 0.5), inset 0 -3px 0 rgba(${i3}, 0.22)`,
     }
   }
 
