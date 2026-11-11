@@ -79,7 +79,7 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
 </script>
 
 <template>
-  <div class="shell" :class="{ rail: !ui.sidebarOpen, share: isShare }">
+  <div class="shell" :class="{ rail: !ui.sidebarOpen, share: isShare, qmix: ui.quickMix && onCurrentSongPage }">
     <aside v-if="!isShare" class="sidebar" :class="{ open: ui.drawer }">
       <div class="sb-head">
         <RouterLink to="/" class="sb-brand">
@@ -269,8 +269,12 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
 .rail .ident { padding: 4px; background: none; }
 .rail .sb-tools { flex-direction: column; align-items: center; }
 
+/* the quick mix (SongSheet) is a fixed right sidebar on the current song's page */
+@media (min-width: 900px) { .shell.qmix { --rsb-w: 300px; } }
+
 main {
   margin-left: var(--sidebar-w);
+  margin-right: var(--rsb-w, 0px);
   padding: 28px 36px 40px;
 }
 /* keep page content clear of the fixed app-wide player bar: exact height

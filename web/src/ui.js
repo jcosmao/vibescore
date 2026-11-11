@@ -5,6 +5,12 @@ import { getFacets } from './api.js'
 // and the phone drawer (the sidebar slid over the page).
 const SKEY = 'vibescore.sidebar'
 export const ui = reactive({ sidebarOpen: localStorage.getItem(SKEY) !== 'rail', drawer: false })
+// Quick mix: right sidebar on the current song's page (mute / solo / volume).
+ui.quickMix = localStorage.getItem('quickMix') === '1'
+export function toggleQuickMix() {
+  ui.quickMix = !ui.quickMix
+  localStorage.setItem('quickMix', ui.quickMix ? '1' : '0')
+}
 export function toggleSidebar() {
   ui.sidebarOpen = !ui.sidebarOpen
   localStorage.setItem(SKEY, ui.sidebarOpen ? 'open' : 'rail')

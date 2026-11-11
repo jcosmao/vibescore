@@ -38,8 +38,8 @@ aligned above the lyrics — all colored by scale degree.
   a meter-aware metronome and count-in (per-bar signatures, dotted pulse in
   6/8, 9/8, 12/8), auto-scroll, a floating transport with waveform seek and
   looping, a 5-band master EQ, karaoke lyric highlighting, transposition. On a
-  wide screen a quick mix (mute / solo / volume per track) can replace the
-  lyrics beside the chord grid; the full mixer stays in the transport.
+  wide screen a quick mix (mute / solo / volume per track) opens as a right
+  sidebar with X or its transport button; the full mixer stays in the transport.
 - **App-wide player and playlist**: playback survives navigation; a
   persistent player bar and playlist popover manage the queue.
 - **In-browser MIDI synth** (SpessaSynth): upload `.sf2`/`.sf3`/`.dls`

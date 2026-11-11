@@ -27,6 +27,7 @@ import { useChordTiles } from '../chordTiles.js'
 import { chordShape, transposeSong } from '../chordlib.js'
 import { tuningLabel } from '../tuning.js'
 import { usePlayer, player, keyOf, playSong } from '../player.js'
+import { ui, toggleQuickMix } from '../ui.js'
 import { SECTION_PALETTE } from '../playback/utils.js'
 import { auth } from '../auth.js'
 import {
@@ -523,17 +524,15 @@ function playThis() { playSong(props.song, props.songId, props.publicToken) }
 // glitch). It only needs the real bar when paused, to settle the cursor.
 const tabSettleIdx = computed(() => (playingHere.value ? -1 : (isCurrent.value ? currentBarIdx.value : 0)))
 const tabMode = ref(false)
-// Quick mix: a minimal mute / solo / volume list that takes the place of the
-// lyrics beside the chord grid (wide screen, chords view). The full mixer stays
-// in the transport, full width. Toggle remembered per browser.
-const quickMix = ref(localStorage.getItem('quickMix') === '1')
-watch(quickMix, (v) => localStorage.setItem('quickMix', v ? '1' : '0'))
+// Quick mix: a minimal mute / solo / volume list in a right sidebar (wide
+// screens; X toggles it, see ShortcutHelp). The full mixer stays in the
+// transport, full width.
 const wideMq = window.matchMedia('(min-width: 900px)')
 const wide = ref(wideMq.matches)
 const onWide = (e) => { wide.value = e.matches }
 wideMq.addEventListener('change', onWide)
 onUnmounted(() => wideMq.removeEventListener('change', onWide))
-const dockMix = computed(() => quickMix.value && wide.value && !tabMode.value && isCurrent.value)
+const showQuickMix = computed(() => ui.quickMix && wide.value && isCurrent.value)
 // phone: the bar shows only the essentials; this reveals the secondary controls
 const mobExtra = ref(false)
 const eqOpen = ref(false)
@@ -1239,8 +1238,8 @@ function tokenizeRow(row) {
         <circle cx="12" cy="12" r="3" />
       </svg>
     </IconToggle>
-    <IconToggle v-if="wide && !tabMode" class="qmix-btn" :on="quickMix" @click="quickMix = !quickMix"
-      title="Quick mix beside the chords (mute / solo / volume)">
+    <IconToggle v-if="wide" class="qmix-btn" :on="ui.quickMix" @click="toggleQuickMix"
+      title="Quick mix: mute / solo / volume per track (X)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
         <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />
       </svg>
@@ -1674,8 +1673,7 @@ function tokenizeRow(row) {
     :playing="playingHere" :autoscroll="autoscroll" @seek="onTabSeek" @loop="onTabLoop"
     @chord-click="onTabChordClick" @voicing-click="onTabVoicingClick" />
 
-  <div class="sheet-wrap" :class="{ docked: dockMix }" :style="{ '--gridw': (gridShare * 100) + '%' }">
-  <div v-if="!tabMode" class="sheet-sections">
+  <template v-if="!tabMode">
   <!-- sheet-current: the playback clock's autoscroll (scrollToBar) only targets
        the sheet of the CURRENT player song, never a merely-viewed one -->
   <div class="section" :class="{ 'sheet-current': isCurrent, 'sheet-playing': playingHere }" v-for="(sec, si) in view.sections" :key="si">
@@ -1790,17 +1788,19 @@ function tokenizeRow(row) {
       </div>
     </div>
   </div>
-  </div>
-  <!-- quick mix: replaces the lyrics column while on -->
-  <aside v-if="dockMix" class="qmix">
+  </template><!-- /chords-lyrics mode -->
+
+  <!-- quick mix: right sidebar (App reserves its width via .shell.qmix) -->
+  <aside v-if="showQuickMix" class="qmix" aria-label="Quick mix">
     <div class="qmix-head">Quick mix <span class="muted">{{ source === 'midi' ? 'MIDI' : 'Tracks' }}</span>
-      <button class="qmix-x" @click="quickMix = false" title="Close (lyrics come back)">&times;</button></div>
+      <button class="qmix-x" @click="toggleQuickMix" title="Close (X)">&times;</button></div>
     <template v-if="source === 'midi'">
       <div class="qrow" v-for="ch in midiChannels" :key="ch.g" :class="{ off: ch.muted }">
         <span class="ptdot" :style="{ background: colorFor(ch.trackName) }" />
         <span class="qname" :title="ch.trackName">{{ ch.trackName }}</span>
         <button class="chbtn" :class="{ on: ch.muted }" @click="toggleMidiMute(ch.g)" title="Mute">M</button>
         <button class="chbtn" :class="{ on: ch.solo }" @click="toggleMidiSolo(ch.g)" title="Solo">S</button>
+        <span></span>
         <input v-if="ch.override" class="qvol" type="range" min="0" max="2" step="0.01" :value="trackVol[ch.override.id] ?? 1"
           @input="setTrackVolume(ch.override.id, Number($event.target.value))" />
         <input v-else class="qvol" type="range" min="0" max="1" step="0.01" :value="Math.min(1, ch.gain)"
@@ -1815,13 +1815,13 @@ function tokenizeRow(row) {
         <span class="qname" :title="trackName[t.id]">{{ trackName[t.id] || 'Track' }}</span>
         <button class="chbtn" :class="{ on: trackMuted[t.id] }" @click="toggleTrackMuted(t.id)" title="Mute">M</button>
         <button class="chbtn" :class="{ on: trackSolo[t.id] }" @click="toggleTrackSolo(t.id)" title="Solo">S</button>
+        <span></span>
         <input class="qvol" type="range" min="0" max="1" step="0.01" :value="trackVol[t.id] ?? 1"
           @input="setTrackVolume(t.id, Number($event.target.value))" />
         <span class="qpct">{{ Math.round((trackVol[t.id] ?? 1) * 100) }}%</span>
       </div>
     </template>
   </aside>
-  </div><!-- /chords-lyrics mode -->
 
   <!-- lets the content scroll out from under the bottom-fixed transport -->
   <div v-if="hasSong" class="transport-clearance"></div>
@@ -1895,8 +1895,10 @@ function tokenizeRow(row) {
 /* tab track picker = a second row inside the floating bar (only in tab mode) */
 /* master volume + progress: second line of the floating bar */
 .masterrow { flex-basis: 100%; display: flex; align-items: center; gap: 16px; padding-top: 10px;
-  border-top: 1px solid var(--border); margin-top: 4px; }
-.masterrow .mr-play { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 10px; }   /* vol + seek stretch */
+  border-top: 1px solid var(--border); margin-top: 4px; flex-wrap: wrap; row-gap: 8px; }
+/* the seek keeps a usable width; on a narrow bar (both sidebars open) the
+   readout wraps to its own line instead of being cut off */
+.masterrow .mr-play { flex: 1 1 0; min-width: 260px; display: flex; align-items: center; gap: 10px; }   /* vol + seek stretch */
 /* big transport readout right of the seek bar */
 .masterrow .ptime.big { flex: none; font-size: 18px; padding: 6px 14px; }
 .masterrow .mrbtn { flex: none; display: inline-flex; align-items: center; justify-content: center;
@@ -2220,21 +2222,21 @@ h3 {
 }
 /* clearance so the page content can scroll out from under the fixed bar */
 .transport-clearance { height: 150px; }
-/* quick mix beside the chord grid, replacing the lyrics column */
-.sheet-wrap.docked { display: flex; align-items: flex-start; gap: 20px; }
-.sheet-wrap.docked .sheet-sections { flex: 0 1 var(--gridw, 50%); min-width: 320px; }
-.sheet-wrap.docked .barchords { flex: 1 1 100%; }
-.sheet-wrap.docked .lyrics, .sheet-wrap.docked .colgrip { display: none; }
+/* quick mix: fixed right sidebar, full height (the transport stops at its edge) */
 .qmix {
-  flex: 1 1 0; min-width: 320px; max-width: 520px; position: sticky; top: 12px; align-self: flex-start;
-  max-height: calc(100vh - 210px); overflow-y: auto; display: flex; flex-direction: column; gap: 2px;
-  padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--card); font-size: 13px;
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 41; width: var(--rsb-w, 300px);
+  overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
+  padding: 18px 14px; background: var(--sidebar); border-left: 1px solid var(--border); font-size: 13px;
 }
+@media (max-width: 899px) { .qmix { display: none; } }
 .qmix-head { display: flex; align-items: baseline; gap: 8px; font-weight: 600; margin-bottom: 6px; }
 .qmix-head .muted { font-weight: 400; font-size: 12px; }
 .qmix-x { margin-left: auto; padding: 0 4px; background: none; border: none; color: var(--muted); font-size: 18px; line-height: 1; }
 .qmix-x:hover:not(:disabled) { color: var(--fg); }
-.qrow { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto auto 110px 40px; align-items: center; gap: 8px; min-height: 34px; }
+/* line 1: dot, name, M, S - line 2: volume across, percentage */
+.qrow { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto auto; align-items: center; gap: 4px 8px;
+  padding: 8px 0; border-bottom: 1px solid var(--border); }
+.qrow .qvol { grid-column: 2 / 4; }
 .qrow.off .qname { opacity: .45; }
 .qrow .ptdot { width: 10px; height: 10px; border-radius: 50%; }
 .qname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,6 +1,7 @@
 <script setup>
 import { nextTick, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { toggleQuickMix } from '../ui.js'
 
 const router = useRouter()
 const open = defineModel({ type: Boolean, default: false })
@@ -11,6 +12,7 @@ const KEYS = [
   ['↑ ↓', 'Previous / next section'],
   ['Home', 'Back to the first bar'],
   ['M', 'Metronome on / off'],
+  ['X', 'Quick mix (song page)'],
   ['/', 'Search'],
   ['?', 'This help'],
 ]
@@ -31,6 +33,7 @@ function onKey(e) {
   if (el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable)) return
   if (e.key === '?') { e.preventDefault(); open.value = !open.value }
   else if (e.key === '/') { e.preventDefault(); open.value = false; focusSearch() }
+  else if (e.key === 'x' || e.key === 'X') toggleQuickMix()
 }
 onMounted(() => window.addEventListener('keydown', onKey))
 onUnmounted(() => window.removeEventListener('keydown', onKey))
