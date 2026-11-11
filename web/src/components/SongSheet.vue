@@ -1973,7 +1973,7 @@ function tokenizeRow(row) {
   /* minimal wrapper: a few px of padding is the only frame; the tiles carry the
      colour. Highlight states (playing/loop/annotated) show as a thin ring. */
   padding: 2px;
-  min-height: 46px;
+  min-height: 50px;
   background: transparent;
   border-radius: 8px;
 }
