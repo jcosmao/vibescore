@@ -142,7 +142,8 @@ export function useChordTiles(getKey) {
     // starts at 30% lightness and darkens until it reads at 4.5:1 on its tile, so
     // the deeper minor fills stay as legible as the majors. A soft bottom edge
     // gives the tile depth; the sounding chord brightens, takes a full frame and
-    // glows in its own colour. --ink / --fill feed the degree plate (.chip-deg).
+    // glows in its own colour. The degree plate (.chip-deg) is a darker shade of
+    // the tile colour with a near-black numeral of the same hue.
     const fill = lit ? rgb.map((v) => Math.round(v + (255 - v) * 0.22)) : rgb
     const [h, sat] = rgb2hsl(rgb[0], rgb[1], rgb[2])
     const inkSat = Math.min(1, sat * 1.4 + 0.15)
@@ -152,13 +153,20 @@ export function useChordTiles(getKey) {
       inkL -= 0.02
       ink = hsl2rgb(h, inkSat, inkL).map(Math.round)
     }
+    const plateInk = hsl2rgb(h, inkSat, 0.08).map(Math.round)
+    let k = 0.75
+    let plate = rgb.map((v) => Math.round(v * k))
+    while (contrast(plateInk, plate) < 4.5 && k < 0.9) {
+      k += 0.03
+      plate = rgb.map((v) => Math.round(v * k))
+    }
     const i3 = `${ink[0]}, ${ink[1]}, ${ink[2]}`
     const f3 = `${fill[0]}, ${fill[1]}, ${fill[2]}`
     return {
       background: `rgb(${f3})`,
       color: `rgb(${i3})`,
-      '--ink': `rgb(${i3})`,
-      '--fill': `rgb(${f3})`,
+      '--deg-bg': `rgb(${plate[0]}, ${plate[1]}, ${plate[2]})`,
+      '--deg-ink': `rgb(${plateInk[0]}, ${plateInk[1]}, ${plateInk[2]})`,
       boxShadow: lit
         ? `inset 0 0 0 2px rgb(${i3}), 0 0 14px rgba(${f3}, 0.55)`
         : `inset 0 0 0 1.5px rgba(${i3}, 0.5), inset 0 -3px 0 rgba(${i3}, 0.22)`,
