@@ -11,7 +11,10 @@ aligned above the lyrics — all colored by scale degree.
 - **Library**: search by title, artist, album, tempo, time signature, key and
   tags, with removable filter chips, sorting and pagination; filters live in the
   URL. A collapsible sidebar (icon rail when collapsed) holds the navigation and
-  the personal tags and the recently opened songs; on a phone it becomes a
+  the personal tags, the recently opened songs and, bottom left, the
+  Configuration page (tabs: soundfont, MIDI library and instrument tester,
+  setup requests, activity log, reindex, API docs); theme and shortcut help sit
+  top right. On a phone the sidebar becomes a
   drawer behind a bottom tab bar. Each row is a link (Ctrl/middle-click opens a
   tab) with Play and Add-to-playlist buttons on hover.
 - **Pattern library**: bass/drum patterns under `_patterns/<type>/` are

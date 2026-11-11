@@ -1,12 +1,29 @@
 <script setup>
-// Global configuration (admin): the default MIDI soundfont and reindexing.
-// More settings will land here later.
+// Configuration, in tabs (?tab=): soundfont defaults, the MIDI library and
+// instrument tester (every user), setup requests, activity log, reindex, plus a
+// link to the API docs. Everything but the MIDI tab is admin-only.
 import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import MidiTest from './MidiTest.vue'
 import UploadChip from '../components/UploadChip.vue'
 import { useUploads } from '../useUploads.js'
 import { reindex, reindexStatus, clearCache, prefetchSoundfont, soundfontInfo, selectSoundfont, setSoundfontKind, uploadSoundfont, deleteSoundfont, soundfontJobs, getMidiConfig, setMidiConfig, fetchAuditLog, auditDownloadUrl, listPrefRequests, rejectPrefRequest } from '../api.js'
 import { auth } from '../auth.js'
 import { showAlert, askConfirm } from '../dialog.js'
+
+const route = useRoute()
+const router = useRouter()
+const tabs = computed(() => [
+  ...(auth.admin ? [{ id: 'soundfont', label: 'Soundfont' }] : []),
+  { id: 'midi', label: 'MIDI' },
+  ...(auth.admin ? [
+    { id: 'requests', label: 'Setup requests', count: prefReqs.value.length },
+    { id: 'activity', label: 'Activity log' },
+    { id: 'index', label: 'Reindex' },
+  ] : []),
+])
+const tab = computed(() => tabs.value.some((t) => t.id === route.query.tab) ? route.query.tab : tabs.value[0].id)
+function setTab(id) { router.replace({ query: { tab: id } }) }
 
 // --- MIDI generation defaults ----------------------------------------------
 const midiCfg = ref({ engine: 'auto', humanizer: 'on', musescore: false })
@@ -131,11 +148,20 @@ onUnmounted(() => poll && clearInterval(poll))
 
 <template>
   <div class="config">
-    <h2>Configuration</h2>
-    <p v-if="!auth.admin" class="muted">Admin access required.</p>
+    <h1>Configuration</h1>
+    <div class="ctabs" role="tablist">
+      <button v-for="t in tabs" :key="t.id" role="tab" class="ctab" :class="{ on: tab === t.id }"
+        :aria-selected="tab === t.id" @click="setTab(t.id)">{{ t.label }}<span v-if="t.count" class="ccount">{{ t.count }}</span></button>
+      <a v-if="auth.admin" class="ctab ext" href="/api/docs" target="_blank" rel="noopener" title="OpenAPI / Redoc, new tab">API docs
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+        </svg></a>
+    </div>
 
-    <template v-else>
-      <section>
+    <MidiTest v-if="tab === 'midi'" />
+
+    <template v-if="auth.admin">
+      <section v-show="tab === 'soundfont'">
         <h3>Default MIDI soundfont</h3>
         <p class="muted small">The GM soundfont used to render every song's MIDI. Subset fonts
           (a voice, one instrument…) are <b>override-only</b> — pick them per channel in a song's mixer.</p>
@@ -182,7 +208,7 @@ onUnmounted(() => poll && clearInterval(poll))
         </table>
       </section>
 
-      <section>
+      <section v-show="tab === 'soundfont'">
         <h3>MIDI generation defaults</h3>
         <p class="muted small">Humanizer used when generating a song's MIDI (can be overridden per song).</p>
         <div class="row">
@@ -195,7 +221,7 @@ onUnmounted(() => poll && clearInterval(poll))
         </div>
       </section>
 
-      <section>
+      <section v-show="tab === 'requests'">
         <h3>Setup requests</h3>
         <p class="muted small">Users asking their personal setup (mix/FX, sync, volumes, transpose) to become a song's
           default. Listen first — 🎧 opens the song WITH the requester's settings and an accept/reject banner.</p>
@@ -213,7 +239,7 @@ onUnmounted(() => poll && clearInterval(poll))
         </table>
       </section>
 
-      <section>
+      <section v-show="tab === 'activity'">
         <h3>Activity log</h3>
         <p class="muted small">Mutating API actions, newest first (user · IP · action · result). Kept to the last 20 000 entries.</p>
         <div class="row">
@@ -242,7 +268,7 @@ onUnmounted(() => poll && clearInterval(poll))
         </div>
       </section>
 
-      <section>
+      <section v-show="tab === 'index'">
         <h3>Reindex</h3>
         <p class="muted small">Rescan the library. Light = changed files only; Full = re-parse everything and clear caches.</p>
         <div class="row">
@@ -257,8 +283,16 @@ onUnmounted(() => poll && clearInterval(poll))
 </template>
 
 <style scoped>
-.config { max-width: 760px; margin: 0 auto; padding: 16px; }
-.config h2 { margin: 0 0 16px; }
+.config { max-width: 960px; }
+.config h1 { margin: 0 0 14px; font-size: 32px; font-weight: 700; letter-spacing: -0.5px; }
+.ctabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 22px; border-bottom: 1px solid var(--border); }
+.ctab { display: inline-flex; align-items: center; gap: 6px; padding: 9px 14px; margin-bottom: -1px;
+  background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); font-size: 14px; }
+.ctab:hover:not(:disabled) { color: var(--fg); border-color: transparent; border-bottom-color: var(--border-strong); }
+.ctab.on { color: var(--fg); font-weight: 600; border-bottom-color: var(--accent); }
+.ctab.ext { margin-left: auto; }
+.ctab.ext svg { width: 13px; height: 13px; }
+.ccount { font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 8px; background: var(--accent); color: var(--on-accent); }
 .config section { margin: 0 0 26px; }
 .config h3 { margin: 0 0 4px; }
 .config .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 8px; }

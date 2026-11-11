@@ -1,5 +1,5 @@
 <script setup>
-// MIDI view (/midi): manage the soundfont library (upload / select default /
+// MIDI tab of the configuration page: manage the soundfont library (upload / select default /
 // delete) and audition instruments — pick any preset from any font and play test
 // notes on a mini keyboard before assigning it to a track in the song view.
 import { ref, computed, onMounted, onUnmounted } from 'vue'
@@ -171,7 +171,6 @@ onUnmounted(() => { if (jobPoll) clearInterval(jobPoll); if (aud) aud.destroy();
 
 <template>
   <div class="midi-view">
-    <h2>Soundfonts &amp; instruments</h2>
 
     <section class="card">
       <h3>Soundfont library</h3>
@@ -249,7 +248,6 @@ onUnmounted(() => { if (jobPoll) clearInterval(jobPoll); if (aud) aud.destroy();
 
 <style scoped>
 .midi-view { max-width: 760px; }
-h2 { color: var(--accent); }
 .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; margin: 14px 0; }
 .card h3 { margin: 0 0 4px; }
 .small { font-size: 12px; }

@@ -4,7 +4,6 @@ import App from './App.vue'
 import SearchView from './views/SearchView.vue'
 import SongView from './views/SongView.vue'
 import PublicSongView from './views/PublicSongView.vue'
-import MidiTest from './views/MidiTest.vue'
 import ConfigView from './views/ConfigView.vue'
 import '@fontsource-variable/inter'
 import '@fontsource-variable/space-grotesk'
@@ -17,7 +16,7 @@ const router = createRouter({
     { path: '/', name: 'search', component: SearchView },
     { path: '/song/:id', name: 'song', component: SongView, props: true },
     { path: '/share/:token', name: 'share', component: PublicSongView, props: true },
-    { path: '/midi', name: 'midi', component: MidiTest },
+    { path: '/midi', redirect: { path: '/config', query: { tab: 'midi' } } },
     { path: '/config', name: 'config', component: ConfigView },
   ],
   // new page: top; Back/Forward: where it was (SearchView re-applies it once its
