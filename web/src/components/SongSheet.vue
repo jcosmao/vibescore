@@ -1979,7 +1979,7 @@ function tokenizeRow(row) {
 }
 /* the screen chips are the flex children of .bar */
 .bar-screen { display: contents; }
-/* solid degree-coloured tile; background + text colour come from tileStyle() */
+/* degree-coloured tile; background, text colour and frame come from tileStyle() */
 .chip {
   flex: 1 1 0;
   position: relative;

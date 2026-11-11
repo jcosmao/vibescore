@@ -1,11 +1,10 @@
 // Filled chord-tile styling for the song sheet chord grid.
 //
-// A chord grid renders each chord as a SOLID degree-coloured tile: minor chords
-// use a deeper, more saturated shade of the same hue so major/minor read at a
-// glance, and the text colour (black or white) is picked per tile by contrast so
-// every hue stays legible in both light and night themes. Hues are read from the
-// live CSS vars (single source of truth); a MutationObserver re-resolves them
-// when the theme toggles.
+// A chord grid renders each chord as a degree-coloured tile: the name and a thin
+// frame in the degree colour, on a pale tint of it by day and a deep shade of it
+// at night. Minor chords use a deeper shade of the same hue so major/minor read
+// at a glance. Hues are read from the live CSS vars (single source of truth); a
+// MutationObserver re-resolves them when the theme toggles.
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { degreeColorIndex, chordIsMinor } from './music.js'
 
@@ -18,16 +17,6 @@ export function hexToRgb(h) {
 export function relLum([r, g, b]) {
   const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4) }
   return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
-}
-// Lift a tile toward white until its luminance clears `minL`. Deep hues (violet,
-// blue) darkened for minors can fall below the floor where black text stops
-// reading — in night mode we want black on every tile, so brighten those.
-function liftLum(rgb, minL) {
-  let [r, g, b] = rgb
-  for (let i = 0; i < 24 && relLum([r, g, b]) < minL; i++) {
-    r += (255 - r) * 0.12; g += (255 - g) * 0.12; b += (255 - b) * 0.12
-  }
-  return [Math.round(r), Math.round(g), Math.round(b)]
 }
 function rgb2hsl(r, g, b) {
   r /= 255; g /= 255; b /= 255
@@ -56,14 +45,6 @@ function hsl2rgb(h, s, l) {
   }
   return [hue(h + 1 / 3) * 255, hue(h) * 255, hue(h - 1 / 3) * 255]
 }
-// The two text colours the tiles pick between, and the WCAG contrast ratio
-// against them (1 = identical, 21 = black on white).
-const LIGHT_TEXT = [245, 240, 231] // #f5f0e7
-function contrast(rgb, other) {
-  const a = relLum(rgb), b = relLum(other)
-  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
-}
-
 // Minor chords: a deeper shade of the same hue, kept PASTEL — saturation is
 // capped instead of boosted (the old s*1.25 made the red minors scream) and the
 // lightness drop is gentler, so major/minor still read apart without the glare.
@@ -71,25 +52,6 @@ function darkenMinor(rgb) {
   const [h, s, l] = rgb2hsl(rgb[0], rgb[1], rgb[2])
   return hsl2rgb(h, Math.min(0.55, s), l * 0.72).map(Math.round)
 }
-// The chord currently sounding: same hue, pushed AWAY from its own text colour.
-// Saturation always rises (that alone reads as "lit"), and the lightness moves
-// in whichever direction gains contrast — down under the light text of the day
-// theme, up under the black text of the night one. Brightening regardless would
-// have washed the day tiles out until the names stopped reading (measured: a
-// contrast ratio of 1.6 on the pale degrees).
-function litTile(rgb, darker) {
-  const [h, s, l] = rgb2hsl(rgb[0], rgb[1], rgb[2])
-  const sat = Math.min(1, s * 1.25)
-  if (!darker) return hsl2rgb(h, sat, l + (1 - l) * 0.26).map(Math.round)
-  // Going darker, keep going until the light text on top actually reads. A flat
-  // factor left the pale degrees (green, teal) under the WCAG AA large-text
-  // floor of 3 — which is where they already sat unlit, so the highlight has to
-  // fix that rather than inherit it.
-  let lum = l * 0.82
-  for (let i = 0; i < 20 && contrast(hsl2rgb(h, sat, lum), LIGHT_TEXT) < 3; i++) lum *= 0.94
-  return hsl2rgb(h, sat, lum).map(Math.round)
-}
-
 // Composable: `getKey` is a function returning the current key string. Returns a
 // reactive `tileStyle(name)` and `chordColor(name)`; both track the theme.
 export function useChordTiles(getKey) {
@@ -131,12 +93,11 @@ export function useChordTiles(getKey) {
     return new Map()
   })
 
-  // Inline style for one chord tile: solid fill + auto-contrast text at night,
-  // pastel fill + coloured text and frame by day.
+  // Inline style for one chord tile: coloured name and frame on a tint (day) or
+  // a deep shade (night) of the degree colour.
   // `lit` marks the chord currently sounding — the tile shifts on top of the red
   // frame the grid already draws, so the eye lands on it without having to read
-  // the outline. The contrast pass below runs on the shifted colour too, so a
-  // lit tile can still flip its text to stay legible.
+  // the outline.
   function tileStyle(name, lit = false) {
     const cache = tileCache.value
     const memoKey = (lit ? 'L' : 'N') + name
@@ -171,21 +132,16 @@ export function useChordTiles(getKey) {
         boxShadow: `inset 0 0 0 1.5px rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${lit ? 0.9 : 0.55})`,
       }
     }
-    // Night wants black text on every tile: lift a too-dark tile (deep minors
-    // like violet/blue) above the readable floor so black keeps contrast.
-    rgb = liftLum(rgb, 0.16)
-    // Which way "lit" moves depends on the text this tile is about to carry, so
-    // resolve that on the base colour first (the rule below, unchanged), then
-    // push the tile the other way.
-    if (lit) {
-      const baseL = relLum(rgb)
-      const textIsLight = baseL < 0.13
-      rgb = litTile(rgb, textIsLight)
+    // Night mirrors the day recipe: the name and a frame in the full degree
+    // colour, on an opaque deep shade of the same hue (colour x 0.38). The
+    // sounding chord gets a brighter shade and a solid frame.
+    const bg = rgb.map((v) => Math.round(v * (lit ? 0.5 : 0.38)))
+    const c = `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`
+    return {
+      background: `rgb(${bg[0]}, ${bg[1]}, ${bg[2]})`,
+      color: c,
+      boxShadow: `inset 0 0 0 1.5px rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${lit ? 1 : 0.6})`,
     }
-    const L = relLum(rgb)
-    // Black text by default, white only on a very dark tile.
-    const fg = L < 0.13 ? '#f5f0e7' : '#141310'
-    return { background: `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`, color: fg }
   }
 
   return { tileStyle, chordColor }
