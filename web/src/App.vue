@@ -6,6 +6,8 @@ import { auth, loadAuth } from './auth.js'
 import { initPlayer, player, queue } from './player.js'
 import PlayerBar from './components/PlayerBar.vue'
 import AppDialog from './components/AppDialog.vue'
+import ShortcutHelp from './components/ShortcutHelp.vue'
+import Icon from './components/Icon.vue'
 
 // Create the global background player once, here in the app root's setup, so the
 // audio engine (and its keyboard/warm listeners) lives for the whole app session
@@ -24,6 +26,8 @@ onMounted(() => { if (!onShare) loadAuth() })
 onMounted(() => { if (!onShare) prefetchSoundfont() })
 
 // Theme (persisted). Default dark.
+const helpOpen = ref(false)
+
 const theme = ref(localStorage.getItem('theme') || 'dark')
 function applyTheme() { document.documentElement.setAttribute('data-theme', theme.value) }
 applyTheme()
@@ -60,7 +64,7 @@ const allTab = computed(() => route.path === '/' && route.query.starred === '0')
     <h1><RouterLink to="/">
       <img class="brand" :src="logoSrc" alt="VibeScore" /></RouterLink></h1>
     <nav class="nav">
-      <RouterLink to="/" :class="{ active: starredTab }">★ Starred</RouterLink>
+      <RouterLink to="/" :class="{ active: starredTab }"><Icon class="navico" name="star" filled /> Starred</RouterLink>
       <RouterLink :to="{ path: '/', query: { starred: 0 } }" :class="{ active: allTab }">Search</RouterLink>
       <RouterLink to="/midi" :class="{ active: midiTab }">
         <svg class="navico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -79,6 +83,11 @@ const allTab = computed(() => route.path === '/' && route.query.starred === '0')
         <circle cx="12" cy="12" r="3" />
       </svg>
     </RouterLink>
+    <button class="ico" :class="{ on: helpOpen }" @click="helpOpen = !helpOpen" title="Keyboard shortcuts (?)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="2" y="6" width="20" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" />
+      </svg>
+    </button>
     <button class="ico" @click="toggleTheme" :title="theme === 'dark' ? 'Light mode' : 'Dark mode'">
       <svg v-if="theme === 'dark'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19" />
@@ -101,6 +110,7 @@ const allTab = computed(() => route.path === '/' && route.query.starred === '0')
   </main>
   <PlayerBar v-if="showPlayerBar" />
   <AppDialog />
+  <ShortcutHelp v-if="!isShare" v-model="helpOpen" />
 </template>
 
 <style scoped>

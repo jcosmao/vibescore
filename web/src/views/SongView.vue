@@ -5,6 +5,7 @@ import { getSong, getAnnotations, getFacets, setStar, setSongTags, setTranspose,
 import { auth } from '../auth.js'
 import { enqueue, setCurrentTranspose } from '../player.js'
 import SongSheet from '../components/SongSheet.vue'
+import Icon from '../components/Icon.vue'
 
 const props = defineProps({ id: { type: [String, Number], required: true } })
 const router = useRouter()
@@ -224,18 +225,25 @@ function goBack() {
 
 <template>
   <a class="back muted" href="#" @click.prevent="goBack">‹ Back</a>
-  <div v-if="loading" class="state">Converting song…</div>
-  <div v-else-if="error" class="state">⚠ {{ error }}</div>
+  <div v-if="loading" class="song-skel" aria-busy="true">
+    <i class="sk sk-h1" />
+    <i class="sk" style="width: 140px" />
+    <div class="sk-sheet">
+      <i v-for="n in 12" :key="n" class="sk sk-bar" />
+    </div>
+    <p class="muted small">Converting song…</p>
+  </div>
+  <div v-else-if="error" class="state"><Icon name="warn" /> {{ error }}</div>
   <template v-else-if="song">
     <!-- admin preview of a requested setup: listen first, then decide -->
     <div v-if="previewAs" class="preview-banner">
       <span class="pb-icon">🎧</span>
-      <span>Préversion du setup de <b>{{ previewAs }}</b> — écoute le morceau, puis décide.</span>
+      <span>Previewing <b>{{ previewAs }}</b>'s setup: listen to the song, then decide.</span>
       <span class="pb-actions">
         <button class="pb-accept" :disabled="previewBusy" @click="acceptPreview"
-          title="Promeut mix/FX, sync, volumes, transpose de ce user comme défaut du morceau">✓ Accepter comme défaut</button>
-        <button class="pb-reject" :disabled="previewBusy" @click="rejectPreview">✕ Refuser</button>
-        <button class="pb-quit" :disabled="previewBusy" @click="router.replace({ path: route.path })">Quitter la préversion</button>
+          title="Make this user's mix/FX, sync, volumes and transpose the song default">Accept as default</button>
+        <button class="pb-reject" :disabled="previewBusy" @click="rejectPreview">Reject</button>
+        <button class="pb-quit" :disabled="previewBusy" @click="router.replace({ path: route.path })">Leave preview</button>
       </span>
     </div>
     <div class="song-title">
@@ -246,7 +254,7 @@ function goBack() {
         :class="{ on: starred }"
         @click="toggleStar()"
         :title="starred ? 'Remove from your starred songs' : 'Add to your starred songs'"
-      >{{ starred ? '★' : '☆' }}</span>
+      ><Icon name="star" :filled="starred" /></span>
       <span class="top-actions">
         <button class="ico" :class="{ on: queued }" @click="addToQueue"
           :title="queued ? 'Added to the playlist' : 'Add to playlist (plays after the current song)'">

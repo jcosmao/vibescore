@@ -21,40 +21,40 @@ const emit = defineEmits(['toggle'])
 // marks in the chord under the note (m3 shares M3's colour, m7 shares M7's), named
 // on hover with the intervals that share the colour (see SEMI_TO_DEG in music.js).
 const DEG_KEY = [
-  { label: 'T', name: 'Tonique' },
-  { label: '2', name: 'Seconde (m2, M2)' },
-  { label: '3', name: 'Tierce (mineure m3, majeure M3)' },
-  { label: '4', name: 'Quarte (4, #4)' },
-  { label: '5', name: 'Quinte' },
-  { label: '6', name: 'Sixte (m6, M6)' },
-  { label: '7', name: 'Septieme (m7, M7)' },
+  { label: 'T', name: 'Root' },
+  { label: '2', name: 'Second (m2, M2)' },
+  { label: '3', name: 'Third (minor m3, major M3)' },
+  { label: '4', name: 'Fourth (4, #4)' },
+  { label: '5', name: 'Fifth' },
+  { label: '6', name: 'Sixth (m6, M6)' },
+  { label: '7', name: 'Seventh (m7, M7)' },
 ]
 
 // Rhythm legend rows, drawn with the same Bravura glyphs as the tab's lane:
 // value in quarters (v), dotted, flag count via the value.
 const RHYTHM_KEY = [
-  { name: 'Ronde', len: '4 temps', v: 4 },
-  { name: 'Blanche', len: '2 temps', v: 2 },
-  { name: 'Noire', len: '1 temps', v: 1 },
-  { name: 'Croche', len: '1/2 temps', v: 0.5 },
-  { name: 'Double-croche', len: '1/4 temps', v: 0.25 },
-  { name: 'Note pointee', len: 'x1.5', v: 1, dot: true },
+  { name: 'Whole', len: '4 beats', v: 4 },
+  { name: 'Half', len: '2 beats', v: 2 },
+  { name: 'Quarter', len: '1 beat', v: 1 },
+  { name: 'Eighth', len: '1/2 beat', v: 0.5 },
+  { name: 'Sixteenth', len: '1/4 beat', v: 0.25 },
+  { name: 'Dotted note', len: 'x1.5', v: 1, dot: true },
 ]
 const REST_KEY = [
-  { name: 'Pause', v: 4 }, { name: 'Demi-pause', v: 2 }, { name: 'Soupir', v: 1 },
-  { name: 'Demi-soupir', v: 0.5 }, { name: 'Quart de soupir', v: 0.25 },
+  { name: 'Whole rest', v: 4 }, { name: 'Half rest', v: 2 }, { name: 'Quarter rest', v: 1 },
+  { name: 'Eighth rest', v: 0.5 }, { name: 'Sixteenth rest', v: 0.25 },
 ]
 // technique marks drawn over the tab, as written there
 const FX_KEY = [
   { mark: 'h / p', name: 'hammer-on / pull-off (arc)' },
-  { mark: '/', name: 'slide (trait, arc si lie)' },
-  { mark: 'full', name: 'bend (fleche, ¼ ½ full 1½) et relache' },
-  { mark: '~~~', name: 'vibrato (ample si large)' },
+  { mark: '/', name: 'slide (line, arc if tied)' },
+  { mark: 'full', name: 'bend (arrow, ¼ ½ full 1½) and release' },
+  { mark: '~~~', name: 'vibrato (wide if wider)' },
   { mark: 'P.M.', name: 'palm mute' },
-  { mark: 'let ring', name: 'laisser sonner' },
-  { mark: 'N.H.', name: 'harmonique (note en losange ; A.H., P.H.)' },
+  { mark: 'let ring', name: 'let ring' },
+  { mark: 'N.H.', name: 'harmonic (diamond note; A.H., P.H.)' },
   { mark: 'T', name: 'tapping' },
-  { mark: GLYPH.accent + ' ' + GLYPH.marcato + ' ' + GLYPH.staccato, name: 'accent, accent fort, staccato', mus: true },
+  { mark: GLYPH.accent + ' ' + GLYPH.marcato + ' ' + GLYPH.staccato, name: 'accent, marcato, staccato', mus: true },
 ]
 
 // which legend panel is open: '' | 'notes' | 'rhythm' — only one at a time.
@@ -102,11 +102,11 @@ function togglePanel(name) {
       :style="{ '--c': colorOf(i) }"
       @click="emit('toggle', i)" :title="t.isBass ? 'Bass' : 'Guitar'"
     ><i class="dot" /> {{ t.name }}</button>
-    <span v-if="tuningNotice" class="tabwarn" :title="'Les cases de cette tablature supposent un accordage ' + tuningNotice + ', pas le standard.'">
+    <span v-if="tuningNotice" class="tabwarn" :title="'The frets of this tab assume ' + tuningNotice + ' tuning, not standard.'">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
         <line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
-      </svg>accordage {{ tuningNotice }}
+      </svg>tuning {{ tuningNotice }}
     </span>
     <span v-if="loading" class="muted small">loading...</span>
     <span v-if="error" class="muted small taberr">{{ error }}</span>
@@ -115,7 +115,7 @@ function togglePanel(name) {
          open at a time. -->
     <span class="legends" ref="legendsEl">
       <button class="lgbtn" :class="{ open: openPanel === 'notes' }" @click="togglePanel('notes')">Notes <i class="chev">▾</i></button>
-      <button class="lgbtn" :class="{ open: openPanel === 'rhythm' }" @click="togglePanel('rhythm')">♩ Rythme <i class="chev">▾</i></button>
+      <button class="lgbtn" :class="{ open: openPanel === 'rhythm' }" @click="togglePanel('rhythm')">♩ Rhythm <i class="chev">▾</i></button>
     </span>
 
     <!-- Teleported to <body> (nested here, not a sibling of .secstrip, so this
@@ -128,23 +128,23 @@ function togglePanel(name) {
          has no CSS link back to its trigger. -->
     <Teleport to="body">
     <div v-if="openPanel === 'notes'" class="legendpanel" :style="panelStyle">
-      <h4>Couleur = degre de l'accord</h4>
+      <h4>Colour = chord degree</h4>
       <div class="lgrow" v-for="(d, di) in DEG_KEY" :key="di">
         <b class="lgd" :style="{ '--c': 'var(--deg-' + di + ')' }">{{ d.label }}</b><span>{{ d.name }}</span>
       </div>
       <div class="lgsep" />
-      <h4>Etat de la note</h4>
-      <div class="lgrow"><b class="lgf">3</b><span>jouee</span></div>
-      <div class="lgrow"><b class="lgf tied">3</b><span>tenue</span></div>
-      <div class="lgrow"><b class="lgf dead">x</b><span>morte</span></div>
-      <div class="lgrow"><b class="lgf harm">5</b><span>harmonique</span></div>
+      <h4>Note state</h4>
+      <div class="lgrow"><b class="lgf">3</b><span>played</span></div>
+      <div class="lgrow"><b class="lgf tied">3</b><span>tied</span></div>
+      <div class="lgrow"><b class="lgf dead">x</b><span>dead</span></div>
+      <div class="lgrow"><b class="lgf harm">5</b><span>harmonic</span></div>
       <div class="lgsep" />
       <h4>Techniques</h4>
       <div class="lgrow" v-for="(f, fi) in FX_KEY" :key="fi"><b class="lgm" :class="{ mus: f.mus }">{{ f.mark }}</b><span>{{ f.name }}</span></div>
     </div>
 
     <div v-if="openPanel === 'rhythm'" class="legendpanel" :style="panelStyle">
-      <h4>Valeurs</h4>
+      <h4>Values</h4>
       <div class="lgrow" v-for="r in RHYTHM_KEY" :key="r.name">
         <svg class="ric" viewBox="0 0 30 34">
           <text class="mus" x="11.5" y="28">{{ GLYPH.head[r.v >= 4 ? 4 : r.v >= 2 ? 2 : 1] }}</text>
@@ -161,10 +161,10 @@ function togglePanel(name) {
           <rect v-for="k in 3" :key="'s' + k" class="ink" :x="(k - 1) * 10 + 6.8" y="9" width="1.3" height="18" />
           <rect class="ink" x="6.8" y="9" width="21.3" height="3" />
         </svg>
-        <span>Triolet</span><b>3 / 2 temps</b>
+        <span>Triplet</span><b>3 in 2 beats</b>
       </div>
       <div class="lgsep" />
-      <h4>Silences</h4>
+      <h4>Rests</h4>
       <div class="lgrow" v-for="r in REST_KEY" :key="r.name">
         <svg class="ric" viewBox="0 0 30 34">
           <text class="mus rest" x="15" :y="r.v >= 4 ? 15 : r.v >= 2 ? 23 : 21" text-anchor="middle">{{ GLYPH.rest[r.v] }}</text>

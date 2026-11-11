@@ -137,14 +137,14 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
 
   midiBoot.stage = 'module worklet'
   await ensureWorklet(ctx)
-  midiBoot.stage = 'init synthé'
+  midiBoot.stage = 'synth init'
   const synth = new WorkletSynthesizer(ctx)
   await synth.isReady
   // addSoundBank transfers the buffer to the worklet (detaching it). Pass a COPY
   // so the cached soundfont ArrayBuffer stays usable for the next song/player.
-  midiBoot.stage = 'banque de sons'
+  midiBoot.stage = 'sound bank'
   await synth.soundBankManager.addSoundBank(sf2Buf.slice(0), 'main')
-  midiBoot.stage = 'chaîne audio'
+  midiBoot.stage = 'audio chain'
 
   // Phone-class devices: rein the synth in before it starts missing the audio
   // thread's deadline. The defaults (350 voices, cubic hermite resampling) are
@@ -483,7 +483,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     if (cfg.reverb && cfg.reverb.on && p.revKey) { cur.connect(p.revWet); p.revWet.connect(revBuses.get(p.revKey).conv) }
   }
 
-  midiBoot.stage = 'séquenceur'
+  midiBoot.stage = 'sequencer'
   const seq = new Sequencer(synth, { skipToFirstNoteOn: false })
   seq.loadNewSongList([{ binary: midiBuf }])
   seq.pause() // don't auto-start; wait for an explicit play()

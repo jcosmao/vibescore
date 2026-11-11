@@ -65,11 +65,11 @@ defineExpose({ startNote, startMyNote })
     </template>
     <template v-if="myNote || editingMine">
       <div class="note-head" :class="{ sep: note || editing }">
-        <span class="note-title mine">Ma note <b>privée</b></span>
+        <span class="note-title mine">My <b>private</b> note</span>
         <button v-if="!editingMine" class="note-edit" @click="startMyNote">✎ Edit</button>
       </div>
       <template v-if="editingMine">
-        <textarea v-model="draftMine" rows="6" placeholder="Markdown supported… (visible par toi seul; vider pour supprimer)"></textarea>
+        <textarea v-model="draftMine" rows="6" placeholder="Markdown supported… (only you see it; empty it to delete)"></textarea>
         <div class="note-actions">
           <button @click="saveMyNote">Save</button>
           <button @click="editingMine = false">Cancel</button>

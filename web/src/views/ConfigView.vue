@@ -206,8 +206,8 @@ onUnmounted(() => poll && clearInterval(poll))
               <td class="rq-user">{{ r.user }}</td>
               <td class="rq-song">{{ r.title || ('#' + r.song_id) }}<span class="muted" v-if="r.artist"> — {{ r.artist }}</span></td>
               <td class="muted small">{{ reqDate(r.ts) }}</td>
-              <td><RouterLink class="btn rq-listen" :to="{ path: '/song/' + r.song_id, query: { as: r.user } }">🎧 écouter</RouterLink></td>
-              <td><button class="btn rq-reject" @click="rejectReq(r)">✕ refuser</button></td>
+              <td><RouterLink class="btn rq-listen" :to="{ path: '/song/' + r.song_id, query: { as: r.user } }">🎧 listen</RouterLink></td>
+              <td><button class="btn rq-reject" @click="rejectReq(r)">✕ reject</button></td>
             </tr>
           </tbody>
         </table>

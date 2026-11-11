@@ -5,6 +5,7 @@
 import { ref, watch } from 'vue'
 import { getPublicSong } from '../api.js'
 import SongSheet from '../components/SongSheet.vue'
+import Icon from '../components/Icon.vue'
 
 const props = defineProps({ token: { type: String, required: true } })
 
@@ -29,7 +30,7 @@ watch(() => props.token, (t) => load(t), { immediate: true })
 
 <template>
   <div v-if="loading" class="state">Loading…</div>
-  <div v-else-if="error" class="state">⚠ {{ error }}</div>
+  <div v-else-if="error" class="state"><Icon name="warn" /> {{ error }}</div>
   <template v-else-if="song">
     <div class="song-title">
       <h1>{{ song.metadata.title }}</h1>

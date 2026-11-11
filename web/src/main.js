@@ -18,6 +18,13 @@ const router = createRouter({
     { path: '/midi', name: 'midi', component: MidiTest },
     { path: '/config', name: 'config', component: ConfigView },
   ],
+  // new page: top; Back/Forward: where it was (SearchView re-applies it once its
+  // list has loaded); query-only changes (search filters): stay put
+  scrollBehavior(to, from, saved) {
+    if (saved) return saved
+    if (to.path === from.path) return false
+    return { top: 0 }
+  },
 })
 
 createApp(App).use(router).mount('#app')

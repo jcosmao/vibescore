@@ -34,6 +34,7 @@ import {
   requestPromote, cancelPromote, sfLoads, publishSong, setTrackPublished,
 } from '../api.js'
 import { showAlert, askConfirm, askPrompt } from '../dialog.js'
+import Icon from '../components/Icon.vue'
 
 // Renders the converted song JSON like reference/viewer.html: a chord-diagram
 // strip, then one row per section (bar-chord grid aligned with its lyrics).
@@ -621,8 +622,8 @@ async function toggleTab() {
 }
 // Tab button tooltip: why it is disabled under transposition, else its name.
 const tabToggleTitle = computed(() => (transposeNow.value !== 0
-  ? 'Indisponible sous transposition : la transposition déplace les accords et la lecture, pas les cases de la tablature — elles resteraient dans la tonalité du fichier. Remets la transposition à 0 pour y revenir.'
-  : 'Tablature'))
+  ? 'Unavailable while transposed: transposition moves the chords and playback, not the tab frets, which would stay in the file key. Set transpose back to 0 to use it.'
+  : 'Tab'))
 function toggleTabTrack(i) {
   const sel = tabSelected.value
   tabSelected.value = sel.includes(i) ? sel.filter((x) => x !== i) : [...sel, i].sort((a, b) => a - b)
@@ -849,8 +850,8 @@ const draftTracks = computed(() => tracks.value.filter((t) => !t.published))
 const publishing = ref(false)
 async function publishSetup() {
   const n = draftTracks.value.length
-  const what = n ? n + ' piste(s) en brouillon deviennent visibles par tous, et ton' : 'Ton'
-  if (!await askConfirm(what + ' setup (mix, sync, volumes, transpose) devient le défaut du morceau. Publier ?')) return
+  const what = n ? n + ' draft track(s) become visible to everyone, and your' : 'Your'
+  if (!await askConfirm(what + ' setup (mix, sync, volumes, transpose) becomes the song default. Publish?')) return
   publishing.value = true
   try {
     if (midiDirty.value) await saveMidiMix() // publish promotes the SAVED mix
@@ -1181,7 +1182,7 @@ function tokenizeRow(row) {
         <div v-if="editChord === nm" class="annot-pop">
           <div class="annot-row">
             <label>Frets ({{ nm }})</label>
-            <input v-model="cform.frets" placeholder="x 3 2 0 1 0  (x = étouffée)" />
+            <input v-model="cform.frets" placeholder="x 3 2 0 1 0  (x = muted)" />
           </div>
           <div class="annot-row">
             <label>Start fret</label>
@@ -1205,7 +1206,7 @@ function tokenizeRow(row) {
          carrying midiErr are desktop-only): soundfont download progress on the
          first MIDI play (50MB+ takes a while on a phone) + engine errors -->
     <div class="sfnote" v-if="midiErr || (source === 'midi' && (sfLoads.length || midiBoot.stage))">
-      <span v-if="midiErr" class="sferr">⚠ {{ midiErr }}</span>
+      <span v-if="midiErr" class="sferr"><Icon name="warn" /> {{ midiErr }}</span>
       <template v-else>
         <UploadChip v-for="l in sfLoads" :key="l.id" :name="l.name" :pct="l.total ? Math.round(l.loaded / l.total * 100) : 0"
           :status="l.total ? '' : (l.loaded / 1048576).toFixed(1) + ' MB'" />
@@ -1424,15 +1425,15 @@ function tokenizeRow(row) {
       <button v-if="adm" class="dp-open" @click="defaultsOpen = true"
         title="Admin: see every user's saved mix/sync/volumes and promote one as the song default">defaults…</button>
       <button v-if="adm" class="dp-open pub" :disabled="publishing" @click="publishSetup"
-        title="Publier ce setup: les pistes en brouillon deviennent visibles par tous et TON mix/sync/volumes/transpose devient le défaut du morceau">
-        ⇧ publier<span v-if="draftTracks.length"> ({{ draftTracks.length }})</span></button>
+        title="Publish this setup: draft tracks become visible to everyone and YOUR mix/sync/volumes/transpose becomes the song default">
+        ⇧ publish<span v-if="draftTracks.length"> ({{ draftTracks.length }})</span></button>
       <template v-if="adm">
         <RouterLink v-for="u in pendingReqs" :key="u" class="dp-req" :to="{ path: '/song/' + songId, query: { as: u } }"
-          :title="u + ' propose son setup comme défaut — clique pour l\'écouter'">🎧 {{ u }}</RouterLink>
+          :title="u + ' proposes their setup as default, click to listen'">🎧 {{ u }}</RouterLink>
       </template>
       <button v-else-if="!publicToken" class="dp-open" :class="{ on: reqPending }" @click="togglePromoteRequest"
-        :title="reqPending ? 'Demande envoyée — clique pour l\'annuler' : 'Demander qu\'un admin adopte TON setup (mix/FX/sync/volumes/transpose) comme défaut du morceau'">
-        {{ reqPending ? '✓ défaut demandé' : '→ proposer comme défaut' }}</button>
+        :title="reqPending ? 'Request sent, click to cancel it' : 'Ask an admin to adopt YOUR setup (mix/FX/sync/volumes/transpose) as the song default'">
+        {{ reqPending ? '✓ default requested' : '→ propose as default' }}</button>
     </div>
     <p v-if="!hasMidi && !midiLoading" class="muted small">
       No MIDI yet — Regenerate below, or upload one with “Replace .mid”.
@@ -1549,15 +1550,15 @@ function tokenizeRow(row) {
       <button v-if="adm" class="dp-open" @click="defaultsOpen = true"
         title="Admin: see every user's saved mix/sync/volumes and promote one as the song default">defaults…</button>
       <button v-if="adm" class="dp-open pub" :disabled="publishing" @click="publishSetup"
-        title="Publier ce setup: les pistes en brouillon deviennent visibles par tous et TON mix/sync/volumes/transpose devient le défaut du morceau">
-        ⇧ publier<span v-if="draftTracks.length"> ({{ draftTracks.length }})</span></button>
+        title="Publish this setup: draft tracks become visible to everyone and YOUR mix/sync/volumes/transpose becomes the song default">
+        ⇧ publish<span v-if="draftTracks.length"> ({{ draftTracks.length }})</span></button>
       <template v-if="adm">
         <RouterLink v-for="u in pendingReqs" :key="u" class="dp-req" :to="{ path: '/song/' + songId, query: { as: u } }"
-          :title="u + ' propose son setup comme défaut — clique pour l\'écouter'">🎧 {{ u }}</RouterLink>
+          :title="u + ' proposes their setup as default, click to listen'">🎧 {{ u }}</RouterLink>
       </template>
       <button v-else-if="!publicToken" class="dp-open" :class="{ on: reqPending }" @click="togglePromoteRequest"
-        :title="reqPending ? 'Demande envoyée — clique pour l\'annuler' : 'Demander qu\'un admin adopte TON setup (mix/FX/sync/volumes/transpose) comme défaut du morceau'">
-        {{ reqPending ? '✓ défaut demandé' : '→ proposer comme défaut' }}</button>
+        :title="reqPending ? 'Request sent, click to cancel it' : 'Ask an admin to adopt YOUR setup (mix/FX/sync/volumes/transpose) as the song default'">
+        {{ reqPending ? '✓ default requested' : '→ propose as default' }}</button>
     </div>
     <div class="tpanel-body">
     <div class="tpanel-main">
@@ -1580,7 +1581,7 @@ function tokenizeRow(row) {
         <span class="muted small vpct">{{ Math.round((trackVol[t.id] ?? 1) * 100) }}%</span>
         <button class="draft" :class="{ on: !t.published, ph: t.published && !adm }"
           :disabled="!adm || !t.published" @click="unpublishTrack(t.id)"
-          :title="t.published ? 'Repasser cette piste en brouillon (invisible pour les autres)' : 'Brouillon: visible seulement par toi et les admins jusqu\'à la publication'">{{ t.published ? (adm ? 'publiée' : '') : 'brouillon' }}</button>
+          :title="t.published ? 'Turn this track back into a draft (hidden from others)' : 'Draft: only you and admins see it until it is published'">{{ t.published ? (adm ? 'published' : '') : 'draft' }}</button>
         <button class="del" @click="removeTrack(t.id)" :disabled="!canEditTrack(t)" :title="canEditTrack(t) ? 'Remove this track' : 'Only the uploader can remove this'">×</button>
       </div>
     </div>
@@ -1740,7 +1741,7 @@ function tokenizeRow(row) {
             </div>
             <div class="annot-row">
               <label>Frets</label>
-              <input v-model="form.frets" placeholder="x 3 2 0 1 0  (x = étouffée)" />
+              <input v-model="form.frets" placeholder="x 3 2 0 1 0  (x = muted)" />
             </div>
             <div class="annot-row">
               <label>Start fret</label>

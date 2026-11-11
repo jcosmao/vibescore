@@ -752,7 +752,7 @@ export function createMidi(pb) {
       let watchdog
       const stuck = new Promise((_, reject) => {
         watchdog = setTimeout(() => reject(new Error(
-          'synthé bloqué à l\'étape "' + (midiBoot.stage || 'boot') + '" (45s) — recharge la page, ou essaie un soundfont plus léger')), 45000)
+          'synth stuck at stage "' + (midiBoot.stage || 'boot') + '" (45s): reload the page, or try a lighter soundfont')), 45000)
       })
       try {
         pb.midiPlayer = await Promise.race([createMidiPlayer(midiBuf, sf2Buf, pb.actx, pb.masterIn), stuck])
@@ -875,7 +875,7 @@ export function createMidi(pb) {
     const t0 = player.currentTime
     setTimeout(() => {
       if (pb.playing.value && pb.usingMidi && pb.midiPlayer === player && Math.abs(player.currentTime - t0) < 0.05) {
-        midiErr.value = 'le synthé tourne mais ne produit rien (worklet audio muet ?) — essaie de recharger, ou reste en source Track'
+        midiErr.value = 'the synth runs but makes no sound (silent audio worklet?): try reloading, or stay on the Track source'
       }
     }, 5000)
   }
