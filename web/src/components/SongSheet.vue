@@ -534,6 +534,15 @@ onUnmounted(() => wideMq.removeEventListener('change', onWide))
 const showQuickMix = computed(() => ui.quickMix && wide.value && isCurrent.value)
 // phone: the bar shows only the essentials; this reveals the secondary controls
 const mobExtra = ref(false)
+// MIDI track volume sliders: the synth gain is a linear amplitude factor, so a
+// linear slider spent its whole upper half within -6 dB. The slider position p
+// maps to gain p^2 instead (audio taper, middle = -12 dB); saved gains are
+// unchanged, only where they sit on the slider. VOL_POS_MAX2 covers the 0..2
+// gain range of an overriding audio stem.
+const volPos = (g) => Math.sqrt(Math.max(0, g))
+const posVol = (p) => p * p
+const VOL_POS_MAX2 = Math.sqrt(2)
+const fmtDb = (g) => (g > 0.0005 ? Math.round(20 * Math.log10(g)) + ' dB' : 'off')
 // transport menus (Tempo, More): one open at a time, floating above its button
 const menu = ref('')
 const menuPos = ref({})
@@ -1432,14 +1441,14 @@ function tokenizeRow(row) {
         <span v-else class="moct"></span>
         <!-- when the channel is overridden, the volume slider drives the AUDIO stem
              (the synth channel is muted); otherwise it drives the synth gain. -->
-        <input v-if="ch.override" class="mvol" type="range" min="0" max="2" step="0.01"
-          :value="trackVol[ch.override.id] ?? 1"
-          @input="setTrackVolume(ch.override.id, Number($event.target.value))"
-          :title="'Audio volume ' + Math.round((trackVol[ch.override.id] ?? 1) * 100) + '%'" />
+        <input v-if="ch.override" class="mvol" type="range" min="0" :max="VOL_POS_MAX2" step="0.005"
+          :value="volPos(trackVol[ch.override.id] ?? 1)"
+          @input="setTrackVolume(ch.override.id, posVol(Number($event.target.value)))"
+          :title="'Audio volume ' + fmtDb(trackVol[ch.override.id] ?? 1)" />
         <!-- synth channel volume: 100% (the file's level) is the ceiling — cut
              only; use the FX Level/makeup to push a track forward -->
-        <input v-else class="mvol" type="range" min="0" max="1" step="0.01" :value="Math.min(1, ch.gain)"
-          @input="setMidiVolume(ch.g, Number($event.target.value))" :title="Math.round(Math.min(1, ch.gain) * 100) + '%'" />
+        <input v-else class="mvol" type="range" min="0" max="1" step="0.005" :value="volPos(Math.min(1, ch.gain))"
+          @input="setMidiVolume(ch.g, posVol(Number($event.target.value)))" :title="fmtDb(Math.min(1, ch.gain))" />
         <Knob :model-value="ch.pan ?? 0" @update:model-value="setMidiPan(ch.g, $event)" :min="-1" :max="1" :default="0" color="var(--deg-5)" title="Pan (L/R)" />
         <!-- all tone/FX shaping lives in the pedalboard (FX): toggle the settings row -->
         <button class="chbtn fxbtn" :class="{ on: pedalActive(ch), open: pedalOpenG === ch.g }"
@@ -1806,11 +1815,11 @@ function tokenizeRow(row) {
         <button class="chbtn" :class="{ on: ch.muted }" @click="toggleMidiMute(ch.g)" title="Mute">M</button>
         <button class="chbtn" :class="{ on: ch.solo }" @click="toggleMidiSolo(ch.g)" title="Solo">S</button>
         <span></span>
-        <input v-if="ch.override" class="qvol" type="range" min="0" max="2" step="0.01" :value="trackVol[ch.override.id] ?? 1"
-          @input="setTrackVolume(ch.override.id, Number($event.target.value))" />
-        <input v-else class="qvol" type="range" min="0" max="1" step="0.01" :value="Math.min(1, ch.gain)"
-          @input="setMidiVolume(ch.g, Number($event.target.value))" />
-        <span class="qpct">{{ Math.round((ch.override ? (trackVol[ch.override.id] ?? 1) : Math.min(1, ch.gain)) * 100) }}%</span>
+        <input v-if="ch.override" class="qvol" type="range" min="0" :max="VOL_POS_MAX2" step="0.005" :value="volPos(trackVol[ch.override.id] ?? 1)"
+          @input="setTrackVolume(ch.override.id, posVol(Number($event.target.value)))" />
+        <input v-else class="qvol" type="range" min="0" max="1" step="0.005" :value="volPos(Math.min(1, ch.gain))"
+          @input="setMidiVolume(ch.g, posVol(Number($event.target.value)))" />
+        <span class="qpct">{{ fmtDb(ch.override ? (trackVol[ch.override.id] ?? 1) : Math.min(1, ch.gain)) }}</span>
       </div>
       <span v-if="!midiChannels.length" class="muted small">Press Play to load the MIDI tracks</span>
     </template>
