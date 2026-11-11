@@ -16,6 +16,7 @@ import PlayButton from './transport/PlayButton.vue'
 import IconToggle from './transport/IconToggle.vue'
 import TimeReadout from './transport/TimeReadout.vue'
 import QueueButton from './QueueButton.vue'
+import { volPos, posVol, VOL_POS_MAX2, fmtDb } from '../playback/utils.js'
 
 const {
   playing, source, loading, midiLoading, metronome, countIn,
@@ -115,8 +116,8 @@ const songLink = computed(() => {
           <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" /><path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
         </svg>
       </button>
-      <input class="mrvol" type="range" min="0" max="2" step="0.01" :value="songVol"
-        @input="setSongVol(Number($event.target.value))" :title="'Master volume ' + Math.round(songVol * 100) + '%'" />
+      <input class="mrvol" type="range" min="0" :max="VOL_POS_MAX2" step="0.005" :value="volPos(songVol)"
+        @input="setSongVol(posVol(Number($event.target.value)))" :title="'Master volume ' + fmtDb(songVol)" />
       <!-- plain progress/seek — no section markers here, that's the song view's job -->
       <input class="mrseek" type="range" min="0" :max="songDur || 0" step="0.1" :value="songCur"
         :disabled="!(songDur > 0)" @input="seekSong(Number($event.target.value))" title="Seek" />

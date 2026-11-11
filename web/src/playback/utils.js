@@ -105,3 +105,13 @@ export function normPedal(cfg) {
 }
 
 export const SECTION_PALETTE = ['#e2555a', '#3b82f6', '#10b981', '#f59e0b', '#a855f7', '#06b6d4', '#ec4899', '#84cc16']
+
+// Volume sliders. Every gain in the app (synth channel, stem, master) is a
+// linear amplitude factor, so a linear slider spent its upper half within -6 dB.
+// The slider position p maps to gain p^2 instead (audio taper, middle = -12 dB);
+// stored gains are unchanged, only where they sit on the slider. VOL_POS_MAX2 is
+// the slider end for a 0..2 gain range.
+export const volPos = (g) => Math.sqrt(Math.max(0, g))
+export const posVol = (p) => p * p
+export const VOL_POS_MAX2 = Math.sqrt(2)
+export const fmtDb = (g) => (g > 0.0005 ? Math.round(20 * Math.log10(g)) + ' dB' : 'off')

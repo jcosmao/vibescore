@@ -27,7 +27,7 @@ import { chordShape, transposeSong } from '../chordlib.js'
 import { tuningLabel } from '../tuning.js'
 import { usePlayer, player, keyOf, playSong } from '../player.js'
 import { ui, toggleQuickMix } from '../ui.js'
-import { SECTION_PALETTE } from '../playback/utils.js'
+import { SECTION_PALETTE, volPos, posVol, VOL_POS_MAX2, fmtDb } from '../playback/utils.js'
 import { auth } from '../auth.js'
 import {
   putAnnotation, deleteAnnotation, putChordOverride, deleteChordOverride, fetchTab, getPublicTab,
@@ -534,15 +534,6 @@ onUnmounted(() => wideMq.removeEventListener('change', onWide))
 const showQuickMix = computed(() => ui.quickMix && wide.value && isCurrent.value)
 // phone: the bar shows only the essentials; this reveals the secondary controls
 const mobExtra = ref(false)
-// MIDI track volume sliders: the synth gain is a linear amplitude factor, so a
-// linear slider spent its whole upper half within -6 dB. The slider position p
-// maps to gain p^2 instead (audio taper, middle = -12 dB); saved gains are
-// unchanged, only where they sit on the slider. VOL_POS_MAX2 covers the 0..2
-// gain range of an overriding audio stem.
-const volPos = (g) => Math.sqrt(Math.max(0, g))
-const posVol = (p) => p * p
-const VOL_POS_MAX2 = Math.sqrt(2)
-const fmtDb = (g) => (g > 0.0005 ? Math.round(20 * Math.log10(g)) + ' dB' : 'off')
 // transport menus (Tempo, More): one open at a time, floating above its button
 const menu = ref('')
 const menuPos = ref({})
@@ -1282,8 +1273,8 @@ function tokenizeRow(row) {
           <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" /><path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
         </svg>
       </button>
-      <input class="mrvol" type="range" min="0" max="2" step="0.01" :value="songVol"
-        @input="setSongVol(Number($event.target.value))" :title="'Master volume ' + Math.round(songVol * 100) + '%'" />
+      <input class="mrvol" type="range" min="0" :max="VOL_POS_MAX2" step="0.005" :value="volPos(songVol)"
+        @input="setSongVol(posVol(Number($event.target.value)))" :title="'Master volume ' + fmtDb(songVol)" />
     </span>
     <span class="vsep"></span>
     <button class="tempochip" :class="{ on: menu === 'tempo' }" @click="toggleMenu('tempo', $event)" title="Tempo, snapshots, count-in, click">
@@ -1549,8 +1540,8 @@ function tokenizeRow(row) {
           v-focus placeholder="Track" />
         <span v-else class="pill" :style="{ background: stemColor(i) }"
           @click="startEditStem(t.id)" :title="canEditTrack(t) ? 'Click to rename' : (t.added_by ? 'Uploaded by ' + t.added_by : trackName[t.id])">{{ trackName[t.id] || 'Track' }}<span v-if="isOverrideTid(t.id)" class="ovr-hint" title="Also replaces a MIDI channel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="1.5" /><line x1="9" y1="5" x2="9" y2="13" /><line x1="15" y1="5" x2="15" y2="13" /></svg></span></span>
-        <input class="stem-vol" type="range" min="0" max="1" step="0.01" :value="trackVol[t.id]" @input="setTrackVolume(t.id, Number($event.target.value))" :title="Math.round((trackVol[t.id] ?? 1) * 100) + '%'" />
-        <span class="muted small vpct">{{ Math.round((trackVol[t.id] ?? 1) * 100) }}%</span>
+        <input class="stem-vol" type="range" min="0" max="1" step="0.005" :value="volPos(trackVol[t.id] ?? 1)" @input="setTrackVolume(t.id, posVol(Number($event.target.value)))" :title="fmtDb(trackVol[t.id] ?? 1)" />
+        <span class="muted small vpct">{{ fmtDb(trackVol[t.id] ?? 1) }}</span>
         <button class="draft" :class="{ on: !t.published, ph: t.published && !adm }"
           :disabled="!adm || !t.published" @click="unpublishTrack(t.id)"
           :title="t.published ? 'Turn this track back into a draft (hidden from others)' : 'Draft: only you and admins see it until it is published'">{{ t.published ? (adm ? 'published' : '') : 'draft' }}</button>
@@ -1830,9 +1821,9 @@ function tokenizeRow(row) {
         <button class="chbtn" :class="{ on: trackMuted[t.id] }" @click="toggleTrackMuted(t.id)" title="Mute">M</button>
         <button class="chbtn" :class="{ on: trackSolo[t.id] }" @click="toggleTrackSolo(t.id)" title="Solo">S</button>
         <span></span>
-        <input class="qvol" type="range" min="0" max="1" step="0.01" :value="trackVol[t.id] ?? 1"
-          @input="setTrackVolume(t.id, Number($event.target.value))" />
-        <span class="qpct">{{ Math.round((trackVol[t.id] ?? 1) * 100) }}%</span>
+        <input class="qvol" type="range" min="0" max="1" step="0.005" :value="volPos(trackVol[t.id] ?? 1)"
+          @input="setTrackVolume(t.id, posVol(Number($event.target.value)))" />
+        <span class="qpct">{{ fmtDb(trackVol[t.id] ?? 1) }}</span>
       </div>
     </template>
   </aside>
@@ -2347,7 +2338,7 @@ h3 {
 .cfgpanel .mixer { display: flex; flex-direction: column; gap: 4px; max-width: 520px; }
 .cfgpanel .stem {
   display: grid; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 6px;
-  grid-template-columns: 18px 24px 24px 36px 110px 1fr 38px 62px 22px;
+  grid-template-columns: 18px 24px 24px 36px 110px 1fr 48px 62px 22px;
 }
 .cfgpanel .stem.drop { outline: 1px dashed var(--accent); outline-offset: -1px; }
 .cfgpanel .stem .grip { cursor: grab; color: var(--muted); user-select: none; font-size: 13px; text-align: center; }
