@@ -215,10 +215,15 @@ async function rejectPreview() {
     previewBusy.value = false
   }
 }
+// opened from a direct link or bookmark: no in-app page to go back to
+function goBack() {
+  if (window.history.state && window.history.state.back) router.back()
+  else router.push('/')
+}
 </script>
 
 <template>
-  <a class="back muted" href="#" @click.prevent="router.back()">‹ Back</a>
+  <a class="back muted" href="#" @click.prevent="goBack">‹ Back</a>
   <div v-if="loading" class="state">Converting song…</div>
   <div v-else-if="error" class="state">⚠ {{ error }}</div>
   <template v-else-if="song">

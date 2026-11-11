@@ -3,7 +3,7 @@ import { ref, reactive, watch, onMounted, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { searchSongs, getFacets, setStar, setSongTags, uploadSong } from '../api.js'
 import { auth } from '../auth.js'
-import { player } from '../player.js'
+import { player, usePlayer } from '../player.js'
 
 const router = useRouter()
 const route = useRoute()
@@ -124,6 +124,15 @@ function addTag(song, name) {
 function removeTag(song, tag) {
   saveTags(song, (song.tags || []).filter((t) => t !== tag))
 }
+
+// arrow shown next to the column the list is sorted by
+function sortMark(col) {
+  if (filters.sort === col) return '\u2191'
+  if (filters.sort === col + ' desc') return '\u2193'
+  return ''
+}
+const pb = usePlayer()
+const isCurrent = (song) => String(song.id) === String(player.currentSongId)
 
 function setSort(col) {
   filters.sort = filters.sort === col ? col + ' desc' : col
@@ -273,12 +282,12 @@ const pageInfo = () => {
   <div class="results">
     <div class="row head">
       <span class="star-col"></span>
-      <span class="col-title" @click="setSort('title')" style="cursor:pointer">Title</span>
-      <span class="col-artist" @click="setSort('artist')" style="cursor:pointer">Artist</span>
+      <span class="col-title sortable" @click="setSort('title')">Title <span class="sort-mark">{{ sortMark('title') }}</span></span>
+      <span class="col-artist sortable" @click="setSort('artist')">Artist <span class="sort-mark">{{ sortMark('artist') }}</span></span>
       <span class="col-backing" title="Backing track">Backing</span>
       <span class="col-type">Type</span>
       <span class="col-key">Key</span>
-      <span class="num col-tempo" @click="setSort('tempo')" style="cursor:pointer">Tempo</span>
+      <span class="num col-tempo sortable" @click="setSort('tempo')"><span class="sort-mark">{{ sortMark('tempo') }}</span> Tempo</span>
       <span class="num col-time">Time</span>
       <span class="col-tags">Tags</span>
     </div>
@@ -286,7 +295,7 @@ const pageInfo = () => {
     <div v-else-if="!result.songs.length" class="state">
       {{ starredOnly ? 'No starred songs yet.' : 'No results.' }}
     </div>
-    <div v-for="song in result.songs" :key="song.id" class="row" @click="open(song)">
+    <div v-for="song in result.songs" :key="song.id" class="row" :class="{ current: isCurrent(song) }" @click="open(song)">
       <!-- starred is PERSONAL: every authenticated user (read-only too) keeps their own list -->
       <span
         class="star-col star"
@@ -294,7 +303,8 @@ const pageInfo = () => {
         @click.stop="toggleStar(song)"
         :title="song.starred ? 'Remove from your starred songs' : 'Add to your starred songs'"
       >{{ song.starred ? '★' : '☆' }}</span>
-      <span class="title ellipsis col-title">{{ song.title }}</span>
+      <span class="title ellipsis col-title"><span v-if="isCurrent(song)" class="np-eq" :class="{ on: pb.playing.value }"
+        :title="pb.playing.value ? 'Playing' : 'Loaded in the player'"><i></i><i></i><i></i></span>{{ song.title }}</span>
       <span class="ellipsis muted col-artist">{{ song.artist || '—' }}</span>
       <span
         class="col-backing"
