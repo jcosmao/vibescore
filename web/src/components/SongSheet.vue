@@ -535,6 +535,10 @@ onUnmounted(() => wideMq.removeEventListener('change', onWide))
 const showQuickMix = computed(() => ui.quickMix && wide.value && isCurrent.value)
 // phone: the bar shows only the essentials; this reveals the secondary controls
 const mobExtra = ref(false)
+// transport menus, shown as strips above the bar
+const tempoOpen = ref(false)
+const moreOpen = ref(false)
+const activeTabName = computed(() => (tabs.value.find((t) => t.id === activeVariant.value) || {}).name || '')
 const eqOpen = ref(false)
 const tabData = ref(null)
 const tabSelected = ref([])   // indices of tracks shown on the staff (multi-select)
@@ -1222,6 +1226,32 @@ function tokenizeRow(row) {
         <UploadChip v-if="midiBoot.stage && !sfLoads.length" name="synth" :status="midiBoot.stage + '...'" />
       </template>
     </div>
+    <!-- top row: tempo (menu), metronome, loop | view | source + mixer -->
+    <button class="tempochip" :class="{ on: tempoOpen }" @click="tempoOpen = !tempoOpen" title="Tempo, snapshots, count-in">
+      <b>{{ tempo }}</b><span class="tc-unit">BPM</span><span class="tc-snap">{{ activeTabName }}</span><span class="tc-caret">&#9662;</span>
+    </button>
+    <IconToggle :on="metronome" title="Metronome (M)" @click="metronome = !metronome">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8 21h8l-2.2-15.5A1.5 1.5 0 0 0 12.3 4h-.6a1.5 1.5 0 0 0-1.5 1.5L8 21Z" /><path d="M6.5 16h11" /><path d="m12 14 4-7" />
+      </svg>
+    </IconToggle>
+    <IconToggle :on="hasLoop" :disabled="loopEnd <= loopStart" title="Loop selected bars (drag across bars to select)" @click="toggleLoop">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14" /><path d="m7 22-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" />
+      </svg>
+    </IconToggle>
+    <span class="muted" v-if="hasLoop">Loop: bar {{ loopStart }}–{{ loopEnd }} <button class="linkbtn" @click="clearLoop" title="Clear loop">clear</button></span>
+    <span class="vsep"></span>
+    <span v-if="meta.has_tab" class="segtoggle seg-view" title="View">
+      <button :class="{ on: !tabMode }" @click="tabMode && toggleTab()">♪ Chords</button>
+      <button :class="{ on: tabMode }" :disabled="transposeNow !== 0" :title="tabToggleTitle"
+        @click="!tabMode && transposeNow === 0 && toggleTab()">
+        <svg class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="3" y1="7" x2="21" y2="7" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="17" x2="21" y2="17" />
+          <circle cx="9" cy="7" r="1.7" fill="currentColor" stroke="none" /><circle cx="15" cy="12" r="1.7" fill="currentColor" stroke="none" />
+        </svg> Tab</button>
+    </span>
+    <span class="vsep"></span>
     <!-- top row, section 1: source + its settings. With no backing track yet,
          Track opens the upload picker; later uploads go through the gear panel. -->
     <span class="segtoggle seg-src" title="Playback source">
@@ -1253,72 +1283,11 @@ function tokenizeRow(row) {
     <!-- upload / server-side processing (multitrack split) in progress -->
     <UploadChip v-if="upload.active" :name="upload.name" :pct="upload.pct" :phase="upload.phase"
       :idx="upload.idx" :count="upload.count" />
-    <span class="vsep"></span>
-    <span v-if="meta.has_tab" class="segtoggle seg-view" title="View">
-      <button :class="{ on: !tabMode }" @click="tabMode && toggleTab()">♪ Chords</button>
-      <button :class="{ on: tabMode }" :disabled="transposeNow !== 0" :title="tabToggleTitle"
-        @click="!tabMode && transposeNow === 0 && toggleTab()">
-        <svg class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-          <line x1="3" y1="7" x2="21" y2="7" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="17" x2="21" y2="17" />
-          <circle cx="9" cy="7" r="1.7" fill="currentColor" stroke="none" /><circle cx="15" cy="12" r="1.7" fill="currentColor" stroke="none" />
-        </svg> Tab</button>
-    </span>
-    <!-- chord grid source: as written in the file vs inferred from the notes -->
-    <span class="segtoggle" v-if="hasInferredAlt" title="Chord grid source">
-      <button :class="{ on: chordsMode === 'gp' }" @click="chordsMode = 'gp'"
-        title="Chords exactly as written in the file">GP</button>
-      <button :class="{ on: chordsMode === 'auto' }" @click="chordsMode = 'auto'"
-        title="Unmarked bars take the harmony inferred from the played notes">auto</button>
-    </span>
-    <span class="vsep" v-if="meta.has_tab || hasInferredAlt"></span>
-    <!-- top row, section 3: everything tempo — count-in, metronome, bpm, snapshots -->
-    <span class="temposec">
-      <IconToggle :on="metronome" title="Metronome" @click="metronome = !metronome">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M8 21h8l-2.2-15.5A1.5 1.5 0 0 0 12.3 4h-.6a1.5 1.5 0 0 0-1.5 1.5L8 21Z" /><path d="M6.5 16h11" /><path d="m12 14 4-7" />
-        </svg>
-      </IconToggle>
-      <TempoStepper v-model:tempo="tempo" :base="tempoBase" />
-      <!-- transposition: same shape as the tempo stepper, right beside it -->
-      <span class="tpsec" :class="{ on: transposeNow !== 0 }">
-        <button class="tpbtn" :disabled="!cw" @click="shiftTranspose(-1)" title="Transpose down a semitone">−</button>
-        <span class="tpval" :title="transposeNow ? 'Click to reset' : 'Transposition (semitones)'"
-          @click="transposeNow && emit('transpose', 0)">
-          <span class="tplbl">key</span>{{ transposeNow > 0 ? '+' + transposeNow : transposeNow }}
-        </span>
-        <button class="tpbtn" :disabled="!cw" @click="shiftTranspose(1)" title="Transpose up a semitone">+</button>
-      </span>
-      <!-- global, pitch-preserving speed presets. Original = 1×. -->
-      <span class="tempotabs">
-        <button v-for="(t, ti) in tabs" :key="t.id" class="ttab" :class="{ on: activeVariant === t.id }"
-          :style="{ '--c': variantColor(ti) }"
-          @click="selectVariant(t.id)" :title="`${Math.round(t.speed * 100)}% (pitch preserved)`">
-          {{ t.name }}
-          <span v-if="t.id !== 'original' && activeVariant === t.id" class="tdel"
-            @click.stop="removeVariant(t.id)" :class="{ disabled: !cw }" title="Delete snapshot">×</span>
-        </button>
-        <button class="ttab add" @click="newVariant" :disabled="!cw" title="Save current tempo as a snapshot">+</button>
-      </span>
-      <!-- phone only: the snapshot tabs don't fit, a native picker does -->
-      <select v-if="tabs.length > 1" class="tempopick" :value="activeVariant"
-        @change="selectVariant($event.target.value)" title="Tempo snapshot">
-        <option v-for="t in tabs" :key="t.id" :value="t.id">{{ t.name }}</option>
-      </select>
-    </span>
-    <span class="muted" v-if="hasLoop">Loop: bar {{ loopStart }}–{{ loopEnd }} <button class="linkbtn" @click="clearLoop" title="Clear loop">clear</button></span>
     <span class="spacer" />
-    <!-- phone only: reveals the secondary controls (transport extras, metronome,
-         mute, mixer…) so the bar can stay at the essentials by default -->
-    <IconToggle class="morebtn" :on="mobExtra" title="More controls" @click="mobExtra = !mobExtra">
+    <QueueButton />
+    <IconToggle class="morectl" :on="moreOpen" title="More: transpose, chord grid, auto-scroll, EQ, shortcuts" @click="moreOpen = !moreOpen">
       <svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
         <circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" />
-      </svg>
-    </IconToggle>
-    <QueueButton />
-    <IconToggle class="help"
-      title="Shortcuts&#10;Space  play / pause&#10;← →   bar&#10;↑ ↓   section&#10;Home  start&#10;M     metronome">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="9" /><path d="M9.5 9.2a2.6 2.6 0 1 1 3.6 2.4c-.9.5-1.1 1-1.1 1.9" /><circle cx="12" cy="17" r="0.6" fill="currentColor" />
       </svg>
     </IconToggle>
     <!-- second line: transport (back/play/stop) · follow (scroll/loop) · volume + seek + timecode -->
@@ -1337,33 +1306,8 @@ function tokenizeRow(row) {
           </svg>
         </IconToggle>
       </span>
-      <span class="vsep"></span>
-      <span class="mrgroup">
-        <IconToggle :on="countIn" title="Count-in (one bar of drum clicks before play)" @click="countIn = !countIn">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="13" r="8" /><path d="M12 13V9" /><path d="M9 2h6" />
-          </svg>
-        </IconToggle>
-        <IconToggle :on="autoscroll" title="Auto-scroll" @click="autoscroll = !autoscroll">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="12" y1="4" x2="12" y2="20" /><polyline points="8 8 12 4 16 8" /><polyline points="8 16 12 20 16 16" />
-          </svg>
-        </IconToggle>
-        <IconToggle :on="hasLoop" :disabled="loopEnd <= loopStart" title="Loop selected bars (drag across bars to select)" @click="toggleLoop">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14" /><path d="m7 22-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" />
-          </svg>
-        </IconToggle>
-      </span>
-      <span class="vsep"></span>
-      <span class="mrgroup eqg">
-        <IconToggle :on="eqOpen" :class="{ eqlive: masterEq.on }" title="Master EQ" @click="eqOpen = !eqOpen">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" /><line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" /><line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" /><line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" />
-          </svg>
-        </IconToggle>
-      </span>
-      <span class="vsep"></span>
+      <!-- current bar.beat + elapsed / total, right after the transport -->
+      <TimeReadout big><b class="tc-bar">{{ currentBar || startBar || 1 }}<span class="tc-beat">.{{ beatNow }}</span></b><span class="tc-time">{{ songCurText }}</span><span class="tc-dur">/ {{ songDurText }}</span></TimeReadout>
       <div class="mr-play">
         <button class="mrbtn" :class="{ on: songMuted }" @click="toggleSongMuted"
           :title="songMuted ? 'Unmute' : 'Mute'" aria-label="Mute">
@@ -1384,8 +1328,6 @@ function tokenizeRow(row) {
           @seek="seekSong" @range="loopFromRange" @jump="(m) => jumpTo(m.bar)" />
         <input v-else class="mrseek" type="range" min="0" max="0" value="0" disabled title="Seek" />
       </div>
-      <!-- transport readout: current bar + elapsed / total, right of the seek bar -->
-      <TimeReadout big><b class="tc-bar">{{ currentBar || startBar || 1 }}<span class="tc-beat">.{{ beatNow }}</span></b><span class="tc-time">{{ songCurText }}</span><span class="tc-dur">/ {{ songDurText }}</span></TimeReadout>
     </div>
 
     <!-- rows docked ABOVE the bar (column-reverse): tab track picker + metronome -->
@@ -1393,6 +1335,49 @@ function tokenizeRow(row) {
     <TabTrackStrip v-if="tabMode && tabData && tabData.tracks"
       :tracks="tabData.tracks" :selected="tabSelected" :color-of="tabColor"
       :tuning-notice="tuningNotice" :loading="tabLoading" :error="tabErr" @toggle="toggleTabTrack" />
+    <!-- Tempo menu: bpm, snapshots (tempo map), count-in -->
+    <div class="secstrip menustrip" v-if="tempoOpen">
+      <span class="mrlabel muted small">Tempo</span>
+      <TempoStepper v-model:tempo="tempo" :base="tempoBase" />
+      <!-- global, pitch-preserving speed presets. Original = 1×. -->
+      <span class="tempotabs">
+        <button v-for="(t, ti) in tabs" :key="t.id" class="ttab" :class="{ on: activeVariant === t.id }"
+          :style="{ '--c': variantColor(ti) }"
+          @click="selectVariant(t.id)" :title="`${Math.round(t.speed * 100)}% (pitch preserved)`">
+          {{ t.name }}
+          <span v-if="t.id !== 'original' && activeVariant === t.id" class="tdel"
+            @click.stop="removeVariant(t.id)" :class="{ disabled: !cw }" title="Delete snapshot">×</span>
+        </button>
+        <button class="ttab add" @click="newVariant" :disabled="!cw" title="Save current tempo as a snapshot">+</button>
+      </span>
+      <!-- phone only: the snapshot tabs don't fit, a native picker does -->
+      <select v-if="tabs.length > 1" class="tempopick" :value="activeVariant"
+        @change="selectVariant($event.target.value)" title="Tempo snapshot">
+        <option v-for="t in tabs" :key="t.id" :value="t.id">{{ t.name }}</option>
+      </select>
+      <label class="mitem"><input type="checkbox" v-model="countIn" /> Count-in (one bar)</label>
+    </div>
+    <!-- More menu: transpose, chord grid source, auto-scroll, master EQ, shortcuts -->
+    <div class="secstrip menustrip" v-if="moreOpen">
+      <span class="mrlabel muted small">Transpose</span>
+      <span class="tpsec" :class="{ on: transposeNow !== 0 }">
+        <button class="tpbtn" :disabled="!cw" @click="shiftTranspose(-1)" title="Transpose down a semitone">−</button>
+        <span class="tpval" :title="transposeNow ? 'Click to reset' : 'Transposition (semitones)'"
+          @click="transposeNow && emit('transpose', 0)">
+          <span class="tplbl">key</span>{{ transposeNow > 0 ? '+' + transposeNow : transposeNow }}
+        </span>
+        <button class="tpbtn" :disabled="!cw" @click="shiftTranspose(1)" title="Transpose up a semitone">+</button>
+      </span>
+      <span class="segtoggle" v-if="hasInferredAlt" title="Chord grid source">
+        <button :class="{ on: chordsMode === 'gp' }" @click="chordsMode = 'gp'"
+          title="Chords exactly as written in the file">GP</button>
+        <button :class="{ on: chordsMode === 'auto' }" @click="chordsMode = 'auto'"
+          title="Unmarked bars take the harmony inferred from the played notes">auto</button>
+      </span>
+      <label class="mitem"><input type="checkbox" v-model="autoscroll" /> Auto-scroll</label>
+      <label class="mitem"><input type="checkbox" v-model="eqOpen" /> Master EQ</label>
+      <button class="linkbtn" @click="ui.helpOpen = true">Keyboard shortcuts (?)</button>
+    </div>
     <div class="secstrip metrorow" v-if="metronome">
       <span class="mrlabel muted small">Metronome</span>
       <MetronomeSettings v-model:vol="metroVol" :clicks="clicks" @cycle="cycleClick" />
@@ -2247,10 +2232,17 @@ h3 {
 .masterrow .mrgroup { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .masterrow .transportg { gap: 8px; }
 /* tempo section on the top row: metronome + bpm stepper + snapshots */
-.playbar .temposec { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-.playbar .temposec .tempotabs { flex-wrap: nowrap; min-width: 0; overflow-x: auto; }
-.playbar .temposec .ttab { flex: none; }
-.playbar .tempopick { display: none; max-width: 110px; padding: 4px 6px; font: inherit; font-size: 12px; background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 7px; }
+.playbar .tempochip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; font-size: 13px;
+  border-radius: 8px; color: var(--fg); }
+.playbar .tempochip.on { border-color: var(--accent); background: var(--active-bg); }
+.playbar .tempochip b { font-family: var(--mono); }
+.playbar .tempochip .tc-unit, .playbar .tempochip .tc-caret { color: var(--muted); font-size: 11px; }
+.playbar .tempochip .tc-snap { color: var(--accent); font-size: 12px; }
+/* Tempo / More menus: strips docked above the bar */
+.menustrip { flex-wrap: wrap; gap: 10px 14px; }
+.menustrip .tempotabs { flex-wrap: wrap; }
+.menustrip .mitem { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--fg); cursor: pointer; }
+.menustrip .tempopick { display: none; max-width: 140px; padding: 4px 6px; font: inherit; font-size: 12px; background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 7px; }
 /* segmented MIDI|Track and Chords|Tab toggle (the view toggle also sits in the
    "Play this song" bar, to read the tab without playing) */
 .playbar .segtoggle, .playthis-bar .segtoggle { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
@@ -2264,12 +2256,9 @@ h3 {
 .playbar .segtoggle button:not(.on):not(:disabled):hover, .playthis-bar .segtoggle button:not(.on):not(:disabled):hover { background: var(--border); }
 /* the track picker under the "Play this song" bar: a card of its own, not docked */
 .readstrip { border: 1px solid var(--border); border-radius: 8px; margin: -4px 0 12px; }
-.playbar .help { margin-left: 2px; }
 .playbar .savemix { padding: 4px 10px; font-size: 12px; border-radius: 7px; color: var(--muted); }
 .playbar .savemix.dirty { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
 .playbar label { display: flex; align-items: center; gap: 5px; }
-/* the ⋯ more button is phone-only (see the @media block) */
-.playbar .morebtn { display: none; }
 
 /* config panels (synth / metronome / backing track) */
 .cfgpanel {
@@ -2537,15 +2526,12 @@ h3 {
   .playbar .muted { display: none; }   /* loop info text */
   .playbar .spacer { display: none; }
   .playbar .vsep { display: none; }
-  .playbar .help { display: none; }
-  .playbar .temposec { gap: 5px; }
-  .playbar .tempopick { display: inline-block; }
+  .menustrip .tempopick { display: inline-block; }
   .playbar .segtoggle button { padding: 4px 8px; }
-  .playbar .segtoggle:not(.seg-src),   /* chords/tab + GP/auto views */
-  .playbar .temposec .tempotabs,       /* speed snapshot tabs (a select replaces them) */
-  .playbar .morebtn,
+  .playbar .tempochip .tc-snap, .playbar .tempochip .tc-unit { display: none; }
+  .playbar .segtoggle:not(.seg-src),   /* chords/tab view */
+  .menustrip .tempotabs,               /* speed snapshot tabs (a select replaces them) */
   .playbar .queue-wrap,
-  .masterrow .mrgroup:not(.transportg):not(.eqg),/* count-in · autoscroll · loop */
   .masterrow .mrbtn,                   /* mute */
   .masterrow .mrvol { display: none; }
   /* the gear opens the compact track list, not the desktop mixer */

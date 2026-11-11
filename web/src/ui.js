@@ -4,7 +4,7 @@ import { getFacets } from './api.js'
 // App shell state: sidebar expanded or collapsed to an icon rail (persisted),
 // and the phone drawer (the sidebar slid over the page).
 const SKEY = 'vibescore.sidebar'
-export const ui = reactive({ sidebarOpen: localStorage.getItem(SKEY) !== 'rail', drawer: false })
+export const ui = reactive({ sidebarOpen: localStorage.getItem(SKEY) !== 'rail', drawer: false, helpOpen: false })
 // Quick mix: right sidebar on the current song's page (mute / solo / volume).
 ui.quickMix = localStorage.getItem('quickMix') === '1'
 export function toggleQuickMix() {

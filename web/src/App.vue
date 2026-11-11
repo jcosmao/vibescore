@@ -27,8 +27,6 @@ onMounted(() => { if (!onShare) loadAuth() })
 onMounted(() => { if (!onShare) prefetchSoundfont() })
 onMounted(() => { if (!onShare) loadFacets() })
 
-const helpOpen = ref(false)
-
 // Theme (persisted). Default dark.
 const theme = ref(localStorage.getItem('theme') || 'dark')
 function applyTheme() { document.documentElement.setAttribute('data-theme', theme.value) }
@@ -147,7 +145,7 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
 
     <main :class="{ 'has-playerbar': showPlayerBar }">
       <div v-if="!isShare" class="topbar">
-        <button class="ico" :class="{ on: helpOpen }" @click="helpOpen = !helpOpen" title="Keyboard shortcuts (?)">
+        <button class="ico" :class="{ on: ui.helpOpen }" @click="ui.helpOpen = !ui.helpOpen" title="Keyboard shortcuts (?)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <rect x="2" y="6" width="20" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" />
           </svg>
@@ -178,7 +176,7 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
     </nav>
   </div>
   <AppDialog />
-  <ShortcutHelp v-if="!isShare" v-model="helpOpen" />
+  <ShortcutHelp v-if="!isShare" v-model="ui.helpOpen" />
 </template>
 
 <style scoped>
