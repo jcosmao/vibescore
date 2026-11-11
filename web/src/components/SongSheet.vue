@@ -1981,7 +1981,7 @@ function tokenizeRow(row) {
   /* minimal wrapper: a few px of padding is the only frame; the tiles carry the
      colour. Highlight states (playing/loop/annotated) show as a thin ring. */
   padding: 2px;
-  min-height: 50px;
+  min-height: 60px;
   background: transparent;
   border-radius: 8px;
 }
@@ -1995,11 +1995,14 @@ function tokenizeRow(row) {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  font-size: 17px;
-  font-weight: 800;
+  gap: 4px;
+  /* chord names in a condensed face, regular weight: long names (C#m7b5/G)
+     still fit a narrow cell */
+  font-family: 'Roboto Condensed Variable', 'Inter Variable', sans-serif;
+  font-size: 20px;
+  font-weight: 500;
   line-height: 1;
-  padding: 6px 5px;
+  padding: 6px 4px;
   border-radius: 6px;
   white-space: nowrap;
   cursor: default;
@@ -2016,9 +2019,8 @@ function tokenizeRow(row) {
 }
 /* multiple chords in a bar: shrink to fit the proportional cells, drop degree */
 .chip.multi {
-  font-size: 13px;
-  font-weight: 700;
-  padding: 4px 3px;
+  font-size: 16px;
+  padding: 4px 2px;
   min-width: 0;
   box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.18);
 }
@@ -2026,7 +2028,7 @@ function tokenizeRow(row) {
    now marks it, and a red ring inside the already-red-outlined bar was one
    marker too many. The bar outline still says which bar is playing. */
 /* clip the name only (not the chip) so the hover popover can still escape */
-.chip.multi .chip-name {
+.chip .chip-name {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2574,6 +2576,8 @@ h3 {
   .ctlrow .posbox { padding: 2px 8px; }
   .ctlrow .posbox b { font-size: 14px; }
   .ctlrow .posbox small { display: none; }
+  .chip { font-size: 17px; }
+  .chip.multi { font-size: 14px; }
 
   /* Chord grid takes the whole width. The desktop layout splits the row between
      the grid and the lyrics with a draggable splitter, so the grid carries

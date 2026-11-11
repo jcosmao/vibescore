@@ -8,6 +8,7 @@ import ConfigView from './views/ConfigView.vue'
 import '@fontsource-variable/inter'
 import '@fontsource-variable/space-grotesk'
 import '@fontsource-variable/jetbrains-mono'
+import '@fontsource-variable/roboto-condensed'
 import './style.css'
 
 const router = createRouter({
