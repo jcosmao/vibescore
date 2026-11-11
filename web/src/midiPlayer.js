@@ -583,6 +583,9 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     // tick -> seconds on the file's own timeline (accounts for tempo changes).
     ticksToSeconds(ticks) { return mid.midiTicksToSeconds(ticks) },
     get duration() { return seq.duration || mid.duration || 0 },
+    // Waveform-like 0..1 envelope of the song for the seek bar when there is no
+    // audio to draw (pure MIDI), n buckets over the file's own timeline.
+    noteEnvelope(n) { return noteEnvelope(mid, n) },
     // Authoritative playback time (audio-clock based). Use for sync/warp/loop
     // logic that must line up with the MP3 overrides.
     get currentTime() { return seq.currentTime },
@@ -819,4 +822,53 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       }
     },
   }
+}
+
+// Seek-bar envelope from the notes themselves: 60% attacks (squared velocity of
+// each note-on) + 40% held notes (velocities sounding in the bucket), drums
+// counted half, lightly smoothed, then contrast-stretched between the 5th and
+// 98th percentile with a small floor so quiet passages still show a bar.
+function noteEnvelope(mid, n) {
+  const dur = mid.duration || 0
+  if (!(dur > 0) || !(n > 0)) return []
+  const ons = new Float32Array(n)
+  const held = new Float32Array(n)
+  const bucket = (t) => Math.min(n - 1, Math.max(0, Math.floor((t / dur) * n)))
+  for (const track of mid.tracks) {
+    const open = new Map() // channel*128+note -> [start seconds, velocity]
+    for (const e of track.events) {
+      const type = e.statusByte & 0xf0
+      if (type !== 0x90 && type !== 0x80) continue
+      const ch = e.statusByte & 0x0f
+      const key = ch * 128 + e.data[0]
+      const t = mid.midiTicksToSeconds(e.ticks)
+      const w = ch === 9 ? 0.5 : 1
+      if (type === 0x90 && e.data[1] > 0) {
+        const v = e.data[1] / 127
+        ons[bucket(t)] += v * v * w
+        open.set(key, [t, v])
+      } else if (open.has(key)) {
+        const [t0, v] = open.get(key)
+        open.delete(key)
+        const a = bucket(t0)
+        const b = Math.max(a + 1, Math.floor((t / dur) * n))
+        for (let i = a; i < Math.min(b, n); i++) held[i] += v * w
+      }
+    }
+  }
+  let mo = 0, mh = 0
+  for (let i = 0; i < n; i++) { if (ons[i] > mo) mo = ons[i]; if (held[i] > mh) mh = held[i] }
+  const mix = new Float32Array(n)
+  for (let i = 0; i < n; i++) mix[i] = 0.6 * (mo ? ons[i] / mo : 0) + 0.4 * (mh ? held[i] / mh : 0)
+  const sm = new Float32Array(n)
+  for (let i = 0; i < n; i++) {
+    let sum = 0, c = 0
+    for (let k = Math.max(0, i - 2); k <= Math.min(n - 1, i + 2); k++) { sum += mix[k]; c++ }
+    sm[i] = sum / c
+  }
+  const sorted = Array.from(sm).sort((x, y) => x - y)
+  const lo = sorted[Math.floor(0.05 * n)]
+  const hi = sorted[Math.floor(0.98 * n)] || 1
+  const floor = 0.08
+  return Array.from(sm, (v) => floor + (1 - floor) * Math.min(1, Math.max(0, (v - lo) / ((hi - lo) || 1))))
 }

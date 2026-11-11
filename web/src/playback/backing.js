@@ -258,12 +258,18 @@ export function createBacking(pb) {
   // Peak buckets over the SONG timeline for the transport's seek bar, built from
   // the decoded backing stems. In MIDI mode each bucket's window is mapped
   // through the tempo map, so the waveform is drawn in sequencer time and lines
-  // up with the seek position. null when no audio is decoded (plain slider).
+  // up with the seek position. A pure MIDI song (no decoded audio) gets an
+  // envelope computed from its notes instead; null otherwise (plain slider).
   const seekPeaks = ref(null)
   let seekPeaksTimer = null
   function rebuildSeekPeaks() {
     const stems = backingStems.value.map((t) => buffers.get(t.id)).filter(Boolean)
     const dur = pb.source.value === 'midi' ? pb.midiDur.value : masterDur.value
+    // pure MIDI (no decoded audio): an envelope computed from the notes
+    if (!stems.length && pb.source.value === 'midi' && pb.midiPlayer && dur > 0) {
+      seekPeaks.value = pb.midiPlayer.noteEnvelope(500)
+      return
+    }
     if (!stems.length || !(dur > 0)) { seekPeaks.value = null; return }
     const N = 500
     const midi = pb.source.value === 'midi'
