@@ -158,16 +158,18 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     } catch { /* older lib without these parameters: defaults stand */ }
   }
 
-  // Master mastering bus: synth -> busGain -> limiter -> destination. A band MIDI
-  // (guitar+bass+drums+keys, all at high velocity) sums past 1.0 and HARD-CLIPS at
-  // the destination — that's the "saturé" distortion. The DynamicsCompressor as a
-  // glue/limiter catches those tutti peaks; busGain leaves headroom before it.
   // Master chain: synth -> busGain -> bass(low-shelf) -> tone(high-shelf) ->
-  // glue(gentle comp) -> limiter -> destination, with a parallel convolution
-  // reverb send tapped post-EQ. The limiter catches tutti peaks; the glue comp
-  // adds cohesion; the convolver gives a lusher space than the synth's reverb.
+  // glue(gentle comp) -> volGain -> output, with a parallel convolution reverb
+  // send tapped post-EQ. busGain is FIXED headroom into the glue comp; the
+  // master volume (volGain) sits after it, so turning the volume up does not
+  // drive the compressor harder. There is no limiter here: the shared brickwall
+  // behind `output` catches tutti peaks. A second, lower one on this bus (plus
+  // the make-up gain every DynamicsCompressor applies) lifted the quiet
+  // passages and ducked the drums as soon as the guitars came in.
+  const BUS_HEADROOM = 0.8
   const busGain = ctx.createGain()
-  busGain.gain.value = 0.8 // master volume (also headroom before the limiter)
+  busGain.gain.value = BUS_HEADROOM
+  const volGain = ctx.createGain() // master volume, unity at the 0.8 default
   const bass = ctx.createBiquadFilter()
   bass.type = 'lowshelf'
   bass.frequency.value = 180
@@ -177,17 +179,11 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
   tone.frequency.value = 2500
   tone.gain.value = 0
   const glue = ctx.createDynamicsCompressor()
-  glue.threshold.value = -18
-  glue.knee.value = 20
-  glue.ratio.value = 2
+  glue.threshold.value = -10
+  glue.knee.value = 10
+  glue.ratio.value = 1.5
   glue.attack.value = 0.012
   glue.release.value = 0.2
-  const limiter = ctx.createDynamicsCompressor()
-  limiter.threshold.value = -8
-  limiter.knee.value = 6
-  limiter.ratio.value = 12
-  limiter.attack.value = 0.003
-  limiter.release.value = 0.25
   // Convolution reverb (synthetic decaying-noise impulse). Convolving a 2.4 s
   // impulse is the priciest node on the master path, so a phone gets a shorter
   // tail — same effect, a fraction of the work — and the impulse itself (a
@@ -207,13 +203,13 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
   busGain.connect(bass)
   bass.connect(tone)
   tone.connect(glue)
-  glue.connect(limiter)
+  glue.connect(volGain)
   // NOT patched at build time: setMasterReverb wires it in the first time the
   // send is opened, so a session that never uses it never pays for it.
   let reverbPatched = false
   reverb.connect(reverbReturn)
-  reverbReturn.connect(limiter)
-  limiter.connect(out)
+  reverbReturn.connect(volGain)
+  volGain.connect(out)
 
   // Per-channel VU metering: tap each of the synth's 16 channel outputs with an
   // AnalyserNode (these are visualization-only outputs, separate from the mix
@@ -573,6 +569,17 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     return offset
   }
 
+  // A mixer-owned controller: set it, then lock it. Every seek (and so every
+  // loop) makes the sequencer reset the controllers and replay the file's own
+  // CCs, which would silently undo the mixer's value.
+  function setLockedCC(g, cc, v) {
+    const c = synth.midiChannels[g]
+    if (!c) return
+    c.lockController(cc, false)
+    synth.controllerChange(g, cc, Math.max(0, Math.min(127, v | 0)))
+    c.lockController(cc, true)
+  }
+
   return {
     synth,
     seq,
@@ -596,17 +603,18 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     get visualTime() { return seq.currentHighResolutionTime },
     setLoop(on) { seq.loopCount = on ? -1 : 0 }, // -1 = infinite
     setTempo(rate) { seq.playbackRate = Math.max(0.25, Math.min(3, rate || 1)) },
-    // Master mastering controls. Gain rides the bus before the limiter; reverb/
+    // Master mastering controls. Gain is applied after the glue comp; reverb/
     // chorus scale the synth's built-in effect buses (1 = 100%).
-    setMasterGain(v) { busGain.gain.value = Math.max(0, v == null ? 0.8 : v) },
-    // Master reverb knob drives the convolution reverb wet (the synth's own per-
-    // channel reverb sends still feed its internal reverb separately).
-    // Master reverb send. At zero the convolver is unpatched from the bus, not
+    setMasterGain(v) { volGain.gain.value = Math.max(0, v == null ? BUS_HEADROOM : v) / BUS_HEADROOM },
+    // Master reverb knob drives BOTH reverbs: the convolution wet and the
+    // synth's internal reverb (fed by the per-channel CC91 sends), so zero
+    // really is dry. At zero the convolver is unpatched from the bus, not
     // just muted: a ConvolverNode keeps convolving its 2.4 s impulse every
     // quantum whatever its return gain is, and that is the single most
     // expensive node in the master chain. Reconnecting on the way back up loses
     // the tail, which is inaudible from a send that was at zero.
     setMasterReverb(v) {
+      synth.setSystemParameter('reverbGain', Math.max(0, v || 0))
       const gain = Math.max(0, (v || 0) * 0.35)
       reverbReturn.gain.value = gain
       const want = gain > 0
@@ -623,8 +631,8 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     setMasterBass(v) { bass.gain.value = ((Math.max(0, Math.min(127, v)) - 64) / 64) * 18 },
     // Per-channel effect SENDS via MIDI CC (91 = reverb depth, 93 = chorus depth),
     // 0..127. Lets each mixer row dial its own reverb into the master reverb bus.
-    setChannelReverb(g, v) { synth.controllerChange(g, 91, Math.max(0, Math.min(127, v | 0))) },
-    setChannelChorus(g, v) { synth.controllerChange(g, 93, Math.max(0, Math.min(127, v | 0))) },
+    setChannelReverb(g, v) { setLockedCC(g, 91, v) },
+    setChannelChorus(g, v) { setLockedCC(g, 93, v) },
     // Brightness = low-pass filter cutoff (CC74) and "harmonic content"/resonance
     // (CC71). 64 = neutral; lower darkens, higher opens up. Useful to make weak
     // voice/pad patches cut through. Decay (CC72 release) lengthens note tails.
@@ -719,8 +727,8 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
         }
       } catch { /* routing left as-is if the graph rejects it */ }
     },
-    setChannelBrightness(g, v) { synth.controllerChange(g, 74, Math.max(0, Math.min(127, v | 0))) },
-    setChannelDecay(g, v) { synth.controllerChange(g, 72, Math.max(0, Math.min(127, v | 0))) },
+    setChannelBrightness(g, v) { setLockedCC(g, 74, v) },
+    setChannelDecay(g, v) { setLockedCC(g, 72, v) },
     // Output level (0..1) of a channel, for a VU meter. Uses peak amplitude with
     // a perceptual (sqrt) curve. Channels whose worklet output collides with a
     // modulo-16 sibling (secondary-port channels and their <16 twins) use the
@@ -763,8 +771,15 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     setVolume(g, v) { const c = synth.midiChannels[g]; if (c) c.setSystemParameter('gain', Math.max(0, v)) },
     // Stereo pan, -1 (left) .. 1 (right).
     setPan(g, v) { const c = synth.midiChannels[g]; if (c) c.setSystemParameter('pan', Math.max(-1, Math.min(1, v || 0))) },
-    // Override the channel's instrument (GM program 0..127) on the MAIN font.
-    setProgram(g, p) { synth.programChange(g, Math.max(0, Math.min(127, p | 0))) },
+    // Override the channel's instrument (GM program 0..127) on the MAIN font,
+    // locked like setChannelPatch so a seek (which replays the file's program
+    // changes) cannot revert it. clearChannelPatch unlocks.
+    setProgram(g, p) {
+      const c = synth.midiChannels[g]
+      if (c) c.setSystemParameter('presetLock', false)
+      synth.programChange(g, Math.max(0, Math.min(127, p | 0)))
+      if (c) c.setSystemParameter('presetLock', true)
+    },
     primeChannel,
     // Load a secondary soundfont as an extra bank (idempotent); returns its offset.
     // NOTE: adding a bank triggers a full synth reset (spessasynth re-resolves every
@@ -814,7 +829,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
       // running LFO behind.
       for (const idx of [...pedals.keys()]) destroyPedal(idx)
       try { synth.destroy() } catch { /* ignore */ }
-      for (const n of [busGain, bass, tone, glue, reverb, reverbReturn, limiter]) {
+      for (const n of [busGain, bass, tone, glue, reverb, reverbReturn, volGain]) {
         try { n.disconnect() } catch { /* ignore */ }
       }
       for (const a of analysers) {

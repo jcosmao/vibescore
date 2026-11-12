@@ -31,12 +31,12 @@ export function createMidi(pb) {
   let midiRaf = null
   let midiGenFailed = false // auto-generation crashed this session — don't retry on every Play
 
-  // MIDI master mastering controls (persisted globally, like the synth params).
-  // gain rides the bus before the limiter; reverb/chorus scale the synth's
-  // built-in effect buses (1 = 100%). MIDI_REV_BASE is a baseline per-channel
-  // reverb SEND (CC91) posted on every channel at load, because GuitarPro/
-  // MuseScore exports often carry little/no send — without it the master reverb
-  // gain has nothing to act on.
+  // MIDI master mastering controls. gain is the bus volume (after the glue
+  // comp); reverb/chorus scale the synth's built-in effect buses (1 = 100%),
+  // reverb also the convolution send. MIDI_REV_BASE is a baseline per-channel
+  // reverb SEND (CC91) posted at load, because GuitarPro/MuseScore exports
+  // often carry little/no send — without it the master reverb gain has nothing
+  // to act on. Drums and bass default to a dry send (reverb there is mud).
   const MIDI_FX_DEFAULTS = { gain: 0.8, reverb: 1, chorus: 1, tone: 64, bass: 64 }
   const MIDI_REV_BASE = 40 // 0..127
   // Master fx are per-song (saved in midi_mix), not global. Start at defaults;
@@ -259,7 +259,9 @@ export function createMidi(pb) {
       pb.midiPlayer.setMute(r.g, userEff || hasOverride)
       // (re)post our per-channel sends: the file's own CCs (written by the
       // sequencer at t=0) can stomp ours, so we re-apply here (also ~300ms after play).
-      const rev = midiRev[r.g] != null ? midiRev[r.g] : MIDI_REV_BASE
+      const fileProg = pb.midiPlayer.programOf(r.g)
+      const dryDefault = r.drum || (fileProg >= 32 && fileProg <= 39) // GM basses
+      const rev = midiRev[r.g] != null ? midiRev[r.g] : (dryDefault ? 0 : MIDI_REV_BASE)
       const cho = midiChorusCh[r.g] != null ? midiChorusCh[r.g] : 0
       midiRev[r.g] = rev; midiChorusCh[r.g] = cho
       pb.midiPlayer.setChannelReverb(r.g, rev)
@@ -271,7 +273,7 @@ export function createMidi(pb) {
       pb.midiPlayer.setChannelBrightness(r.g, bright)
       pb.midiPlayer.setChannelDecay(r.g, decay)
       // pedal insert (boost/crunch) — re-applied so the routing survives rebuilds
-      pb.midiPlayer.setChannelPedal(r.g, midiPedal[r.g] || null)
+      pushPedal(r.g)
       // pan (auto-spread default), octave shift, instrument override
       let pan = midiPan[r.g]
       if (pan == null) pan = r.drum ? 0 : autoPan(melodic.findIndex((m) => m.g === r.g), melodic.length)
@@ -312,6 +314,18 @@ export function createMidi(pb) {
     })
     // keep the MP3 overrides lined up with whatever the mute/solo/tempo state is now.
     pb.resyncOverrides()
+  }
+  // Push a channel's pedalboard. The synth's per-channel outputs wrap modulo
+  // 16, so g and g+16 share ONE board: a row without a pedal must not tear down
+  // the board its sibling engaged — it re-applies the sibling's instead.
+  function pushPedal(g) {
+    const anyOn = (c) => !!c && Object.values(c).some((st) => st.on)
+    let cfg = midiPedal[g]
+    if (!anyOn(cfg)) {
+      const sib = pb.midiPlayer.channels.find((o) => o !== g && o % 16 === g % 16 && anyOn(midiPedal[o]))
+      if (sib != null) cfg = midiPedal[sib]
+    }
+    pb.midiPlayer.setChannelPedal(g, cfg || null)
   }
   function refreshMidiChannels() { applyMidiMix() } // re-read names/gain + re-apply mix
 
@@ -552,7 +566,6 @@ export function createMidi(pb) {
     pb.midiPlayer.setVolume(g, 1)
     pb.midiPlayer.setOctave(g, 0)
     pb.midiPlayer.clearChannelPatch(g)
-    pb.midiPlayer.setChannelPedal(g, null)
     applyMidiMix()
     markMixDirty()
   }
@@ -560,7 +573,7 @@ export function createMidi(pb) {
     if (!pb.midiPlayer) return
     if (cfg) midiPedal[g] = normPedal(cfg)
     else delete midiPedal[g]
-    pb.midiPlayer.setChannelPedal(g, midiPedal[g] || null)
+    pushPedal(g)
     const row = midiChannels.value.find((r) => r.g === g)
     if (row) row.pedal = midiPedal[g] || null
     markMixDirty()
@@ -632,7 +645,7 @@ export function createMidi(pb) {
   // channel mix (mute/sends/pan/octave/program + cross-font patches).
   function reapplyEverything() {
     if (!pb.midiPlayer) return
-    pb.midiPlayer.setMasterChorus(midiFx.chorus)
+    pushMasterFx()
     pb.midiPlayer.setTranspose((pb.props.song && pb.props.song.transpose) || 0)
     applyMidiMix()
   }

@@ -1,7 +1,9 @@
 // Pure helpers shared by the playback modules. No state, no Vue.
 
 // Brickwall safety curve for the final WaveShaper: unity for small signals, a
-// soft tanh knee above ±0.7, hard ceiling at ±~0.93. The shared limiter does the
+// soft tanh knee above ±0.9, hard ceiling at ±~0.98. The knee sits above the
+// level the shared limiter settles at (~0.86 with its make-up gain), or every
+// loud passage would ride the knee and saturate. The shared limiter does the
 // musical level control; this only catches transients that slip past it so the
 // summed mix (MIDI + metronome + backing) can NEVER hard-clip the destination at
 // ±1 — that hard clip is exactly the "saturé" distortion. No makeup gain (slope
@@ -9,7 +11,7 @@
 export function makeSafetyCurve() {
   const n = 2048
   const curve = new Float32Array(n)
-  const t = 0.7 // soft-knee threshold
+  const t = 0.9 // soft-knee threshold
   for (let i = 0; i < n; i++) {
     const x = (i / (n - 1)) * 2 - 1
     const a = Math.abs(x)
