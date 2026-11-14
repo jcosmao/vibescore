@@ -166,6 +166,10 @@ func (a AuthConfig) authMiddleware(adminPaths, roPaths map[string]bool) echo.Mid
 // getMe reports the caller's identity and role to the SPA. Always readable.
 func (s *Server) getMe(c *echo.Context) error {
 	id := identityFromCtx(c)
+	// The SPA calls this at boot: record the user so others can share with them.
+	if id.User != "" {
+		_ = s.st.TouchUser(id.User, id.Name)
+	}
 	return c.JSON(http.StatusOK, map[string]any{
 		"enabled":    s.auth.Enabled(),
 		"user":       id.User,

@@ -18,30 +18,31 @@ import (
 // to the collection root); the absolute path is reconstructed at serve time from
 // the server's --root, so the database stays portable.
 type Song struct {
-	ID             int64  `json:"id"`
-	RelPath        string `json:"rel_path"`
-	Filename       string `json:"filename"`
-	Title          string `json:"title"`
-	Artist         string `json:"artist"`
-	Album          string `json:"album"`
-	TempoBPM       *int   `json:"tempo_bpm"`
-	TimeSignatures string `json:"time_signatures"` // space-joined
-	Key            string `json:"key"`
-	Bars           int    `json:"bars"`
-	Starred        bool   `json:"starred"`
-	Transpose      int    `json:"transpose"`
-	Note           string `json:"note"`          // free-form markdown note for the song
-	Backing        string `json:"backing"`       // legacy single backing filename, "" if none
-	BackingCount   int    `json:"backing_count"` // number of backing-track stems
-	BackingSync    string `json:"backing_sync"`  // JSON sync data {offset, bpm, markers}
-	Format         string `json:"format"`
-	Category       string `json:"category"`     // "" = normal song, "pattern" = bass/drum pattern
-	PatternType    string `json:"pattern_type"` // for patterns: "bass" | "drum" | "" (the _patterns/<type>/ folder)
-	MidiMix        string `json:"midi_mix"`     // JSON: per-song MIDI mixer state (master + per-channel)
-	ShareToken     string `json:"-"`            // public read-only share capability ("" = not shared)
-	Tags           []string `json:"tags"`       // the requesting user's personal tags; loaded from song_tags
-	Mtime          int64  `json:"-"`
-	Size           int64  `json:"-"`
+	ID             int64       `json:"id"`
+	RelPath        string      `json:"rel_path"`
+	Filename       string      `json:"filename"`
+	Title          string      `json:"title"`
+	Artist         string      `json:"artist"`
+	Album          string      `json:"album"`
+	TempoBPM       *int        `json:"tempo_bpm"`
+	TimeSignatures string      `json:"time_signatures"` // space-joined
+	Key            string      `json:"key"`
+	Bars           int         `json:"bars"`
+	Starred        bool        `json:"starred"`
+	Transpose      int         `json:"transpose"`
+	Note           string      `json:"note"`          // free-form markdown note for the song
+	Backing        string      `json:"backing"`       // legacy single backing filename, "" if none
+	BackingCount   int         `json:"backing_count"` // number of backing-track stems
+	BackingSync    string      `json:"backing_sync"`  // JSON sync data {offset, bpm, markers}
+	Format         string      `json:"format"`
+	Category       string      `json:"category"`              // "" = normal song, "pattern" = bass/drum pattern
+	PatternType    string      `json:"pattern_type"`          // for patterns: "bass" | "drum" | "" (the _patterns/<type>/ folder)
+	MidiMix        string      `json:"midi_mix"`              // JSON: per-song MIDI mixer state (master + per-channel)
+	ShareToken     string      `json:"-"`                     // public read-only share capability ("" = not shared)
+	Tags           []string    `json:"tags"`                  // the requesting user's personal tags; loaded from song_tags
+	SharedTags     []SharedTag `json:"shared_tags,omitempty"` // tags other users shared with the requesting user
+	Mtime          int64       `json:"-"`
+	Size           int64       `json:"-"`
 }
 
 // Store wraps the SQLite handle. SQLite allows only one writer at a time, so
@@ -222,6 +223,10 @@ func Open(path string) (*Store, error) {
 		}
 	}
 	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if _, err := db.Exec(sharingSchema); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -614,11 +619,12 @@ type SearchParams struct {
 	Sig         string
 	Key         string
 	Starred     bool
-	User        string // identity for the Starred and Tags filters (both personal)
-	Category    string // "pattern" = only patterns; anything else = exclude patterns
-	PatternType string // when listing patterns: filter by "bass" | "drum"
-	Tags        []string // OR filter: song must carry at least one listed tag of User
-	Sort        string // title|artist|album|tempo|bars (optionally with " desc")
+	User        string      // identity for the Starred and Tags filters (both personal)
+	Category    string      // "pattern" = only patterns; anything else = exclude patterns
+	PatternType string      // when listing patterns: filter by "bass" | "drum"
+	Tags        []string    // OR filter: song must carry at least one listed tag of User
+	SharedTags  []SharedTag // same OR filter, for tags shared with User
+	Sort        string      // title|artist|album|tempo|bars (optionally with " desc")
 	Limit       int
 	Offset      int
 }
@@ -679,14 +685,25 @@ func (p SearchParams) where() (string, []any) {
 		args = append(args, p.User)
 	}
 	// Tags: OR semantics — each selected tag adds its songs (the song must carry
-	// at least one requested tag).
+	// at least one requested tag), personal and shared tags alike. A shared tag
+	// only matches when it really is shared with the user (sharedPairsSQL).
+	var tagConds []string
 	if len(p.Tags) > 0 {
 		ph := strings.TrimSuffix(strings.Repeat("?,", len(p.Tags)), ",")
-		conds = append(conds, "id IN (SELECT song_id FROM song_tags WHERE owner = ? AND tag IN ("+ph+"))")
+		tagConds = append(tagConds, "id IN (SELECT song_id FROM song_tags WHERE owner = ? AND tag IN ("+ph+"))")
 		args = append(args, p.User)
 		for _, t := range p.Tags {
 			args = append(args, t)
 		}
+	}
+	for _, st := range p.SharedTags {
+		tagConds = append(tagConds, "id IN (SELECT t.song_id FROM song_tags t JOIN ("+sharedPairsSQL+
+			") p ON p.owner = t.owner AND p.tag = t.tag WHERE t.owner = ? AND t.tag = ?)")
+		args = append(args, sharedPairsArgs(p.User)...)
+		args = append(args, st.Owner, st.Tag)
+	}
+	if len(tagConds) > 0 {
+		conds = append(conds, "("+strings.Join(tagConds, " OR ")+")")
 	}
 	// Bass/drum patterns belong to the Create page only: they're listed when
 	// asked for explicitly (category=pattern) and kept out of the library.
@@ -750,6 +767,9 @@ func (s *Store) Search(p SearchParams) ([]Song, int, error) {
 		return nil, 0, err
 	}
 	if err := s.attachTags(p.User, out); err != nil {
+		return nil, 0, err
+	}
+	if err := s.attachSharedTags(p.User, out); err != nil {
 		return nil, 0, err
 	}
 	return out, total, nil
@@ -901,20 +921,22 @@ func (s *Store) ClearShareToken(id int64) error {
 
 // TagFacet is one tag and how many (non-pattern) songs carry it.
 type TagFacet struct {
-	Name  string `json:"name"`
-	Count int    `json:"count"`
+	Name   string `json:"name"`
+	Count  int    `json:"count"`
+	Shared int    `json:"shared,omitempty"` // how many users/groups the owner shares it with
 }
 
 // Facets are distinct filter values for the search UI.
 type Facets struct {
-	Artists      []string   `json:"artists"`
-	Signatures   []string   `json:"signatures"`
-	Keys         []string   `json:"keys"`
-	PatternTypes []string   `json:"pattern_types"`
-	Tags         []TagFacet `json:"tags"`
-	TempoMin     int        `json:"tempo_min"`
-	TempoMax     int        `json:"tempo_max"`
-	Count        int        `json:"count"`
+	Artists      []string         `json:"artists"`
+	Signatures   []string         `json:"signatures"`
+	Keys         []string         `json:"keys"`
+	PatternTypes []string         `json:"pattern_types"`
+	Tags         []TagFacet       `json:"tags"`
+	SharedTags   []SharedTagFacet `json:"shared_tags"` // tags other users shared with the caller
+	TempoMin     int              `json:"tempo_min"`
+	TempoMax     int              `json:"tempo_max"`
+	Count        int              `json:"count"`
 }
 
 // Facets returns distinct artists (capped), signature tokens, the tempo range,
@@ -1012,6 +1034,22 @@ func (s *Store) Facets(user string) (Facets, error) {
 		f.Tags = append(f.Tags, tf)
 	}
 	tagRows.Close()
+	// A tag the user shared but no song carries yet still has to be listed, or
+	// there would be no way to reach its share settings.
+	shared, err := s.SharedCounts(user)
+	if err != nil {
+		return f, err
+	}
+	for i := range f.Tags {
+		f.Tags[i].Shared = shared[f.Tags[i].Name]
+		delete(shared, f.Tags[i].Name)
+	}
+	for name, n := range shared {
+		f.Tags = append(f.Tags, TagFacet{Name: name, Shared: n})
+	}
+	if f.SharedTags, err = s.SharedTagFacets(user); err != nil {
+		return f, err
+	}
 	return f, nil
 }
 

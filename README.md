@@ -23,7 +23,9 @@ aligned above the lyrics — all colored by scale degree.
   only). See [`PUBLIC_SHARE.md`](PUBLIC_SHARE.md).
 - **Multi-user practice state**: each user keeps their own starred list, MIDI
   mix/FX, backing volumes, sync, transpose, markdown note, video memos and
-  tags (personal: nobody else sees them, read-only users included). Admins can
+  tags (personal: nobody else sees them, read-only users included; a writer
+  can share one of their tags with other users or with a group they manage,
+  who then see it and can put songs under it). Admins can
   promote any user's setup as the song's shared default, or publish a draft
   setup in one click.
 - **Linked files**: PDF sheet music and photos attached to a song (Files tab),

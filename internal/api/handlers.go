@@ -244,6 +244,16 @@ func (s *Server) Register(e *echo.Echo) {
 	g.POST("/songs/:id/transpose", s.postTranspose)
 	g.POST("/songs/:id/note", s.postNote)
 	g.PUT("/songs/:id/tags", s.putSongTags)
+	// Tag sharing: a tag's owner shares it with users or groups, who then see
+	// it and may put songs under it (see store/sharing.go).
+	g.PUT("/songs/:id/shared-tags", s.putSongSharedTag)
+	g.GET("/tag-shares", s.getTagShares)
+	g.PUT("/tag-shares", s.putTagShares)
+	g.GET("/users", s.getUsers)
+	g.GET("/groups", s.getGroups)
+	g.POST("/groups", s.saveGroup)
+	g.PUT("/groups/:gid", s.saveGroup)
+	g.DELETE("/groups/:gid", s.deleteGroup)
 	g.GET("/songs/:id/annotations", s.getAnnotations)
 	g.PUT("/songs/:id/annotations/:bar", s.putAnnotation)
 	g.DELETE("/songs/:id/annotations/:bar", s.deleteAnnotation)
@@ -331,6 +341,7 @@ func (s *Server) searchSongs(c *echo.Context) error {
 		PatternType: c.QueryParam("pattern_type"),
 		Sort:        c.QueryParam("sort"),
 		Tags:        normTags(c.QueryParams()["tag"]),
+		SharedTags:  parseSharedTags(c.QueryParams()["stag"]),
 		Limit:       atoiDefault(c.QueryParam("limit"), 50),
 		Offset:      atoiDefault(c.QueryParam("offset"), 0),
 	}
@@ -402,6 +413,7 @@ type songEnvelope struct {
 	gpx.Song
 	Starred        bool                 `json:"starred"`
 	Tags           []string             `json:"tags,omitempty"` // the caller's personal tags; never in the public share
+	SharedTags     []store.SharedTag    `json:"shared_tags,omitempty"` // tags other users shared with the caller
 	Transpose      int                  `json:"transpose"`
 	Note           string               `json:"note,omitempty"`
 	BackingTracks  []store.BackingTrack `json:"backing_tracks"`
@@ -543,6 +555,7 @@ func (s *Server) getSong(c *echo.Context) error {
 	videos, _ := s.st.Videos(id)
 	attachments, _ := s.st.Attachments(id)
 	tags, _ := s.st.Tags(id, ident.owner()) // the caller's own, even in an admin preview
+	sharedTags, _ := s.st.SongSharedTags(id, ident.owner())
 	reqUsers, _ := s.st.PrefRequestUsers(id)
 	myReq := false
 	for _, u := range reqUsers {
@@ -554,7 +567,7 @@ func (s *Server) getSong(c *echo.Context) error {
 		reqUsers = nil // the pending list is admin information
 	}
 	return c.JSON(http.StatusOK, songEnvelope{
-		Song: song, Starred: sg[0].Starred, Tags: tags, Transpose: transpose, Note: row.Note,
+		Song: song, Starred: sg[0].Starred, Tags: tags, SharedTags: sharedTags, Transpose: transpose, Note: row.Note,
 		BackingTracks: tracks, BackingSync: backingSync,
 		ChordOverrides: overridden, Format: row.Format, Filename: row.Filename,
 		Category: row.Category, PatternType: row.PatternType, MidiMix: midiMix,

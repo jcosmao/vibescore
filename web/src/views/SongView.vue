@@ -1,10 +1,10 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { getSong, getAnnotations, getFacets, setStar, setSongTags, setTranspose, setNote, putMyPref, deleteMyPref, recacheSong, createShare, revokeShare, acceptPrefRequest, rejectPrefRequest } from '../api.js'
+import { getSong, getAnnotations, getFacets, setStar, setSongTags, setSongSharedTag, setTranspose, setNote, putMyPref, deleteMyPref, recacheSong, createShare, revokeShare, acceptPrefRequest, rejectPrefRequest } from '../api.js'
 import { auth } from '../auth.js'
 import { enqueue, setCurrentTranspose } from '../player.js'
-import { addRecent } from '../ui.js'
+import { addRecent, loadFacets, openShare } from '../ui.js'
 import SongSheet from '../components/SongSheet.vue'
 import Icon from '../components/Icon.vue'
 
@@ -60,6 +60,7 @@ async function load(id) {
     addRecent(id, song.value.metadata || {})
     starred.value = !!song.value.starred
     tags.value = song.value.tags || []
+    sharedTags.value = song.value.shared_tags || []
     annotations.value = await getAnnotations(id)
   } catch (e) {
     error.value = String(e)
@@ -82,11 +83,26 @@ async function toggleStar() {
 const tags = ref([])
 const addingTag = ref(false)
 const tagSuggestions = ref([]) // the caller's existing tags, for the datalist
+// Tags other users shared with the caller: [{ tag, owner }] on this song, and
+// every one the caller can reach (offered in the datalist as "tag (owner)").
+const sharedTags = ref([])
+const sharedChoices = ref([])
+const sharedLabel = (t) => `${t.name || t.tag} (${t.owner})`
+async function setShared(t, on) {
+  try {
+    sharedTags.value = (await setSongSharedTag(props.id, t.owner, t.name || t.tag, on)).shared_tags || []
+    loadFacets()
+  } catch (e) { error.value = String(e) }
+}
 let cancelingTag = false
 async function openTagInput() {
   addingTag.value = true
   if (!tagSuggestions.value.length) {
-    try { tagSuggestions.value = ((await getFacets()).tags || []).map((t) => t.name) } catch { /* no suggestions */ }
+    try {
+      const f = await getFacets()
+      tagSuggestions.value = (f.tags || []).map((t) => t.name)
+      sharedChoices.value = f.shared_tags || []
+    } catch { /* no suggestions */ }
   }
 }
 async function saveTags(next) {
@@ -99,6 +115,8 @@ function addTag(name) {
   if (cancelingTag) { cancelingTag = false; return }
   addingTag.value = false
   const t = String(name || '').trim()
+  const shared = sharedChoices.value.find((s) => sharedLabel(s) === t)
+  if (shared) { setShared(shared, true); return }
   if (!t || tags.value.some((x) => x.toLowerCase() === t.toLowerCase())) return
   saveTags([...tags.value, t])
 }
@@ -314,11 +332,18 @@ function goBack() {
     >
       <template #tags>
         <div class="song-tags">
-          <span v-for="t in tags" :key="t" class="stag">{{ t }}<button class="stag-x" @click="removeTag(t)" :title="'Remove ' + t">×</button></span>
+          <span v-for="t in tags" :key="t" class="stag">{{ t }}<button v-if="auth.canWrite" class="stag-x stag-share" @click="openShare(t)" :title="'Share ' + t + ' with other users'">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2" /><path d="M3 20a6 6 0 0 1 12 0" /><path d="M16 5.2a3.2 3.2 0 0 1 0 5.6" /><path d="M18 14.5a6 6 0 0 1 3 5.5" /></svg>
+          </button><button class="stag-x" @click="removeTag(t)" :title="'Remove ' + t">×</button></span>
+          <span v-for="t in sharedTags" :key="t.owner + ':' + t.tag" class="stag shared" :title="'Shared by ' + t.owner">{{ t.tag }} <span class="stag-owner">{{ t.owner }}</span><button
+            v-if="auth.canWrite" class="stag-x" @click="setShared(t, false)" :title="'Take this song off ' + t.tag">×</button></span>
           <input v-if="addingTag" class="stag-input" list="my-tags" v-focus placeholder="tag…"
             @keydown.enter="addTag($event.target.value)" @keydown.esc="cancelTag()" @blur="addTag($event.target.value)" />
           <button v-else class="tag-new" @click="openTagInput" title="Your personal tags (only you see them)">+ tag</button>
-          <datalist id="my-tags"><option v-for="t in tagSuggestions" :key="t" :value="t" /></datalist>
+          <datalist id="my-tags">
+            <option v-for="t in tagSuggestions" :key="t" :value="t" />
+            <option v-for="t in sharedChoices" :key="sharedLabel(t)" :value="sharedLabel(t)" />
+          </datalist>
         </div>
       </template>
     </SongSheet>
@@ -394,6 +419,10 @@ function goBack() {
 .song-tags .stag { padding: 3px 4px 3px 10px; border-radius: 14px; border-color: var(--accent); background: var(--active-bg);
   color: var(--accent); font-size: 12px; }
 .song-tags .stag-x { color: var(--accent); }
+.song-tags .stag-share { display: inline-flex; align-items: center; opacity: .65; }
+.song-tags .stag-share:hover { opacity: 1; }
+.song-tags .stag-share svg { width: 12px; height: 12px; }
+.song-tags .stag-owner { opacity: .7; font-size: 11px; }
 .tag-new { font-size: 12px; padding: 3px 10px; border: 1px dashed var(--border-strong); border-radius: 14px; background: none; color: var(--muted); cursor: pointer; }
 .tag-new:hover { border-color: var(--accent); color: var(--accent); }
 .share-pop { position: absolute; right: 0; top: 36px; z-index: 20; width: 300px; padding: 12px;

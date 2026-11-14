@@ -271,6 +271,27 @@ export async function setTrackPublished(id, tid, published) {
     jsonOpts({ published }, 'PATCH'))
 }
 
+// --- tag sharing: users, groups, share lists (see internal/store/sharing.go) -- //
+export const getUsers = () => getJSON('/api/users', 'users failed') // { users: [{ user, name }] }
+export const getGroups = () => getJSON('/api/groups', 'groups failed') // { groups: [{ id, name, owner, members }] }
+// create (id 0) or update one of the caller's groups
+export function saveGroup(id, name, members) {
+  return getJSON('/api/groups' + (id ? '/' + id : ''), 'group save failed', jsonOpts({ name, members }, id ? 'PUT' : 'POST'))
+}
+export function deleteGroup(id) {
+  return call('/api/groups/' + id, 'group delete failed', { method: 'DELETE' })
+}
+export function getTagShares(tag) {
+  return getJSON('/api/tag-shares?tag=' + encodeURIComponent(tag), 'shares failed') // { tag, shares: [{ kind, target }] }
+}
+export function putTagShares(tag, shares) {
+  return getJSON('/api/tag-shares', 'share failed', jsonOpts({ tag, shares }, 'PUT'))
+}
+// put a song under (on) / take it off a tag another user shared with the caller
+export function setSongSharedTag(id, owner, tag, on) {
+  return getJSON(songUrl(id) + '/shared-tags', 'shared tag failed', jsonOpts({ owner, tag, on }, 'PUT')) // { shared_tags }
+}
+
 // Replace a song's tag set (writers only). Returns the normalised tags.
 export function setSongTags(id, tags) {
   return getJSON(songUrl(id) + '/tags', 'tags failed', jsonOpts({ tags }, 'PUT'))

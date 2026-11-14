@@ -226,6 +226,11 @@ input[type='range']:disabled { opacity: 0.45; cursor: default; }
 .tag-pill.on { background: var(--active-bg); border-color: var(--accent); color: var(--accent); }
 .tag-pill .tp-count { color: var(--muted); font-variant-numeric: tabular-nums; }
 .tag-pill.on .tp-count { color: var(--accent); opacity: .75; }
+/* a tag another user shared with me, on a song */
+.stag.shared { border-style: dashed; }
+/* owner of a tag shared with me; dot on one of my tags that I share */
+.tag-pill .tp-owner { color: var(--muted); font-size: .85em; }
+.tag-pill .tp-shared { display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
 
 /* per-row tags column: chips + inline add */
 .col-tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; cursor: default; }

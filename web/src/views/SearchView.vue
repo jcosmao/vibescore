@@ -35,6 +35,12 @@ const error = ref('')
 // Tag filter (OR: each selected tag adds its songs). Sent as repeated `tag`
 // query params. Kept out of `filters` so it can be an array watched on its own.
 const selectedTags = ref([])
+const selectedStags = ref([]) // tags shared with me, as "owner:tag"
+function toggleStagFilter(key) {
+  const i = selectedStags.value.indexOf(key)
+  if (i >= 0) selectedStags.value.splice(i, 1)
+  else selectedStags.value.push(key)
+}
 function toggleTagFilter(name) {
   const i = selectedTags.value.indexOf(name)
   if (i >= 0) selectedTags.value.splice(i, 1)
@@ -47,6 +53,7 @@ function readQuery() {
   const q = route.query
   for (const k of Object.keys(filters)) if (typeof q[k] === 'string') filters[k] = q[k]
   selectedTags.value = q.tag == null ? [] : [].concat(q.tag)
+  selectedStags.value = q.stag == null ? [] : [].concat(q.stag)
   offset.value = Number(q.offset) || 0
 }
 readQuery()
@@ -54,6 +61,10 @@ readQuery()
 watch(() => route.query.tag, (t) => {
   const next = t == null ? [] : [].concat(t)
   if (next.join('\n') !== selectedTags.value.join('\n')) selectedTags.value = next
+})
+watch(() => route.query.stag, (t) => {
+  const next = t == null ? [] : [].concat(t)
+  if (next.join('\n') !== selectedStags.value.join('\n')) selectedStags.value = next
 })
 // scroll the list had when we left it (vue-router keeps it in history.state)
 const savedScroll = window.history.state && window.history.state.scroll
@@ -66,6 +77,7 @@ function writeQuery() {
     if (v !== '' && !(k === 'sort' && v === 'title')) query[k] = String(v)
   }
   if (selectedTags.value.length) query.tag = [...selectedTags.value]
+  if (selectedStags.value.length) query.stag = [...selectedStags.value]
   if (offset.value) query.offset = String(offset.value)
   router.replace({ query })
 }
@@ -84,6 +96,7 @@ async function runSearch() {
   try {
     const params = { ...filters, limit, offset: offset.value }
     if (selectedTags.value.length) params.tag = [...selectedTags.value]
+    if (selectedStags.value.length) params.stag = [...selectedStags.value]
     if (starredOnly.value) params.starred = 1
     result.value = await searchSongs(params)
   } catch (e) {
@@ -193,6 +206,7 @@ function queueFromList(song) {
 
 watch(() => ({ ...filters }), debouncedSearch, { deep: true })
 watch(selectedTags, debouncedSearch, { deep: true })
+watch(selectedStags, debouncedSearch, { deep: true })
 watch(starredOnly, () => { offset.value = 0; runSearch() })
 
 onMounted(async () => {
@@ -308,9 +322,13 @@ const pageInfo = () => {
       <kbd title="Press / anywhere to search">/</kbd>
     </label>
 
-    <div class="lib-tags" :class="{ always: !ui.sidebarOpen }" v-if="facets.tags && facets.tags.length">
+    <div class="lib-tags" :class="{ always: !ui.sidebarOpen }"
+      v-if="(facets.tags && facets.tags.length) || (facets.shared_tags && facets.shared_tags.length)">
       <button v-for="t in facets.tags" :key="t.name" class="tag-pill" :class="{ on: selectedTags.includes(t.name) }"
         @click="toggleTagFilter(t.name)">{{ t.name }} <span class="tp-count">{{ t.count }}</span></button>
+      <button v-for="t in facets.shared_tags" :key="t.owner + ':' + t.name" class="tag-pill"
+        :class="{ on: selectedStags.includes(t.owner + ':' + t.name) }" :title="'Shared by ' + t.owner"
+        @click="toggleStagFilter(t.owner + ':' + t.name)">{{ t.name }} <span class="tp-owner">{{ t.owner }}</span> <span class="tp-count">{{ t.count }}</span></button>
     </div>
 
     <div class="chips">
@@ -399,7 +417,7 @@ const pageInfo = () => {
           <span class="c-act"></span>
         </div>
       </template>
-      <div v-else-if="!result.songs.length && starredOnly && !filters.q && !selectedTags.length" class="empty">
+      <div v-else-if="!result.songs.length && starredOnly && !filters.q && !selectedTags.length && !selectedStags.length" class="empty">
         <Icon class="empty-ico" name="star" />
         <p class="empty-title">No starred songs yet</p>
         <p class="muted">Click the star next to a song, in the library or on its page, to keep it here.</p>
@@ -430,6 +448,7 @@ const pageInfo = () => {
           <span v-else class="muted">-</span>
         </span>
         <span class="c-tags" @click.stop>
+          <span v-for="t in song.shared_tags" :key="t.owner + ':' + t.tag" class="stag shared" :title="'Shared by ' + t.owner">{{ t.tag }}</span>
           <span v-for="t in song.tags" :key="t" class="stag">
             {{ t }}<button class="stag-x" @click="removeTag(song, t)" title="Remove tag">×</button>
           </span>

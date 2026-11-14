@@ -4,9 +4,10 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { prefetchSoundfont } from './api.js'
 import { auth, loadAuth } from './auth.js'
 import { initPlayer, player, queue } from './player.js'
-import { ui, toggleSidebar, facets, loadFacets, recent, clearRecent, shortKey } from './ui.js'
+import { ui, toggleSidebar, facets, loadFacets, recent, clearRecent, shortKey, openShare } from './ui.js'
 import PlayerBar from './components/PlayerBar.vue'
 import AppDialog from './components/AppDialog.vue'
+import TagShareDialog from './components/TagShareDialog.vue'
 import ShortcutHelp from './components/ShortcutHelp.vue'
 import Icon from './components/Icon.vue'
 
@@ -61,14 +62,16 @@ const starredTab = computed(() => route.path === '/' && route.query.starred !== 
 const allTab = computed(() => route.path === '/' && route.query.starred === '0')
 
 // Sidebar tags filter the list through the URL; the search page follows the query.
+// `tag` holds the caller's own tags, `stag` ("owner:tag") the ones shared with them.
 const activeTags = computed(() => route.path === '/' ? [].concat(route.query.tag ?? []) : [])
-function toggleTag(name) {
-  const cur = activeTags.value
-  const tag = cur.includes(name) ? cur.filter((t) => t !== name) : [...cur, name]
+const activeStags = computed(() => route.path === '/' ? [].concat(route.query.stag ?? []) : [])
+function toggleTag(name, key = 'tag') {
+  const cur = key === 'tag' ? activeTags.value : activeStags.value
+  const next = cur.includes(name) ? cur.filter((t) => t !== name) : [...cur, name]
   const query = route.path === '/' ? { ...route.query } : { starred: '0' }
   delete query.offset
-  if (tag.length) query.tag = tag
-  else delete query.tag
+  if (next.length) query[key] = next
+  else delete query[key]
   router.push({ path: '/', query })
 }
 watch(() => route.fullPath, () => { ui.drawer = false })
@@ -111,10 +114,22 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
       </div>
 
       <div v-if="facets.tags && facets.tags.length" class="sb-tags">
-        <span class="sb-title">My tags</span>
+        <span class="sb-title">My tags
+          <button v-if="auth.canWrite" class="sb-clear" @click="openShare()" title="Share a tag with other users or a group">Share</button>
+        </span>
         <div class="sb-tagrow">
           <button v-for="t in facets.tags" :key="t.name" class="tag-pill" :class="{ on: activeTags.includes(t.name) }"
-            @click="toggleTag(t.name)">{{ t.name }} <span class="tp-count">{{ t.count }}</span></button>
+            :title="t.shared ? 'Shared with ' + t.shared + (t.shared === 1 ? ' user or group' : ' users or groups') : ''"
+            @click="toggleTag(t.name)"><span v-if="t.shared" class="tp-shared"></span>{{ t.name }} <span class="tp-count">{{ t.count }}</span></button>
+        </div>
+      </div>
+
+      <div v-if="facets.shared_tags && facets.shared_tags.length" class="sb-tags">
+        <span class="sb-title">Shared with me</span>
+        <div class="sb-tagrow">
+          <button v-for="t in facets.shared_tags" :key="t.owner + ':' + t.name" class="tag-pill"
+            :class="{ on: activeStags.includes(t.owner + ':' + t.name) }" :title="'Shared by ' + t.owner"
+            @click="toggleTag(t.owner + ':' + t.name, 'stag')">{{ t.name }} <span class="tp-owner">{{ t.owner }}</span> <span class="tp-count">{{ t.count }}</span></button>
         </div>
       </div>
 
@@ -175,6 +190,7 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg>Menu</button>
     </nav>
   </div>
+  <TagShareDialog v-if="!isShare" />
   <AppDialog />
   <ShortcutHelp v-if="!isShare" v-model="ui.helpOpen" />
 </template>
@@ -209,7 +225,8 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
 
 .sb-tags { display: flex; flex-direction: column; gap: 10px; }
 .sb-recent { display: flex; flex-direction: column; gap: 2px; }
-.sb-recent .sb-title { display: flex; align-items: center; margin-bottom: 4px; }
+.sb-recent .sb-title, .sb-tags .sb-title { display: flex; align-items: center; }
+.sb-recent .sb-title { margin-bottom: 4px; }
 .sb-clear { margin-left: auto; padding: 0; background: none; border: none; font-size: 11px; color: var(--muted);
   text-transform: none; letter-spacing: 0; font-weight: 400; }
 .sb-clear:hover:not(:disabled) { color: var(--fg); }

@@ -18,7 +18,10 @@ export function toggleSidebar() {
 
 // Search facets, shared by the search page (filters) and the sidebar (song
 // count, personal tags). Reloaded after a tag edit.
-export const facets = ref({ signatures: [], keys: [], pattern_types: [], tags: [], tempo_min: 0, tempo_max: 0, count: 0 })
+export const facets = ref({ signatures: [], keys: [], pattern_types: [], tags: [], shared_tags: [], tempo_min: 0, tempo_max: 0, count: 0 })
+// The "share a tag" dialog (TagShareDialog.vue, mounted in App.vue).
+export const shareDlg = reactive({ open: false, tag: '' })
+export function openShare(tag = '') { shareDlg.tag = tag; shareDlg.open = true }
 export function loadFacets() {
   return getFacets().then((f) => { facets.value = f }).catch(() => { /* keep the last ones */ })
 }
