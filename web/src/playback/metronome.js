@@ -32,11 +32,14 @@ export function createMetronome(pb) {
   // AFTER the limiter (straight into the soft-clip ceiling): through the limiter
   // a louder click only made it duck the whole bus, click included, so the
   // volume knob never got it above the music.
-  function scheduleClick(when, accent) {
+  // `cue` = a user sound cue (playback/cues.js): same click, pitched well above
+  // the metronome so the two read apart, at its own volume.
+  function scheduleClick(when, accent, cue = false) {
     const ctx = pb.actx
     const out = pb.safetyClip || ctx.destination
-    const base = accent ? 1200 : 900 // body pitch; downbeat a touch higher
-    const vol = Math.pow(10, (metroVol.value ?? -14) / 20) * (accent ? 1 : 0.7)
+    const base = cue ? 1900 : accent ? 1200 : 900 // body pitch; downbeat a touch higher
+    const vol = cue ? Math.pow(10, (pb.cueVol.value ?? -8) / 20)
+      : Math.pow(10, (metroVol.value ?? -14) / 20) * (accent ? 1 : 0.7)
 
     // body: bandpassed pitched tock
     const g = ctx.createGain()
@@ -80,6 +83,16 @@ export function createMetronome(pb) {
   function clickScheduler() {
     const midi = pb.source.value === 'midi' && !!pb.midiPlayer
     if (!pb.playing.value || !(pb.usingBacking || midi)) { schedTimer = null; return }
+    if (pb.actx) {
+      // sound cues: independent of the metronome toggle
+      const now = midi ? pb.midiPlayer.currentTime : pb.currentPos()
+      const rate = !midi ? pb.curSpeed
+        : (pb.warpActive() && pb.lastWarpRate > 0) ? pb.lastWarpRate
+          : pb.midiTempo.value > 0 ? pb.midiTempo.value / pb.midiBpm.value : 1
+      for (const t of pb.cuesDue(now, now + 0.15, midi)) {
+        scheduleClick(pb.actx.currentTime + Math.max(0, (t - now) / rate), false, true)
+      }
+    }
     if (pb.metronome.value && pb.actx) {
       const grid = pb.pulseGrid.value
       const P = refPulses.value
@@ -138,13 +151,14 @@ export function createMetronome(pb) {
   }
   function startClicks() {
     lastScheduled = -Infinity
+    pb.resyncCues()
     clearTimeout(schedTimer)
     pb.ensureCtx().resume().then(() => {
       if (pb.playing.value && (pb.usingBacking || (pb.source.value === 'midi' && pb.midiPlayer))) clickScheduler()
     })
   }
   function stopClicks() { clearTimeout(schedTimer); schedTimer = null }
-  function resyncClicks() { lastScheduled = -Infinity } // after a seek
+  function resyncClicks() { lastScheduled = -Infinity; pb.resyncCues() } // after a seek
 
   // --- count-in: one bar of drum-stick clicks at tempo before playback ------ //
   const countIn = ref(localStorage.getItem('countIn') !== '0') // default on

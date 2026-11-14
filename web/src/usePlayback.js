@@ -5,6 +5,7 @@ import { fmtTime, colorFor, shortFont } from './playback/utils.js'
 import { createEngine } from './playback/engine.js'
 import { createTimeline } from './playback/timeline.js'
 import { createMetronome } from './playback/metronome.js'
+import { createCues } from './playback/cues.js'
 import { createOverrides } from './playback/overrides.js'
 import { createMidi } from './playback/midi.js'
 import { createBacking } from './playback/backing.js'
@@ -90,6 +91,7 @@ export function usePlayback({ props, view, meta, emit }) {
   Object.assign(pb, createEngine(pb))
   Object.assign(pb, createTimeline(pb))
   Object.assign(pb, createMetronome(pb))
+  Object.assign(pb, createCues(pb))
   Object.assign(pb, createOverrides(pb))
   Object.assign(pb, createMidi(pb))
   Object.assign(pb, createBacking(pb))
@@ -397,6 +399,7 @@ export function usePlayback({ props, view, meta, emit }) {
     if (pb.resetOverridesSong) pb.resetOverridesSong()
     if (pb.resetBackingSong) pb.resetBackingSong()
     if (pb.resetMidiSong) pb.resetMidiSong()
+    pb.resetCuesSong()
     initTempoFromMeta()
   }
   // Swap the current song: stop + tear down the previous song's engine state, point
@@ -502,6 +505,9 @@ export function usePlayback({ props, view, meta, emit }) {
     songVol, setSongVol, songMuted, toggleSongMuted, seekSong,
     // metronome
     metroVol: pb.metroVol, clicks: pb.clicks, cycleClick: pb.cycleClick,
+    // sound cues pinned on the bar grid
+    cues: pb.cues, cuesOn: pb.cuesOn, cueVol: pb.cueVol, cueEdit: pb.cueEdit, cueDiv: pb.cueDiv,
+    toggleCue: pb.toggleCue, clearCues: pb.clearCues,
     // backing tracks
     hasBacking: pb.hasBacking, tracks: pb.tracks, backingStems: pb.backingStems,
     overrideCandidates: pb.overrideCandidates, offset: pb.offset, posText: pb.posText,

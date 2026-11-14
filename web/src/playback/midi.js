@@ -52,6 +52,7 @@ export function createMidi(pb) {
   // currentTime is the song-timeline position (seconds at the file's base
   // tempo), so the bar grid maps with the file's own bpm regardless of the
   // playback-rate (tempo) override.
+  let midiBarTicks = [] // per play-order bar: [start tick, length in ticks]
   function secPerBar() { return (60 / midiBpm.value) * pb.beatsPerBar.value }
   // Precompute each play-order bar's start time (seconds) from the MIDI's own
   // ticks + tempo map, so the bar highlight follows the file exactly (not an
@@ -59,6 +60,7 @@ export function createMidi(pb) {
   function buildMidiBarTimes() {
     pb.midiBarTimes = []
     pb.midiBeatTimes = []
+    midiBarTicks = []
     if (!pb.midiPlayer || !pb.midiPlayer.ppq) return
     const ppq = pb.midiPlayer.ppq
     const fb = pb.flatBars.value
@@ -71,10 +73,17 @@ export function createMidi(pb) {
       pb.midiBarTimes.push(pb.midiPlayer.ticksToSeconds(tick))
       const [num, den] = parseSig(fb[k].sig || '4/4')
       const barTicks = num * ppq * 4 / den
+      midiBarTicks.push([tick, barTicks])
       const p = sigPulses(fb[k].sig)
       for (let j = 0; j < p; j++) pb.midiBeatTimes.push(pb.midiPlayer.ticksToSeconds(tick + j * barTicks / p))
       tick += barTicks
     }
+  }
+  // MIDI-file time (s) of fraction f through play-order bar k, from the tick
+  // map (exact even when the tempo changes inside the bar). For the sound cues.
+  function midiTimeOfBarFrac(k, f) {
+    const b = midiBarTicks[k]
+    return b && pb.midiPlayer ? pb.midiPlayer.ticksToSeconds(b[0] + f * b[1]) : Infinity
   }
   function midiBarTime(absBar) {
     const i = Math.max(0, pb.idxOfBar(absBar))
@@ -993,7 +1002,7 @@ export function createMidi(pb) {
     hasMidi, midiCur, midiDur, midiLoading, midiErr, midiChannels, midiLevels,
     midiTempo, midiBpm, midiFx, midiMute, midiSoloSet,
     soundfontSel, soundfontCatalog,
-    midiBarTime, midiBarFromTime, midiFracIndex, midiTimeOfIndex, warpActive,
+    midiBarTime, midiBarFromTime, midiFracIndex, midiTimeOfIndex, midiTimeOfBarFrac, warpActive,
     applyMidiMix, refreshMidiChannels, moveMidiChannel,
     toggleMidiMute, toggleMidiSolo, midiUnmuteAll,
     setMidiVolume,

@@ -1660,7 +1660,9 @@ func (s *Server) postBackingSync(c *echo.Context) error {
 // prefKinds are the practice-state blobs a user may write via PUT /prefs.
 // 'midi_mix' is deliberately absent: the mixer overlay has its own endpoint
 // (POST /midi/mix -> user_midi_mix) but is still listable/promotable below.
-var prefKinds = map[string]bool{"sync": true, "transpose": true, "backing": true, "note": true}
+// 'cues' (sound cues pinned on the bar grid) is personal only: it has no
+// shared song default, so it cannot be promoted.
+var prefKinds = map[string]bool{"sync": true, "transpose": true, "backing": true, "note": true, "cues": true}
 
 // getMyPrefs returns the caller's per-user overlays for a song, keyed by kind.
 func (s *Server) getMyPrefs(c *echo.Context) error {
@@ -1814,6 +1816,8 @@ func (s *Server) promoteKind(id int64, user, kind string) error {
 		return errNoPrefVersion
 	}
 	switch kind {
+	case "cues":
+		return echo.NewHTTPError(http.StatusBadRequest, "cues have no shared default")
 	case "midi_mix":
 		err = s.st.SetMidiMix(id, stripPersonalMix(raw))
 	case "sync":

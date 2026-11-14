@@ -224,8 +224,8 @@ export function setStar(id, starred) {
   return getJSON(songUrl(id) + '/star', 'star failed', jsonOpts({ starred }))
 }
 
-// --- per-user practice overlays ('sync' | 'transpose' | 'backing'; 'midi_mix'
-// has its own endpoint but shows up in listings) ---------------------------- //
+// --- per-user practice overlays ('sync' | 'transpose' | 'backing' | 'cues';
+// 'midi_mix' has its own endpoint but shows up in listings) ----------------- //
 export function putMyPref(id, kind, blob) {
   return call(songUrl(id) + '/prefs/' + kind, 'pref save failed', jsonOpts(blob, 'PUT'))
 }

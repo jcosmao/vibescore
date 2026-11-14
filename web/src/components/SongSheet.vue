@@ -27,7 +27,7 @@ import { chordShape, transposeSong } from '../chordlib.js'
 import { tuningLabel } from '../tuning.js'
 import { usePlayer, player, keyOf, playSong } from '../player.js'
 import { ui, toggleQuickMix } from '../ui.js'
-import { SECTION_PALETTE, volPos, posVol, VOL_POS_MAX2, fmtDb } from '../playback/utils.js'
+import { SECTION_PALETTE, volPos, posVol, VOL_POS_MAX2, fmtDb, sigPulses } from '../playback/utils.js'
 import { auth } from '../auth.js'
 import {
   putAnnotation, deleteAnnotation, putChordOverride, deleteChordOverride, fetchTab, getPublicTab,
@@ -474,6 +474,7 @@ const {
   cfgOpen, fxEditing, songCur, songDur,
   songVol, setSongVol, songMuted, toggleSongMuted, seekSong,
   metroVol, clicks, cycleClick,
+  cues, cuesOn, cueVol, cueEdit, cueDiv, toggleCue, clearCues,
   hasBacking, tracks, backingStems, overrideCandidates, offset, posText, markers, loading,
   start, setStart, indexToTime,
   bindOverride, unbindOverride, isOverrideTid,
@@ -507,6 +508,15 @@ const syncStems = computed(() => backingStems.value.map((t) => ({ ...t, name: tr
 // the transport state we read belongs to whatever else is playing — so the cursor
 // bindings are neutralised to avoid drawing a stray highlight from another song.
 const isCurrent = computed(() => player.currentKey === keyOf(props.songId, props.publicToken))
+// sound cues of the playing song, by written bar (see playback/cues.js)
+const cueMap = computed(() => {
+  const m = {}
+  if (isCurrent.value) for (const c of cues.value) (m[c.bar] ||= []).push(c)
+  return m
+})
+const cueEditHere = computed(() => isCurrent.value && cueEdit.value)
+const cueSlots = (b) => sigPulses(b.sig) * cueDiv.value
+const cueAt = (bar, i, n) => (cueMap.value[bar] || []).some((c) => c.num * n === i * c.den)
 const barHere = computed(() => (isCurrent.value ? currentBar.value : 0))
 const startHere = computed(() => (isCurrent.value ? startBar.value : 0))
 const playingHere = computed(() => isCurrent.value && playing.value)
@@ -1290,6 +1300,15 @@ function tokenizeRow(row) {
         <path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14" /><path d="m7 22-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" />
       </svg>
     </IconToggle>
+    <IconToggle v-if="songId != null && !publicToken" class="cuebtn" :on="cueEdit" title="Sound cues: place clicks on the grid" @click="cueEdit = !cueEdit">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 21V4" /><path d="M5 4h12l-2.5 4 2.5 4H5" />
+      </svg>
+    </IconToggle>
+    <span v-if="cueEdit" class="segtoggle" title="Cue grid: beat, half, quarter, triplet">
+      <button v-for="d in [[1, '1'], [2, '1/2'], [4, '1/4'], [3, '1/3']]" :key="d[0]"
+        :class="{ on: cueDiv === d[0] }" @click="cueDiv = d[0]">{{ d[1] }}</button>
+    </span>
     <span class="muted" v-if="hasLoop">Loop: bar {{ loopStart }}–{{ loopEnd }} <button class="linkbtn" @click="clearLoop" title="Clear loop">clear</button></span>
     <span v-if="meta.has_tab" class="segtoggle seg-view" title="View">
       <button :class="{ on: !tabMode }" @click="tabMode && toggleTab()">♪ Chords</button>
@@ -1620,6 +1639,12 @@ function tokenizeRow(row) {
       <span class="tm-sep"></span>
       <label class="tm-row tm-item"><span>Count-in (one bar)</span><input type="checkbox" v-model="countIn" /></label>
       <div class="tm-row tm-item"><span>Click</span><MetronomeSettings v-model:vol="metroVol" :clicks="clicks" @cycle="cycleClick" /></div>
+      <div class="tm-row tm-item cuerow"><span>Cues</span>
+        <input type="checkbox" v-model="cuesOn" title="Play the sound cues" />
+        <input type="range" min="-40" max="24" step="1" v-model.number="cueVol" title="Cue volume" />
+        <span class="db">{{ cueVol }} dB</span>
+        <button class="linkbtn" :disabled="!cues.length" @click="clearCues" title="Remove every cue of this song">clear ({{ cues.length }})</button>
+      </div>
     </div>
     <div v-if="menu === 'more' && isCurrent" class="tmenu" :style="menuPos">
       <div class="tm-row tm-item"><span>Transpose</span>
@@ -1747,6 +1772,20 @@ function tokenizeRow(row) {
                 <span class="chip-deg" v-if="degree(c) && sectionCells[si][bi].chords.length <= 2">{{ degree(c) }}</span>
               </span>
             </template>
+          </span>
+
+          <!-- sound cues: ticks where a cue sits; in edit mode one slot per
+               subdivision, click to pin / unpin -->
+          <span v-if="cueEditHere || cueMap[sec.start_bar + bi]" class="cuelane" :class="{ edit: cueEditHere }">
+            <template v-if="cueEditHere">
+              <button
+                v-for="i in cueSlots(b)" :key="i" class="cueslot"
+                :class="{ on: cueAt(sec.start_bar + bi, i - 1, cueSlots(b)), beat: (i - 1) % cueDiv === 0 }"
+                @mousedown.stop @mouseup.stop
+                @click.stop="toggleCue(sec.start_bar + bi, i - 1, cueSlots(b))"
+              ></button>
+            </template>
+            <i v-for="(c, k) in cueMap[sec.start_bar + bi]" :key="'t' + k" class="cuetick" :style="{ left: (c.num / c.den * 100) + '%' }"></i>
           </span>
 
           <!-- annotation editor (opens on click of the marker) -->
@@ -2191,6 +2230,21 @@ h3 {
 .tpsec.on .tpval { color: var(--accent); border-color: var(--accent); cursor: pointer; }
 .tpsec .tplbl { font-size: 10px; color: var(--muted); margin-right: 3px; text-transform: uppercase; letter-spacing: .04em; }
 .tpsec.on .tplbl { color: inherit; opacity: .7; }
+
+/* sound cues: a thin lane along the bottom of the bar */
+.cuelane { position: absolute; left: 2px; right: 2px; bottom: 0; height: 5px; pointer-events: none; }
+.cuetick { position: absolute; top: 0; bottom: 0; width: 3px; border-radius: 2px; background: var(--accent); }
+.cuelane.edit { height: 16px; display: flex; gap: 1px; pointer-events: auto; z-index: 2; }
+.cueslot {
+  flex: 1; min-width: 0; padding: 0; border: none; border-radius: 2px; cursor: pointer;
+  background: color-mix(in srgb, var(--fg) 14%, var(--card));
+}
+.cueslot.beat { background: color-mix(in srgb, var(--fg) 30%, var(--card)); }
+.cueslot:hover { background: color-mix(in srgb, var(--accent) 55%, var(--card)); }
+.cueslot.on { background: var(--accent); }
+.cuelane.edit .cuetick { pointer-events: none; outline: 1px solid var(--card); }
+.cuerow input[type="range"] { width: 110px; }
+@media print { .cuelane { display: none; } }
 
 /* annotations */
 .bar.annotated {
