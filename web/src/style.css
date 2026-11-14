@@ -62,6 +62,108 @@
   /* the light theme's degree hues are saturated and dark — label goes pale */
   --dot-ink: #ffffff;
 }
+/* Extra palettes, picked beside the light/dark toggle (data-palette on <html>,
+   see App.vue). Each has a dark and a light variant; the toggle still chooses
+   between them. A palette defines EVERY colour token in both variants, so
+   nothing leaks through from the default theme. One hue per scale degree,
+   none shared with the accent: where the source palette runs short, a hue is
+   added (Gruvbox has no violet: degree V is ours). */
+/* Gruvbox Material, dark */
+:root[data-palette='gruvbox'] {
+  --bg: #282828;
+  --fg: #d4be98;
+  --muted: #a89984;
+  --accent: #d8a657;
+  --card: #32302f;
+  --border: #45403d;
+  --danger: #ea6962;
+  --on-accent: #282828;
+  --track: #45403d;
+  --sidebar: #1b1b1b;
+  --active-bg: #45403d;
+  --chip-bg: #3c3836;
+  --border-strong: #5a524c;
+  --deg-0: #ea6962;
+  --deg-1: #89b482;
+  --deg-2: #d3869b;
+  --deg-3: #7daea3;
+  --deg-4: #a996d6;
+  --deg-5: #e78a4e;
+  --deg-6: #a9b665;
+  --dot-ink: #282828;
+}
+/* Gruvbox Material, light */
+:root[data-palette='gruvbox'][data-theme='light'] {
+  --bg: #fbf1c7;
+  --fg: #4f3829;
+  --muted: #7c6f64;
+  --accent: #b47109;
+  --card: #f9f5d7;
+  --border: #e5d5ad;
+  --danger: #c14a4a;
+  --on-accent: #fbf1c7;
+  --track: #eee0b7;
+  --sidebar: #f2e5bc;
+  --active-bg: #eee0b7;
+  --chip-bg: #eee0b7;
+  --border-strong: #d5c4a1;
+  --deg-0: #c14a4a;
+  --deg-1: #4c7a5d;
+  --deg-2: #945e80;
+  --deg-3: #45707a;
+  --deg-4: #6f5a9e;
+  --deg-5: #c35e0a;
+  --deg-6: #6c782e;
+  --dot-ink: #fbf1c7;
+}
+/* Catppuccin Mocha (dark). Accent mauve; degree V is yellow, well away from it */
+:root[data-palette='catppuccin'] {
+  --bg: #1e1e2e;
+  --fg: #cdd6f4;
+  --muted: #a6adc8;
+  --accent: #cba6f7;
+  --card: #181825;
+  --border: #313244;
+  --danger: #f38ba8;
+  --on-accent: #1e1e2e;
+  --track: #313244;
+  --sidebar: #11111b;
+  --active-bg: #313244;
+  --chip-bg: #313244;
+  --border-strong: #45475a;
+  --deg-0: #f38ba8;
+  --deg-1: #94e2d5;
+  --deg-2: #f5c2e7;
+  --deg-3: #89b4fa;
+  --deg-4: #f9e2af;
+  --deg-5: #fab387;
+  --deg-6: #a6e3a1;
+  --dot-ink: #1e1e2e;
+}
+/* Catppuccin Latte (light) */
+:root[data-palette='catppuccin'][data-theme='light'] {
+  --bg: #eff1f5;
+  --fg: #4c4f69;
+  --muted: #6c6f85;
+  --accent: #8839ef;
+  --card: #e6e9ef;
+  --border: #ccd0da;
+  --danger: #d20f39;
+  --on-accent: #eff1f5;
+  --track: #ccd0da;
+  --sidebar: #dce0e8;
+  --active-bg: #ccd0da;
+  --chip-bg: #ccd0da;
+  --border-strong: #bcc0cc;
+  --deg-0: #d20f39;
+  --deg-1: #179299;
+  --deg-2: #ea76cb;
+  --deg-3: #1e66f5;
+  --deg-4: #df8e1d;
+  --deg-5: #fe640b;
+  --deg-6: #40a02b;
+  --dot-ink: #eff1f5;
+}
 /* SMuFL music font for the tab's rhythm lane and articulations (Steinberg,
    OFL, see assets/bravura-LICENSE.txt). Shipped unmodified: the OFL reserves
    the name, so a subset could not be called Bravura. */

@@ -64,7 +64,7 @@ export function useChordTiles(getKey) {
   let themeObserver = null
   onMounted(() => {
     themeObserver = new MutationObserver(() => { themeTick.value++ })
-    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-palette'] })
   })
   onUnmounted(() => { if (themeObserver) themeObserver.disconnect() })
 

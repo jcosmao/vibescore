@@ -68,7 +68,7 @@ aligned above the lyrics — all colored by scale degree.
 - **Per-song extras**: favourite, bar annotations, fingering overrides,
   display transposition, markdown note.
 - **MIDI generation** on demand via MuseScore when no `.mid` exists.
-- **Mobile-friendly**, light/dark theme, download original source file.
+- **Mobile-friendly**, light/dark theme in three palettes (default, Gruvbox Material, Catppuccin), download original source file.
 - **Extensible formats**: container decoding (BCFZ/BCFS/zip/raw gpif) and
   GPIF parsing 100% in Go — single static binary, no cgo.
 

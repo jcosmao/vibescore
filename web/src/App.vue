@@ -30,8 +30,15 @@ onMounted(() => { if (!onShare) loadFacets() })
 
 // Theme (persisted). Default dark.
 const theme = ref(localStorage.getItem('theme') || 'dark')
-function applyTheme() { document.documentElement.setAttribute('data-theme', theme.value) }
+// Palette (persisted): the colour family; the toggle picks its dark or light variant.
+const PALETTES = [['default', 'Default'], ['gruvbox', 'Gruvbox'], ['catppuccin', 'Catppuccin']]
+const palette = ref(PALETTES.some((p) => p[0] === localStorage.getItem('palette')) ? localStorage.getItem('palette') : 'default')
+function applyTheme() {
+  document.documentElement.setAttribute('data-theme', theme.value)
+  document.documentElement.setAttribute('data-palette', palette.value)
+}
 applyTheme()
+watch(palette, (p) => { localStorage.setItem('palette', p); applyTheme() })
 function toggleTheme() {
   theme.value = theme.value === 'dark' ? 'light' : 'dark'
   localStorage.setItem('theme', theme.value)
@@ -165,6 +172,9 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
             <rect x="2" y="6" width="20" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" />
           </svg>
         </button>
+        <select v-model="palette" class="palette-pick" title="Colour theme" aria-label="Colour theme">
+          <option v-for="p in PALETTES" :key="p[0]" :value="p[0]">{{ p[1] }}</option>
+        </select>
         <button class="ico" @click="toggleTheme" :title="theme === 'dark' ? 'Light mode' : 'Dark mode'">
           <svg v-if="theme === 'dark'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19" />
@@ -258,7 +268,10 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
 .role-badge.rw, .role-badge.admin { color: var(--accent); border-color: var(--accent); }
 .sb-tools { display: flex; align-items: center; justify-content: space-between; gap: 2px; }
 /* top-right of every page: shortcut help and theme toggle */
-.topbar { display: flex; justify-content: flex-end; gap: 2px; height: 36px; margin: -16px -20px 0 0; }
+.topbar { display: flex; justify-content: flex-end; align-items: center; gap: 2px; height: 36px; margin: -16px -20px 0 0; }
+.palette-pick { height: 28px; padding: 0 6px; margin-right: 2px; font-size: 12px; color: var(--muted); background: transparent;
+  border: 1px solid transparent; border-radius: 8px; cursor: pointer; }
+.palette-pick:hover, .palette-pick:focus { color: var(--fg); background: var(--card); border-color: var(--border); }
 
 .ico {
   display: inline-flex; align-items: center; justify-content: center;
