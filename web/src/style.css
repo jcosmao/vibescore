@@ -1,3 +1,17 @@
+/* Hallmark · checked: 2026-11-14 · genre: modern-minimal (inferred)
+ * floor: 0 FAIL · fixed: 13 (7a, 10a, 19, 28a, 29, 30a, 33, 39a, 40, 48, 50, 63, 67) · structural: 0 printed
+ * built: the project · shape: app screen · redesign: polish · v2.0.0 */
+/* Hallmark · waive 28b · the video sits in a cinema overlay opened by a click, below the fold and never the LCP · each video is a memo saved on a song and opened on demand, so there is no poster frame */
+/* Hallmark · waive 37 · display, body and chord faces plus three single-purpose faces · music notation needs Bravura glyphs and the transport timecode its own LCD face */
+/* Hallmark · dismissed 3 · the stripe marks a markdown blockquote in a user note, the standard quote convention */
+/* Hallmark · dismissed 28a · the first attachment thumbnail sits in a collapsed files panel, not the LCP */
+/* Hallmark · dismissed 41 · dot-ink is the page ground on purpose: it labels the coloured degree dots of the tab */
+/* Hallmark · dismissed 49 · these labels are short tag names and state words; the rows already wrap as a whole */
+/* Hallmark · answered F1 · the project's own rule (CLAUDE.md) keeps straight quotes in source and copy */
+/* Hallmark · answered F2 · same project rule: three periods, no typographic ellipsis */
+/* Hallmark · answered F7 · the shared recipe is the app's one field and panel surface, kept by the polish */
+/* Hallmark · answered F19 · weight 800 is only the scale-degree numeral on a chord tile */
+/* Hallmark · answered F24 · dialogs and popovers keep a hairline for the dark theme where the shadow vanishes */
 :root {
   /* Theme v2 (B3): warm neutral grays pulled toward the amber logo, flat. */
   --bg: #121110;
@@ -21,6 +35,44 @@
   --border-strong: #3a3731;
   --display: 'Space Grotesk Variable', 'Inter Variable', system-ui, sans-serif;
   --mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+  --font-body: 'Inter Variable', system-ui, sans-serif;
+  --font-chord: 'Roboto Condensed Variable', 'Inter Variable', sans-serif;
+  --font-music: 'Bravura';
+  --font-timecode: 'Share Tech Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  /* elevation and veils: one black at four strengths, plus the modal scrims */
+  --shade-1: rgba(0, 0, 0, 0.18);
+  --shade-2: rgba(0, 0, 0, 0.3);
+  --shade-3: rgba(0, 0, 0, 0.45);
+  --shade-4: rgba(0, 0, 0, 0.65);
+  --scrim: rgba(0, 0, 0, 0.5);
+  --scrim-strong: rgba(0, 0, 0, 0.6);
+  --on-fill: #ffffff;        /* text on a saturated colour fill */
+  --ink-on-color: #14161a;   /* dark text on a light colour fill */
+  --playing: #ff2f2f;        /* the bar being played, the tab cursor */
+  --well: #0b0a09;           /* video and spectrogram ground */
+  --ok: #10b981;
+  --warn: #fbbf24;
+  --accent-ink: var(--accent); /* accent used as TEXT on a tinted ground */
+  --field-edge: color-mix(in srgb, var(--muted) 75%, var(--bg)); /* 3:1 edge of a select */
+  /* the transport timecode is an LCD: dark in every theme */
+  --lcd-bg: #0b0c10;
+  --lcd-edge: #34383f;
+  --lcd-fg: #f2f3f5;
+  --lcd-dim: #9aa0aa;
+  /* MIDI test keyboard */
+  --key-white: #f6f6f6;
+  --key-white-ink: #333333;
+  --key-black: #2a2a2a;
+  --key-black-ink: #dddddd;
+  /* pedalboard: one colour per pedal */
+  --pedal-comp: #3f7fd0;
+  --pedal-tube: #2f9e5b;
+  --pedal-drive: #9a6b45;
+  --pedal-mod: #8a5cd0;
+  --pedal-eq: #6b7a8f;
+  --pedal-vol: #d0567f;
+  --pedal-delay: #1f9ea5;
+  --pedal-reverb: #c4553a;
   /* scale-degree colours I..VII — Gruvbox Material flavour, a touch lighter, on
      the dark background. Warm/earthy but hue-separated so adjacent degrees stay
      distinct on the chord tiles. */
@@ -45,6 +97,8 @@
   --card: #ffffff;
   --border: #e6e3dc;
   --danger: #d93d42;
+  --warn: #b45309;
+  --accent-ink: color-mix(in srgb, var(--accent) 55%, var(--fg));
   color-scheme: light;
   --sidebar: #f1efea;
   --active-bg: #fbecd0;
@@ -62,14 +116,14 @@
   /* the light theme's degree hues are saturated and dark — label goes pale */
   --dot-ink: #ffffff;
 }
-/* Extra palettes, picked beside the light/dark toggle (data-palette on <html>,
+/* Extra palettes, picked beside the light/dark toggle (data-scheme on <html>,
    see App.vue). Each has a dark and a light variant; the toggle still chooses
    between them. A palette defines EVERY colour token in both variants, so
    nothing leaks through from the default theme. One hue per scale degree,
    none shared with the accent: where the source palette runs short, a hue is
    added (Gruvbox has no violet: degree V is ours). */
 /* Gruvbox Material, dark */
-:root[data-palette='gruvbox'] {
+:root[data-scheme='gruvbox'] {
   --bg: #282828;
   --fg: #d4be98;
   --muted: #a89984;
@@ -93,10 +147,10 @@
   --dot-ink: #282828;
 }
 /* Gruvbox Material, light */
-:root[data-palette='gruvbox'][data-theme='light'] {
+:root[data-scheme='gruvbox'][data-theme='light'] {
   --bg: #fbf1c7;
   --fg: #4f3829;
-  --muted: #7c6f64;
+  --muted: #6f6358;
   --accent: #b47109;
   --card: #f9f5d7;
   --border: #e5d5ad;
@@ -117,7 +171,7 @@
   --dot-ink: #fbf1c7;
 }
 /* Catppuccin Mocha (dark). Accent mauve; degree V is yellow, well away from it */
-:root[data-palette='catppuccin'] {
+:root[data-scheme='catppuccin'] {
   --bg: #1e1e2e;
   --fg: #cdd6f4;
   --muted: #a6adc8;
@@ -141,10 +195,10 @@
   --dot-ink: #1e1e2e;
 }
 /* Catppuccin Latte (light) */
-:root[data-palette='catppuccin'][data-theme='light'] {
+:root[data-scheme='catppuccin'][data-theme='light'] {
   --bg: #eff1f5;
   --fg: #4c4f69;
-  --muted: #6c6f85;
+  --muted: #5c5f77;
   --accent: #8839ef;
   --card: #e6e9ef;
   --border: #ccd0da;
@@ -181,13 +235,13 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body {
-  font-family: 'Inter Variable', system-ui, sans-serif;
+  font-family: var(--font-body);
   background: var(--bg);
   color: var(--fg);
   transition: background 0.15s, color 0.15s;
 }
 a { color: inherit; text-decoration: none; }
-h1, h2, h3 { font-weight: 600; letter-spacing: -0.02em; }
+h1, h2, h3 { font-weight: 600; letter-spacing: -0.02em; overflow-wrap: break-word; min-width: 0; text-wrap: balance; }
 h1 { font-family: var(--display); }
 
 
@@ -202,6 +256,7 @@ h1 { font-family: var(--display); }
 }
 
 /* form controls */
+select { border-color: var(--field-edge) !important; }
 input[type='text'], input[type='number'], select {
   background: var(--card);
   border: 1px solid var(--border);
@@ -221,7 +276,7 @@ button {
   font-size: 14px;
 }
 button:hover:not(:disabled) { border-color: var(--accent); }
-button:disabled { opacity: 0.5; cursor: default; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* search */
 
@@ -245,16 +300,16 @@ input[type='range']::-webkit-slider-thumb {
   -webkit-appearance: none; appearance: none;
   width: 13px; height: 13px; margin-top: -4px; border-radius: 50%;
   background: var(--fg); border: none;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 1px 3px var(--shade-3);
 }
 input[type='range']::-moz-range-track { height: 5px; border-radius: 3px; background: var(--track); }
 input[type='range']::-moz-range-progress { height: 5px; border-radius: 3px; background: var(--accent); }
 input[type='range']::-moz-range-thumb {
   width: 13px; height: 13px; border-radius: 50%;
   background: var(--fg); border: none;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 1px 3px var(--shade-3);
 }
-input[type='range']:disabled { opacity: 0.45; cursor: default; }
+input[type='range']:disabled { opacity: 0.45; cursor: not-allowed; }
 
 /* tempo dual-range slider */
 .tempo-filter { gap: 10px; }
@@ -293,7 +348,7 @@ input[type='range']:disabled { opacity: 0.45; cursor: default; }
 }
 .row:last-child { border-bottom: none; }
 .row:hover { background: var(--card); }
-.row.head { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .5px; cursor: default; background: var(--card); }
+.row.head { color: var(--muted); font-size: 12px; cursor: default; background: var(--card); }
 .row.head:hover { background: var(--card); }
 .row .title { font-weight: 600; }
 /* loading skeletons */
@@ -325,7 +380,7 @@ input[type='range']:disabled { opacity: 0.45; cursor: default; }
   color: var(--fg); cursor: pointer; font-size: 12px;
 }
 .tag-pill:hover { border-color: var(--accent); }
-.tag-pill.on { background: var(--active-bg); border-color: var(--accent); color: var(--accent); }
+.tag-pill.on { background: var(--active-bg); border-color: var(--accent-ink); color: var(--accent-ink); }
 .tag-pill .tp-count { color: var(--muted); font-variant-numeric: tabular-nums; }
 .tag-pill.on .tp-count { color: var(--accent); opacity: .75; }
 /* a tag another user shared with me, on a song */
@@ -342,9 +397,12 @@ input[type='range']:disabled { opacity: 0.45; cursor: default; }
 }
 .stag-x { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1; padding: 0 2px; }
 .stag-x:hover { color: var(--danger); }
-.stag-add { width: 20px; height: 20px; border: 1px dashed var(--border); border-radius: 50%;
+/* a 32px hit target around the 20px dashed ring, without growing the row */
+.stag-add { position: relative; width: 32px; height: 32px; margin: -6px; border: none;
   background: none; color: var(--muted); cursor: pointer; line-height: 1; padding: 0; }
-.stag-add:hover { border-color: var(--accent); color: var(--accent); }
+.stag-add::before { content: ''; position: absolute; inset: 6px; border: 1px dashed var(--border); border-radius: 50%; }
+.stag-add:hover { color: var(--accent); }
+.stag-add:hover::before { border-color: var(--accent); }
 .stag-input { width: 80px; font-size: 11px; padding: 1px 5px; }
 
 .star { cursor: pointer; color: var(--muted); font-size: 16px; line-height: 1; }

@@ -68,27 +68,27 @@ const songLink = computed(() => {
     <div class="nprow">
       <RouterLink v-if="songLink" class="nowplaying" :to="songLink" :title="'Open ' + player.currentTitle">
         <span class="np-title">{{ player.currentTitle || 'Now playing' }}</span>
-        <span v-if="player.currentArtist" class="np-artist">— {{ player.currentArtist }}</span>
+        <span v-if="player.currentArtist" class="np-artist">by {{ player.currentArtist }}</span>
       </RouterLink>
-      <span v-else class="np-idle muted">Playlist — {{ queue.length }} song{{ queue.length > 1 ? 's' : '' }} · press play</span>
+      <span v-else class="np-idle muted">Playlist: {{ queue.length }} song{{ queue.length > 1 ? 's' : '' }}, press play</span>
     </div>
     <!-- line 2: the controls -->
     <div class="ctlrow">
       <span class="mrgroup transportg">
         <IconToggle round :disabled="queueIndex <= 0" @click="prev" title="Previous in playlist">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="19 20 9 12 19 4 19 20" /><line x1="5" y1="19" x2="5" y2="5" />
           </svg>
         </IconToggle>
         <PlayButton :playing="playing" :busy="busy" @click="onPlay"
           title="Play / Pause — Space" />
         <IconToggle round :disabled="queueIndex < 0 || queueIndex + 1 >= queue.length" @click="next" title="Next in playlist">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polygon points="5 4 15 12 5 20 5 4" /><line x1="19" y1="5" x2="19" y2="19" />
           </svg>
         </IconToggle>
         <IconToggle round @click="stop" title="Stop (back to the selected bar, else bar 1)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
             <rect x="6" y="6" width="12" height="12" rx="1" />
           </svg>
         </IconToggle>
@@ -96,12 +96,12 @@ const songLink = computed(() => {
       <span class="vsep"></span>
       <span class="mrgroup">
         <IconToggle :on="countIn" title="Count-in (one bar of clicks before play)" @click="countIn = !countIn">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="13" r="8" /><path d="M12 13V9" /><path d="M9 2h6" />
           </svg>
         </IconToggle>
         <IconToggle :on="metronome" title="Metronome" @click="metronome = !metronome">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M8 21h8l-2.2-15.5A1.5 1.5 0 0 0 12.3 4h-.6a1.5 1.5 0 0 0-1.5 1.5L8 21Z" /><path d="M6.5 16h11" /><path d="m12 14 4-7" />
           </svg>
         </IconToggle>
@@ -109,10 +109,10 @@ const songLink = computed(() => {
       <span class="vsep"></span>
       <button class="mrbtn" :class="{ on: songMuted }" @click="toggleSongMuted"
         :title="songMuted ? 'Unmute' : 'Mute'" aria-label="Mute">
-        <svg v-if="songMuted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg aria-hidden="true" v-if="songMuted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><line x1="22" y1="9" x2="16" y2="15" /><line x1="16" y1="9" x2="22" y2="15" />
         </svg>
-        <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg aria-hidden="true" v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" /><path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
         </svg>
       </button>

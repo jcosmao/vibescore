@@ -37,7 +37,7 @@ function onDbl() { if (props.default != null) emit('update:modelValue', props.de
 <template>
   <span class="knob" :style="{ width: size + 'px', height: size + 'px' }" :title="title"
     @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp" @dblclick="onDbl">
-    <svg :viewBox="`0 0 ${size} ${size}`">
+    <svg aria-hidden="true" :viewBox="`0 0 ${size} ${size}`">
       <circle :cx="size / 2" :cy="size / 2" :r="size / 2 - 2" fill="var(--bg)" stroke="var(--border)" />
       <line :x1="size / 2" :y1="size / 2" :x2="size / 2" :y2="3.5" :stroke="color" stroke-width="2"
         stroke-linecap="round" :transform="`rotate(${angle()} ${size / 2} ${size / 2})`" />

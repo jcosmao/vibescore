@@ -259,7 +259,7 @@ function goBack() {
   <template v-else-if="song">
     <!-- admin preview of a requested setup: listen first, then decide -->
     <div v-if="previewAs" class="preview-banner">
-      <span class="pb-icon">🎧</span>
+      <span class="pb-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2" /><rect x="3" y="14" width="4" height="6" rx="1.5" /><rect x="17" y="14" width="4" height="6" rx="1.5" /></svg></span>
       <span>Previewing <b>{{ previewAs }}</b>'s setup: listen to the song, then decide.</span>
       <span class="pb-actions">
         <button class="pb-accept" :disabled="previewBusy" @click="acceptPreview"
@@ -280,21 +280,21 @@ function goBack() {
       <span class="top-actions">
         <button class="ico" :class="{ on: queued }" @click="addToQueue"
           :title="queued ? 'Added to the playlist' : 'Add to playlist (plays after the current song)'">
-          <svg v-if="!queued" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg aria-hidden="true" v-if="!queued" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 6h12" /><path d="M3 12h12" /><path d="M3 18h8" /><path d="M18 14v8" /><path d="M14 18h8" />
           </svg>
-          <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <svg aria-hidden="true" v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="4 12 10 18 20 6" />
           </svg>
         </button>
         <a class="ico" :href="'/api/songs/' + encodeURIComponent(id) + '/download'" download title="Download source file">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" />
           </svg>
         </a>
         <span v-if="auth.admin" class="admin-wrap">
           <button class="ico" :class="{ on: adminOpen, spin: recaching }" @click="adminOpen = !adminOpen" title="Admin actions" aria-haspopup="menu">
-            <svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" stroke="none">
               <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
             </svg>
           </button>
@@ -333,7 +333,7 @@ function goBack() {
       <template #tags>
         <div class="song-tags">
           <span v-for="t in tags" :key="t" class="stag">{{ t }}<button v-if="auth.canWrite" class="stag-x stag-share" @click="openShare(t)" :title="'Share ' + t + ' with other users'">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2" /><path d="M3 20a6 6 0 0 1 12 0" /><path d="M16 5.2a3.2 3.2 0 0 1 0 5.6" /><path d="M18 14.5a6 6 0 0 1 3 5.5" /></svg>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2" /><path d="M3 20a6 6 0 0 1 12 0" /><path d="M16 5.2a3.2 3.2 0 0 1 0 5.6" /><path d="M18 14.5a6 6 0 0 1 3 5.5" /></svg>
           </button><button class="stag-x" @click="removeTag(t)" :title="'Remove ' + t">×</button></span>
           <span v-for="t in sharedTags" :key="t.owner + ':' + t.tag" class="stag shared" :title="'Shared by ' + t.owner">{{ t.tag }} <span class="stag-owner">{{ t.owner }}</span><button
             v-if="auth.canWrite" class="stag-x" @click="setShared(t, false)" :title="'Take this song off ' + t.tag">×</button></span>
@@ -363,10 +363,10 @@ function goBack() {
 
 <style scoped>
 .json-back { position: fixed; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center;
-  background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(3px); outline: none; }
+  background: var(--scrim); outline: none; }
 .json-box { width: min(1000px, 94vw); height: 85vh; display: flex; flex-direction: column;
   background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45); }
+  box-shadow: 0 20px 60px var(--shade-3); }
 .json-head { display: flex; align-items: center; padding: 10px 14px; font-weight: 600; color: var(--fg);
   border-bottom: 1px solid var(--border); }
 .json-x { margin-left: auto; background: none; border: none; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
@@ -384,17 +384,17 @@ function goBack() {
 .pb-icon { font-size: 16px; }
 .pb-actions { margin-left: auto; display: flex; gap: 8px; }
 .pb-actions button { font-size: 12px; padding: 4px 10px; border-radius: 7px; cursor: pointer; border: 1px solid var(--border); background: var(--card); color: var(--fg); }
-.pb-accept { border-color: #10b981 !important; color: #10b981 !important; }
-.pb-accept:hover:not(:disabled) { background: #10b981 !important; color: #fff !important; }
+.pb-accept { border-color: var(--ok) !important; color: var(--ok) !important; }
+.pb-accept:hover:not(:disabled) { background: var(--ok) !important; color: var(--ink-on-color) !important; }
 .pb-reject { border-color: var(--danger) !important; color: var(--danger) !important; }
-.pb-reject:hover:not(:disabled) { background: var(--danger) !important; color: #fff !important; }
+.pb-reject:hover:not(:disabled) { background: var(--danger) !important; color: var(--on-fill) !important; }
 .song-title { display: flex; align-items: center; gap: 12px; margin: 8px 0 0; }
 /* phone: let the title row wrap — overflowing past the viewport would widen
    the page layout and zoom the whole app out */
 @media (max-width: 640px) {
   .song-title { flex-wrap: wrap; gap: 8px; }
   }
-.song-title h1 { margin: 0; }
+.song-title h1 { margin: 0; overflow-wrap: break-word; min-width: 0; }
 .star { cursor: pointer; color: var(--muted); font-size: 24px; line-height: 1; }
 .star:hover, .star.on { color: var(--accent); }
 
@@ -409,11 +409,11 @@ function goBack() {
 .top-actions .ico.on { color: var(--accent); }
 .admin-wrap { position: relative; display: inline-flex; }
 .admin-menu { position: absolute; right: 0; top: 36px; z-index: 20; min-width: 210px; padding: 4px;
-  background: var(--card); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px var(--shade-2); }
 .admin-menu button { display: block; width: 100%; text-align: left; background: none; border: none; border-radius: 5px;
   padding: 7px 10px; color: var(--fg); cursor: pointer; font-size: 13px; }
 .admin-menu button:hover:not(:disabled) { background: var(--bg); }
-.admin-label { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; padding: 4px 10px 2px; }
+.admin-label { color: var(--muted); font-size: 10px; padding: 4px 10px 2px; }
 .byline .album { margin-left: 10px; padding-left: 10px; border-left: 1px solid var(--border); opacity: .8; }
 .song-tags { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .song-tags .stag { padding: 3px 4px 3px 10px; border-radius: 14px; border-color: var(--accent); background: var(--active-bg);
@@ -423,11 +423,11 @@ function goBack() {
 .song-tags .stag-share:hover { opacity: 1; }
 .song-tags .stag-share svg { width: 12px; height: 12px; }
 .song-tags .stag-owner { opacity: .7; font-size: 11px; }
-.tag-new { font-size: 12px; padding: 3px 10px; border: 1px dashed var(--border-strong); border-radius: 14px; background: none; color: var(--muted); cursor: pointer; }
+.tag-new { min-height: 32px; margin-block: -5px; font-size: 12px; padding: 3px 10px; border: 1px dashed var(--border-strong); border-radius: 14px; background: none; color: var(--muted); cursor: pointer; }
 .tag-new:hover { border-color: var(--accent); color: var(--accent); }
 .share-pop { position: absolute; right: 0; top: 36px; z-index: 20; width: 300px; padding: 12px;
-  background: var(--card); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
-.share-title { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin-bottom: 8px; }
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 24px var(--shade-2); }
+.share-title { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
 .share-url { width: 100%; font-size: 12px; padding: 5px 7px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
 .share-actions { display: flex; gap: 8px; margin-top: 10px; }
 .share-actions button { padding: 4px 10px; font-size: 13px; cursor: pointer; }

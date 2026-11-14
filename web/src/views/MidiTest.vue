@@ -188,11 +188,11 @@ onUnmounted(() => { if (jobPoll) clearInterval(jobPoll); if (aud) aud.destroy();
             title="Tags — searchable in the song mixer's instrument picker"
             @keydown.enter="$event.target.blur()" @blur="onTags(f, $event.target.value)" />
           <button class="link" @click="onRename(f)" title="Rename">
-            <svg style="width:13px;height:13px;vertical-align:-2px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg aria-hidden="true" style="width:13px;height:13px;vertical-align:-2px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
             </svg></button>
           <button class="link danger" @click="onDelete(f)" title="Delete">
-            <svg style="width:13px;height:13px;vertical-align:-2px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg aria-hidden="true" style="width:13px;height:13px;vertical-align:-2px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
             </svg></button>
         </div>
@@ -213,7 +213,7 @@ onUnmounted(() => { if (jobPoll) clearInterval(jobPoll); if (aud) aud.destroy();
       </div>
       <ul class="jobs" v-if="sfJobs.length">
         <li v-for="j in sfJobs" :key="j.name + j.started" :class="j.state">
-          <span v-if="j.state === 'converting'">⏳</span><span v-else-if="j.state === 'done'">✓</span><span v-else>✕</span>
+          <span v-if="j.state === 'converting'">converting</span><span v-else-if="j.state === 'done'">✓</span><span v-else>✕</span>
           <span>{{ j.name }}</span>
           <span class="st">{{ j.state === 'converting' ? 'compressing…' : (j.state === 'done' ? 'compressed' : ('failed: ' + (j.error || ''))) }}</span>
         </li>
@@ -225,7 +225,7 @@ onUnmounted(() => { if (jobPoll) clearInterval(jobPoll); if (aud) aud.destroy();
       <div class="row">
         <label>Font
           <select v-model="testFont" @change="onPickFont">
-            <option value="">— select —</option>
+            <option value="">Select</option>
             <option v-for="f in sf.files" :key="f" :value="f">{{ f }}</option>
           </select>
         </label>
@@ -278,8 +278,8 @@ onUnmounted(() => { if (jobPoll) clearInterval(jobPoll); if (aud) aud.destroy();
 .jobs .st { color: var(--muted); }
 .err { color: var(--danger); background: var(--bg); border: 1px solid var(--border); padding: 8px; white-space: pre-wrap; font-size: 12px; }
 .kbd { display: flex; gap: 2px; margin-top: 12px; }
-.key { width: 42px; height: 90px; border: 1px solid var(--border); background: #f6f6f6; color: #333;
+.key { width: 42px; height: 90px; border: 1px solid var(--border); background: var(--key-white); color: var(--key-white-ink);
   border-radius: 0 0 5px 5px; cursor: pointer; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; font-size: 11px; }
-.key.black { background: #2a2a2a; color: #ddd; }
-.key:active { background: var(--accent); color: #fff; }
+.key.black { background: var(--key-black); color: var(--key-black-ink); }
+.key:active { background: var(--accent); color: var(--on-fill); }
 </style>

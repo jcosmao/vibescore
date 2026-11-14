@@ -106,8 +106,8 @@ function enter() {
               <span class="inst-font">{{ o.font }}</span>{{ o.name }}
               <span v-if="o.tags" class="inst-tags">{{ o.tags }}</span>
               <span class="inst-star" :class="{ on: stars.has(o.key) }"
-                title="Star — keep at the top of the list"
-                @click.stop="toggleStar(o.key)">★</span>
+                title="Star: keep at the top of the list"
+                @click.stop="toggleStar(o.key)"><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8Z" /></svg></span>
             </button>
           </li>
           <li v-if="!filtered.length" class="ovr-modal-empty">No match.</li>
@@ -120,10 +120,10 @@ function enter() {
 
 <style scoped>
 .ovr-modal { position: fixed; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center;
-  background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(3px); }
+  background: var(--scrim); }
 .ovr-modal-box { max-height: 70vh; display: flex; flex-direction: column;
   background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45); }
+  box-shadow: 0 20px 60px var(--shade-3); }
 .ovr-modal-head { display: flex; align-items: center; padding: 12px 14px; font-weight: 600; color: var(--fg);
   border-bottom: 1px solid var(--border); }
 .ovr-modal-x { margin-left: auto; background: none; border: none; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
@@ -143,7 +143,7 @@ function enter() {
   font-size: 10px; color: var(--muted); border: 1px solid var(--border); background: var(--bg); }
 .inst-list .inst-tags { margin-left: auto; font-size: 10px; color: var(--muted); font-style: italic;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40%; }
-.inst-list .inst-star { margin-left: auto; padding: 0 3px; color: var(--muted); opacity: 0; font-size: 13px; }
+.inst-list .inst-star { display: inline-flex; margin-left: auto; padding: 0 3px; color: var(--muted); opacity: 0; font-size: 13px; }
 .inst-list .inst-tags + .inst-star { margin-left: 6px; }
 .inst-list .inst-item:hover .inst-star, .inst-list .inst-item.sel .inst-star { opacity: 0.6; }
 .inst-list .inst-star.on { opacity: 1 !important; color: var(--accent); }

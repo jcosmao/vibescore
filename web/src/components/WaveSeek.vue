@@ -213,7 +213,7 @@ onUnmounted(() => { if (ro) ro.disconnect(); stopTick() })
     </div>
     <div ref="wrap" class="ws-wave" title="Seek · shift-drag = loop range"
       @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp">
-      <canvas ref="cv"></canvas>
+      <canvas ref="cv" aria-label="Seek bar"></canvas>
     </div>
   </div>
 </template>

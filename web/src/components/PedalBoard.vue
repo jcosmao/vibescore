@@ -129,14 +129,14 @@ export const PEDAL_DEF = {
    identical look to the song mixer's board (the rules moved here with the markup) */
 .fxpedals { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; }
 /* every pedal has its own stompbox colour (--pc), away from the app's yellow accent */
-.p-comp { --pc: #3f7fd0; }
-.p-tube { --pc: #2f9e5b; }
-.p-drive { --pc: #9a6b45; }
-.p-mod { --pc: #8a5cd0; }
-.p-eq { --pc: #6b7a8f; }
-.p-vol { --pc: #d0567f; }
-.p-delay { --pc: #1f9ea5; }
-.p-reverb { --pc: #c4553a; }
+.p-comp { --pc: var(--pedal-comp); }
+.p-tube { --pc: var(--pedal-tube); }
+.p-drive { --pc: var(--pedal-drive); }
+.p-mod { --pc: var(--pedal-mod); }
+.p-eq { --pc: var(--pedal-eq); }
+.p-vol { --pc: var(--pedal-vol); }
+.p-delay { --pc: var(--pedal-delay); }
+.p-reverb { --pc: var(--pedal-reverb); }
 .fxpedal { display: inline-flex; flex-direction: column; align-items: stretch; gap: 6px;
   padding: 6px 8px 5px; min-width: 74px; flex: 0 0 auto;
   border: 1px solid var(--border); border-radius: 8px; opacity: 0.55; background: var(--card); }
@@ -145,7 +145,7 @@ export const PEDAL_DEF = {
 .fxhead { border: none; border-radius: 6px; padding: 2px 8px; cursor: pointer;
   font-size: 11px; font-weight: 700; letter-spacing: .3px; text-align: center;
   background: color-mix(in srgb, var(--pc) 22%, transparent); color: var(--muted); }
-.fxpedal.on .fxhead { background: var(--pc); color: #fff; }
+.fxpedal.on .fxhead { background: var(--pc); color: var(--on-fill); }
 .fxtsel { background: var(--bg); color: var(--fg); border: 1px solid var(--border);
   border-radius: 6px; padding: 1px 3px; font-size: 10px; text-align: center; }
 .fxknobs { display: flex; justify-content: center; gap: 10px; }

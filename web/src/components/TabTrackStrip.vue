@@ -103,7 +103,7 @@ function togglePanel(name) {
       @click="emit('toggle', i)" :title="t.isBass ? 'Bass' : 'Guitar'"
     ><i class="dot" /> {{ t.name }}</button>
     <span v-if="tuningNotice" class="tabwarn" :title="'The frets of this tab assume ' + tuningNotice + ' tuning, not standard.'">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
         <line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
       </svg>tuning {{ tuningNotice }}
@@ -146,7 +146,7 @@ function togglePanel(name) {
     <div v-if="openPanel === 'rhythm'" class="legendpanel" :style="panelStyle">
       <h4>Values</h4>
       <div class="lgrow" v-for="r in RHYTHM_KEY" :key="r.name">
-        <svg class="ric" viewBox="0 0 30 34">
+        <svg aria-hidden="true" class="ric" viewBox="0 0 30 34">
           <text class="mus" x="11.5" y="28">{{ GLYPH.head[r.v >= 4 ? 4 : r.v >= 2 ? 2 : 1] }}</text>
           <rect v-if="r.v < 4" class="ink" x="17.3" y="7" width="1.3" height="20" />
           <text v-if="r.v < 1" class="mus" x="17.3" y="7">{{ GLYPH.flag[r.v] }}</text>
@@ -155,7 +155,7 @@ function togglePanel(name) {
         <span>{{ r.name }}</span><b>{{ r.len }}</b>
       </div>
       <div class="lgrow">
-        <svg class="ric" viewBox="0 0 30 34">
+        <svg aria-hidden="true" class="ric" viewBox="0 0 30 34">
           <text class="mus tup" x="15" y="6" text-anchor="middle">{{ GLYPH.tuplet3 }}</text>
           <text v-for="k in 3" :key="k" class="mus" :x="(k - 1) * 10 + 1" y="28">{{ GLYPH.head[1] }}</text>
           <rect v-for="k in 3" :key="'s' + k" class="ink" :x="(k - 1) * 10 + 6.8" y="9" width="1.3" height="18" />
@@ -166,7 +166,7 @@ function togglePanel(name) {
       <div class="lgsep" />
       <h4>Rests</h4>
       <div class="lgrow" v-for="r in REST_KEY" :key="r.name">
-        <svg class="ric" viewBox="0 0 30 34">
+        <svg aria-hidden="true" class="ric" viewBox="0 0 30 34">
           <text class="mus rest" x="15" :y="r.v >= 4 ? 15 : r.v >= 2 ? 23 : 21" text-anchor="middle">{{ GLYPH.rest[r.v] }}</text>
         </svg>
         <span>{{ r.name }}</span>
@@ -198,7 +198,7 @@ function togglePanel(name) {
 .legendpanel { position: fixed; width: 260px; max-width: 80vw;
   max-height: 70vh; overflow-y: auto;
   background: var(--card); border: 1px solid var(--border); border-radius: 10px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); padding: 10px 12px; z-index: 40; text-align: left; }
+  box-shadow: 0 8px 24px var(--shade-2); padding: 10px 12px; z-index: 40; text-align: left; }
 .legendpanel h4 { margin: 0 0 6px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em;
   color: var(--muted); font-weight: 700; }
 .legendpanel .lgrow { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 12px; color: var(--fg); }
@@ -219,7 +219,7 @@ function togglePanel(name) {
   border: 2px solid var(--muted); color: var(--muted); }
 /* rhythm-symbol icon: the tab lane's Bravura glyphs at legend scale */
 .ric { width: 30px; height: 34px; flex: none; overflow: visible; }
-.ric .mus { font-family: 'Bravura'; font-size: 24px; fill: var(--fg); }
+.ric .mus { font-family: var(--font-music); font-size: 24px; fill: var(--fg); }
 .ric .mus.rest { fill: var(--accent); }
 .ric .mus.tup { font-size: 14px; fill: var(--muted); }
 .ric .ink { fill: var(--fg); }
@@ -227,7 +227,7 @@ function togglePanel(name) {
 .lgf.harm { border-radius: 0; width: 20px; height: 20px; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
 /* technique mark, written as on the tab */
 .lgm { min-width: 52px; flex: none; font: italic 600 11px system-ui, sans-serif; color: var(--fg); }
-.lgm.mus { font-family: 'Bravura'; font-style: normal; font-size: 20px; line-height: 1; }
+.lgm.mus { font-family: var(--font-music); font-style: normal; font-size: 20px; line-height: 1; }
 /* non-standard tuning: icon + tinted text, deliberately NOT a pill (the track
    toggles right next to it are pills, and a bordered chip would read as one
    more track to click) */
@@ -238,11 +238,7 @@ function togglePanel(name) {
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
-  color: #b45309;
+  color: var(--warn);
 }
 .tabwarn svg { width: 13px; height: 13px; flex: none; }
-:root[data-theme="dark"] .tabwarn { color: #fbbf24; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .tabwarn { color: #fbbf24; }
-}
 </style>

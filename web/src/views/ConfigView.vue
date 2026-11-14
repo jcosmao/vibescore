@@ -153,7 +153,7 @@ onUnmounted(() => poll && clearInterval(poll))
       <button v-for="t in tabs" :key="t.id" role="tab" class="ctab" :class="{ on: tab === t.id }"
         :aria-selected="tab === t.id" @click="setTab(t.id)">{{ t.label }}<span v-if="t.count" class="ccount">{{ t.count }}</span></button>
       <a v-if="auth.admin" class="ctab ext" href="/api/docs" target="_blank" rel="noopener" title="OpenAPI / Redoc, new tab">API docs
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
         </svg></a>
     </div>
@@ -164,7 +164,7 @@ onUnmounted(() => poll && clearInterval(poll))
       <section v-show="tab === 'soundfont'">
         <h3>Default MIDI soundfont</h3>
         <p class="muted small">The GM soundfont used to render every song's MIDI. Subset fonts
-          (a voice, one instrument…) are <b>override-only</b> — pick them per channel in a song's mixer.</p>
+          (a voice, one instrument…) are <b>override-only</b>: pick them per channel in a song's mixer.</p>
         <div class="row">
           <select v-if="gmFiles.length" :value="sf.selected" @change="onSelectSf">
             <option v-for="f in gmFiles" :key="f" :value="f">{{ f }}</option>
@@ -183,7 +183,7 @@ onUnmounted(() => poll && clearInterval(poll))
           <li v-for="j in sfJobs" :key="j.name + j.started" :class="j.state">
             <span class="spin" v-if="j.state === 'converting'">⟳</span>
             <span v-else-if="j.state === 'done'">✓</span>
-            <span v-else>⚠︎</span>
+            <span v-else><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.5 20h19Z" /><path d="M12 10v4.5" /><path d="M12 17.5h.01" /></svg></span>
             <b>{{ j.name }}</b>
             <span class="st">{{ j.state === 'converting' ? 'compressing to .sf3…' : (j.state === 'done' ? 'compressed' : ('failed: ' + (j.error || ''))) }}</span>
           </li>
@@ -230,9 +230,9 @@ onUnmounted(() => poll && clearInterval(poll))
           <tbody>
             <tr v-for="r in prefReqs" :key="r.song_id + '-' + r.user">
               <td class="rq-user">{{ r.user }}</td>
-              <td class="rq-song">{{ r.title || ('#' + r.song_id) }}<span class="muted" v-if="r.artist"> — {{ r.artist }}</span></td>
+              <td class="rq-song">{{ r.title || ('#' + r.song_id) }}<span class="muted" v-if="r.artist">, {{ r.artist }}</span></td>
               <td class="muted small">{{ reqDate(r.ts) }}</td>
-              <td><RouterLink class="btn rq-listen" :to="{ path: '/song/' + r.song_id, query: { as: r.user } }">🎧 listen</RouterLink></td>
+              <td><RouterLink class="btn rq-listen" :to="{ path: '/song/' + r.song_id, query: { as: r.user } }"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2" /><rect x="3" y="14" width="4" height="6" rx="1.5" /><rect x="17" y="14" width="4" height="6" rx="1.5" /></svg> listen</RouterLink></td>
               <td><button class="btn rq-reject" @click="rejectReq(r)">✕ reject</button></td>
             </tr>
           </tbody>
@@ -241,7 +241,7 @@ onUnmounted(() => poll && clearInterval(poll))
 
       <section v-show="tab === 'activity'">
         <h3>Activity log</h3>
-        <p class="muted small">Mutating API actions, newest first (user · IP · action · result). Kept to the last 20 000 entries.</p>
+        <p class="muted small">Mutating API actions, newest first (user, IP, action, result). Kept to the last 20 000 entries.</p>
         <div class="row">
           <button class="btn" @click="loadAudit(true)">{{ audit.length ? 'Refresh' : 'Load' }}</button>
           <select v-if="auditUsers.length" v-model="auditUser" @change="onAuditUser" title="Filter by user">
@@ -284,7 +284,7 @@ onUnmounted(() => poll && clearInterval(poll))
 
 <style scoped>
 .config { max-width: 960px; }
-.config h1 { margin: 0 0 14px; font-size: 32px; font-weight: 700; letter-spacing: -0.5px; }
+.config h1 { text-wrap: balance; margin: 0 0 14px; font-size: 32px; font-weight: 700; letter-spacing: -0.5px; }
 .ctabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 22px; border-bottom: 1px solid var(--border); }
 .ctab { display: inline-flex; align-items: center; gap: 6px; padding: 9px 14px; margin-bottom: -1px;
   background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); font-size: 14px; }
@@ -316,7 +316,7 @@ onUnmounted(() => poll && clearInterval(poll))
 .sflist td { padding: 5px 8px 5px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 45%, transparent); vertical-align: middle; }
 .sflist .nowrap { white-space: nowrap; }
 .sflist tr.sel td { font-weight: 600; }
-.sflist .pill { margin-left: 8px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: 1px 7px; }
+.sflist .pill { margin-left: 8px; font-size: 10px; font-weight: 600; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: 1px 7px; }
 .config .chk { display: flex; align-items: center; gap: 7px; margin-top: 10px; font-size: 13px; color: var(--muted); cursor: pointer; }
 .config .jobs { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-direction: column; gap: 4px; }
 .config .jobs li { display: flex; align-items: center; gap: 8px; font-size: 13px; }
@@ -325,6 +325,6 @@ onUnmounted(() => poll && clearInterval(poll))
 .reqtable { border-collapse: collapse; font-size: 13px; }
 .reqtable td { padding: 5px 14px 5px 0; border-bottom: 1px solid var(--border); }
 .rq-user { font-weight: 600; color: var(--accent); }
-.rq-listen { text-decoration: none; display: inline-block; }
+.rq-listen { text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
 .rq-reject { color: var(--danger); }
 </style>

@@ -473,9 +473,9 @@ const pageInfo = () => {
     </div>
 
     <div class="pager" v-if="result.total > limit">
-      <button :disabled="offset === 0" @click="page(-1)">‹ Previous</button>
+      <button :disabled="offset === 0" @click="page(-1)">Previous</button>
       <span class="muted">{{ pageInfo() }}</span>
-      <button :disabled="offset + limit >= result.total" @click="page(1)">Next ›</button>
+      <button :disabled="offset + limit >= result.total" @click="page(1)">Next</button>
     </div>
   </div>
 </template>
@@ -508,7 +508,7 @@ const pageInfo = () => {
 .lib-tags.always { display: flex; }
 
 .chips { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.chip { font-size: 13px; border-radius: 999px; }
+.chip { min-height: 32px; font-size: 13px; border-radius: 999px; }
 .chip.add { padding: 6px 12px; background: none; border: 1px dashed var(--border-strong); color: var(--muted); }
 .chip.add:hover { color: var(--fg); border-color: var(--accent); }
 .chip.on { display: inline-flex; align-items: center; border: 1px solid var(--accent); background: var(--active-bg); }
@@ -522,7 +522,7 @@ const pageInfo = () => {
 .pop {
   position: absolute; top: calc(100% + 8px); left: 0; z-index: 20; padding: 14px 16px;
   background: var(--card); border: 1px solid var(--border-strong); border-radius: 12px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, .35);
+  box-shadow: 0 16px 40px var(--shade-2);
 }
 .pop label { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
 .tempo-val { font-family: var(--mono); color: var(--fg); min-width: 70px; }
@@ -550,7 +550,7 @@ const pageInfo = () => {
 .lrow:hover { background: var(--card); }
 .lrow.head {
   border-top: none; padding: 11px 16px; background: var(--sidebar); cursor: default;
-  font-size: 11px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--muted);
+  font-size: 11px; font-weight: 600; color: var(--muted);
 }
 .lrow.head:hover { background: var(--sidebar); }
 .sortable { cursor: pointer; }
@@ -575,12 +575,12 @@ const pageInfo = () => {
 .ktile { display: none; }
 
 .np-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; margin-right: 7px; }
-.np-eq i { width: 3px; height: 4px; background: var(--accent); border-radius: 1px; }
+.np-eq i { width: 3px; height: 11px; transform: scaleY(.36); transform-origin: bottom; background: var(--accent); border-radius: 1px; }
 .np-eq.on i { animation: np-eq .9s ease-in-out infinite alternate; }
 .np-eq.on i:nth-child(2) { animation-delay: -.3s; }
 .np-eq.on i:nth-child(3) { animation-delay: -.6s; }
-@keyframes np-eq { from { height: 3px; } to { height: 11px; } }
-@media (prefers-reduced-motion: reduce) { .np-eq.on i { animation: none; height: 8px; } }
+@keyframes np-eq { from { transform: scaleY(.27); } to { transform: scaleY(1); } }
+@media (prefers-reduced-motion: reduce) { .np-eq.on i { animation: none; transform: scaleY(.73); } }
 
 .lrow.skel { cursor: default; }
 .lrow.skel:hover { background: none; }

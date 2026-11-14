@@ -90,7 +90,7 @@ defineExpose({ startNote, startMyNote })
 }
 .note-head { display: flex; align-items: center; gap: 10px; }
 .note-head.sep { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
-.note-title { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+.note-title { font-size: 12px; color: var(--muted); }
 .note-title.mine b { color: var(--accent); font-weight: 600; }
 .note-edit { margin-left: auto; font-size: 12px; padding: 3px 8px; }
 .note-panel textarea { width: 100%; margin-top: 8px; font-family: inherit; font-size: 14px; }
@@ -99,7 +99,7 @@ defineExpose({ startNote, startMyNote })
 .md { font-size: 14px; line-height: 1.5; }
 .md :first-child { margin-top: 4px; }
 .md :last-child { margin-bottom: 0; }
-.md h1, .md h2, .md h3 { font-size: 1.05em; margin: 10px 0 4px; }
+.md h1, .md h2, .md h3 { text-wrap: balance; font-size: 1.05em; margin: 10px 0 4px; }
 .md code { background: var(--bg); padding: 1px 4px; border-radius: 4px; }
 .md pre { background: var(--bg); padding: 8px; border-radius: 6px; overflow-x: auto; }
 .md a { color: var(--accent); text-decoration: underline; }

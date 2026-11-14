@@ -58,9 +58,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 
 <style scoped>
 .kh-back { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center;
-  background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(3px); }
+  background: var(--scrim); }
 .kh { width: min(380px, 92vw); padding: 16px 18px; background: var(--card); border: 1px solid var(--border);
-  border-radius: 12px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45); }
+  border-radius: 12px; box-shadow: 0 20px 60px var(--shade-3); }
 .kh-head { display: flex; align-items: center; font-weight: 600; margin-bottom: 10px; }
 .kh-x { margin-left: auto; background: none; border: none; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
 .kh-row { display: flex; align-items: center; gap: 12px; padding: 6px 0; font-size: 14px; border-top: 1px solid var(--border); }

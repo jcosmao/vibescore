@@ -77,8 +77,8 @@ const degColor = (d) => (d >= 0 ? `var(--deg-${d})` : 'var(--muted)')
 <template>
   <div class="chord" :style="color ? { borderColor: color } : null">
     <div class="nm" :style="color ? { color } : null">{{ name }}</div>
-    <div v-if="!geom" class="muted">—</div>
-    <svg v-else :width="geom.width" :height="geom.height">
+    <div v-if="!geom" class="muted">No diagram</div>
+    <svg aria-hidden="true" v-else :width="geom.width" :height="geom.height">
       <rect v-if="geom.start === 1" :x="padX" :y="padY" :width="geom.gridRight - padX" height="3" fill="currentColor" />
       <!-- shape up the neck: the starting fret as a bare bold number -->
       <text v-else :x="padX - R - 3" :y="padY + H * 0.78" fill="currentColor" font-size="11"

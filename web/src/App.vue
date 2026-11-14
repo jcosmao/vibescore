@@ -35,7 +35,7 @@ const PALETTES = [['default', 'Default'], ['gruvbox', 'Gruvbox'], ['catppuccin',
 const palette = ref(PALETTES.some((p) => p[0] === localStorage.getItem('palette')) ? localStorage.getItem('palette') : 'default')
 function applyTheme() {
   document.documentElement.setAttribute('data-theme', theme.value)
-  document.documentElement.setAttribute('data-palette', palette.value)
+  document.documentElement.setAttribute('data-scheme', palette.value)
 }
 applyTheme()
 watch(palette, (p) => { localStorage.setItem('palette', p); applyTheme() })
@@ -94,7 +94,7 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
           <img class="brand-ico" :src="iconSrc" alt="VibeScore" />
         </RouterLink>
         <button class="ico sb-toggle" @click="toggleSidebar" :title="ui.sidebarOpen ? 'Collapse the sidebar' : 'Expand the sidebar'">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" />
             <path v-if="ui.sidebarOpen" d="m16 10-2 2 2 2" /><path v-else d="m14 10 2 2-2 2" />
           </svg>
@@ -105,7 +105,7 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
         <RouterLink to="/" :class="{ active: starredTab }" title="Starred">
           <Icon name="star" :filled="starredTab" /><span class="sb-label">Starred</span></RouterLink>
         <RouterLink :to="{ path: '/', query: { starred: 0 } }" :class="{ active: allTab }" title="Library">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M4 19V5M9 19V5M14 19l-3-14M19 19 16 5" />
           </svg><span class="sb-label">Library</span>
           <span v-if="facets.count" class="sb-count">{{ facets.count.toLocaleString() }}</span></RouterLink>
@@ -150,13 +150,13 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
         </div>
         <div class="sb-tools">
           <RouterLink class="ico" :class="{ on: configTab }" to="/config" title="Configuration">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z" />
             <circle cx="12" cy="12" r="3" />
             </svg>
           </RouterLink>
           <a class="ico" v-if="auth.enabled && auth.logoutUrl && auth.user" :href="auth.logoutUrl" title="Log out">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" />
             </svg>
           </a>
@@ -168,7 +168,7 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
     <main :class="{ 'has-playerbar': showPlayerBar }">
       <div v-if="!isShare" class="topbar">
         <button class="ico" :class="{ on: ui.helpOpen }" @click="ui.helpOpen = !ui.helpOpen" title="Keyboard shortcuts (?)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <rect x="2" y="6" width="20" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" />
           </svg>
         </button>
@@ -176,10 +176,10 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
           <option v-for="p in PALETTES" :key="p[0]" :value="p[0]">{{ p[1] }}</option>
         </select>
         <button class="ico" @click="toggleTheme" :title="theme === 'dark' ? 'Light mode' : 'Dark mode'">
-          <svg v-if="theme === 'dark'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg aria-hidden="true" v-if="theme === 'dark'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19" />
           </svg>
-          <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg aria-hidden="true" v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z" />
           </svg>
         </button>
@@ -192,12 +192,12 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
     <nav v-if="!isShare" class="tabbar">
       <RouterLink to="/" :class="{ active: starredTab }"><Icon name="star" :filled="starredTab" />Starred</RouterLink>
       <RouterLink :to="{ path: '/', query: { starred: 0 } }" :class="{ active: allTab }">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>Library</RouterLink>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>Library</RouterLink>
       <RouterLink to="/config" :class="{ active: configTab }">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z" />
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z" />
             <circle cx="12" cy="12" r="3" /></svg>Settings</RouterLink>
       <button :class="{ active: ui.drawer }" @click="ui.drawer = !ui.drawer">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg>Menu</button>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg>Menu</button>
     </nav>
   </div>
   <TagShareDialog v-if="!isShare" />
@@ -237,7 +237,7 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
 .sb-recent { display: flex; flex-direction: column; gap: 2px; }
 .sb-recent .sb-title, .sb-tags .sb-title { display: flex; align-items: center; }
 .sb-recent .sb-title { margin-bottom: 4px; }
-.sb-clear { margin-left: auto; padding: 0; background: none; border: none; font-size: 11px; color: var(--muted);
+.sb-clear { min-height: 32px; margin-block: -10px; margin-left: auto; padding: 0; background: none; border: none; font-size: 11px; color: var(--muted);
   text-transform: none; letter-spacing: 0; font-weight: 400; }
 .sb-clear:hover:not(:disabled) { color: var(--fg); }
 .rc { display: flex; align-items: center; gap: 10px; padding: 5px 10px; border-radius: 8px; min-width: 0; }
@@ -249,14 +249,14 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
 .rc-text { display: flex; flex-direction: column; min-width: 0; }
 .rc-title { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rc-artist { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sb-title { padding: 0 12px; font-size: 11px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+.sb-title { padding: 0 12px; font-size: 11px; font-weight: 600; color: var(--muted); }
 .sb-tagrow { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 8px; }
 
 .sb-foot { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
 .ident { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: var(--card); min-width: 0; }
 .avatar {
   width: 32px; height: 32px; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center;
-  background: var(--active-bg); color: var(--accent); font-weight: 700;
+  background: var(--active-bg); color: var(--accent-ink); font-weight: 700;
 }
 .ident-text { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
 .ident-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
@@ -270,7 +270,7 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
 /* top-right of every page: shortcut help and theme toggle */
 .topbar { display: flex; justify-content: flex-end; align-items: center; gap: 2px; height: 36px; margin: -16px -20px 0 0; }
 .palette-pick { height: 28px; padding: 0 6px; margin-right: 2px; font-size: 12px; color: var(--muted); background: transparent;
-  border: 1px solid transparent; border-radius: 8px; cursor: pointer; }
+  border: 1px solid var(--field-edge); border-radius: 8px; cursor: pointer; }
 .palette-pick:hover, .palette-pick:focus { color: var(--fg); background: var(--card); border-color: var(--border); }
 
 .ico {
@@ -313,7 +313,7 @@ main.has-playerbar { padding-bottom: calc(var(--playerbar-h, 110px) + 16px); }
   .shell { --sidebar-w: 0px; --tabbar-h: calc(56px + env(safe-area-inset-bottom)); }
   .shell.rail { --sidebar-w: 0px; }
   .sidebar { width: 272px; transform: translateX(-100%); transition: transform .2s ease; box-shadow: none; }
-  .sidebar.open { transform: none; box-shadow: 0 0 40px rgba(0, 0, 0, .5); }
+  .sidebar.open { transform: none; box-shadow: 0 0 40px var(--shade-3); }
   /* the drawer is always the full sidebar, whatever the desktop rail state */
   .rail .sidebar { padding: 16px 12px; align-items: stretch; }
   .rail .sb-head { flex-direction: row; }
@@ -325,7 +325,7 @@ main.has-playerbar { padding-bottom: calc(var(--playerbar-h, 110px) + 16px); }
   .rail .ident { padding: 8px 10px; background: var(--card); }
   .rail .sb-tools { flex-direction: row; }
   .sb-toggle { display: none; }
-  .drawer-veil { display: block; position: fixed; inset: 0; z-index: 39; background: rgba(0, 0, 0, .45); }
+  .drawer-veil { display: block; position: fixed; inset: 0; z-index: 39; background: var(--scrim); }
 
   main { padding: 16px 12px calc(var(--tabbar-h) + 16px); }
   .topbar { margin: -10px -4px 0 0; }

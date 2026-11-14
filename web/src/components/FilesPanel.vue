@@ -74,7 +74,7 @@ function onKey(e) { if (e.key === 'Escape') viewing.value = null }
         <span v-else class="fname" @click="viewing = a">{{ a.name || 'file' }}</span>
         <span class="spacer" />
         <span v-if="a.added_by" class="fby muted small" :title="'Added by ' + a.added_by">{{ a.added_by }}</span>
-        <button v-if="canEdit(a)" class="fbtn" @click="editingId = a.id" title="Rename">✎</button>
+        <button v-if="canEdit(a)" class="fbtn" @click="editingId = a.id" title="Rename"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg></button>
         <button v-if="canEdit(a)" class="fbtn del" @click="onDelete(a)" title="Delete">×</button>
       </li>
     </ul>
@@ -105,7 +105,7 @@ function onKey(e) { if (e.key === 'Escape') viewing.value = null }
 .fthumb { width: 44px; height: 44px; flex: none; border: 1px solid var(--border); border-radius: 6px; overflow: hidden;
   background: var(--bg); padding: 0; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
 .fthumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.fthumb.pdf { font-size: 11px; font-weight: 700; color: var(--danger); text-decoration: none; letter-spacing: .04em; }
+.fthumb.pdf { font-size: 11px; font-weight: 700; color: var(--danger); text-decoration: none; }
 .fthumb:hover { border-color: var(--accent); }
 .fname { cursor: pointer; color: var(--fg); }
 .fname:hover { color: var(--accent); }
@@ -120,9 +120,9 @@ function onKey(e) { if (e.key === 'Escape') viewing.value = null }
 .spacer { flex: 1; }
 
 .fview { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center;
-  background: rgba(0, 0, 0, 0.6); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); padding: 4vh 4vw; outline: none; }
+  background: var(--scrim-strong); padding: 4vh 4vw; outline: none; }
 .fview-box { max-width: 92vw; max-height: 92vh; display: flex; flex-direction: column; border-radius: 12px; overflow: hidden;
-  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.7); background: var(--card); }
+  box-shadow: 0 30px 90px var(--shade-4); background: var(--card); }
 .fview-bar { display: flex; align-items: center; gap: 12px; padding: 8px 12px; }
 .fview-title { color: var(--fg); font-weight: 600; }
 .fview-open { margin-left: auto; font-size: 12px; color: var(--muted); }

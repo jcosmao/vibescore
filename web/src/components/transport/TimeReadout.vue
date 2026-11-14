@@ -12,17 +12,17 @@ defineProps({ big: Boolean })
 <style scoped>
 .ptime {
   display: inline-flex; align-items: baseline; gap: 8px; white-space: nowrap;
-  font-family: 'Share Tech Mono', ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-family: var(--font-timecode);
   font-variant-numeric: tabular-nums;
   padding: 4px 10px; border-radius: 6px;
-  background: #0b0c10; border: 1px solid #34383f;
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6);
-  color: #f2f3f5;
+  background: var(--lcd-bg); border: 1px solid var(--lcd-edge);
+  box-shadow: inset 0 1px 3px var(--shade-4);
+  color: var(--lcd-fg);
 }
 .ptime.big { font-size: 18px; padding: 6px 14px; }
 /* slotted spans the song fills in */
-.ptime :slotted(.tc-bar) { font-weight: 700; color: #fff; }
-.ptime :slotted(.tc-beat) { font-weight: 400; color: #9aa0aa; font-size: 0.85em; }
+.ptime :slotted(.tc-bar) { font-weight: 700; color: var(--on-fill); }
+.ptime :slotted(.tc-beat) { font-weight: 400; color: var(--lcd-dim); font-size: 0.85em; }
 .ptime :slotted(.tc-bar)::before { content: "▌"; opacity: 0.4; margin-right: 3px; }
-.ptime :slotted(.tc-dur) { color: #8b909a; }
+.ptime :slotted(.tc-dur) { color: var(--lcd-dim); }
 </style>

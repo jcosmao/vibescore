@@ -723,10 +723,10 @@ const vLyricfit = {
             </template>
             <!-- playing techniques (memoised per bar), over the grid and the
                  effects lane above it; % x, px y from the lane top -->
-            <svg class="fx" :style="{ top: -(lineLane[li] ? FX_LANE : 0) + 'px', height: `calc(100% + ${lineLane[li] ? FX_LANE : 0}px)` }">
+            <svg aria-hidden="true" class="fx" :style="{ top: -(lineLane[li] ? FX_LANE : 0) + 'px', height: `calc(100% + ${lineLane[li] ? FX_LANE : 0}px)` }">
               <g :transform="`translate(0 ${lineLane[li] ? FX_LANE : 0})`">
                 <template v-for="(a, ai) in fxByBar[bar.idx].arcs" :key="'a' + ai">
-                  <svg :x="a.x1 + '%'" :width="Math.max(0.1, a.x2 - a.x1) + '%'" :y="a.y - 21" height="12"
+                  <svg aria-hidden="true" :x="a.x1 + '%'" :width="Math.max(0.1, a.x2 - a.x1) + '%'" :y="a.y - 21" height="12"
                     viewBox="0 0 100 12" preserveAspectRatio="none" overflow="visible">
                     <path d="M0,12 Q50,-4 100,12" class="fxs" vector-effect="non-scaling-stroke" />
                   </svg>
@@ -734,19 +734,19 @@ const vLyricfit = {
                 </template>
                 <line v-for="(sl, si) in fxByBar[bar.idx].slides" :key="'s' + si" class="fxs"
                   :x1="sl.x1 + '%'" :x2="sl.x2 + '%'" :y1="sl.y + sl.d" :y2="sl.y - sl.d" />
-                <svg v-for="(e, ei) in fxByBar[bar.idx].ends" :key="'e' + ei" :x="e.x + '%'" overflow="visible">
+                <svg aria-hidden="true" v-for="(e, ei) in fxByBar[bar.idx].ends" :key="'e' + ei" :x="e.x + '%'" overflow="visible">
                   <line class="fxs" :x1="e.k >= 16 ? -22 : 11" :x2="e.k >= 16 ? -11 : 22"
                     :y1="e.y + ({ 16: 8, 32: -8, 4: 3, 8: -3 })[e.k]" :y2="e.y + ({ 16: 3, 32: -3, 4: 8, 8: -8 })[e.k]" />
                 </svg>
-                <svg v-for="(g, gi) in fxByBar[bar.idx].graces" :key="'g' + gi" :x="g.x + '%'" overflow="visible">
+                <svg aria-hidden="true" v-for="(g, gi) in fxByBar[bar.idx].graces" :key="'g' + gi" :x="g.x + '%'" overflow="visible">
                   <path class="fxs" :d="`M-15,${g.y - 7} Q-8,${g.y - 15} -2,${g.y - 10}`" />
                 </svg>
                 <!-- vibrato: from just right of the dot to the note's end -->
-                <svg v-for="(v, vi) in fxByBar[bar.idx].vibs" :key="'v' + vi" :x="v.x1 + '%'"
+                <svg aria-hidden="true" v-for="(v, vi) in fxByBar[bar.idx].vibs" :key="'v' + vi" :x="v.x1 + '%'"
                   :width="(v.x2 - v.x1) + '%'" :y="v.y - (v.wide ? 17 : 15)" :height="v.wide ? 8 : 6" overflow="hidden">
                   <rect x="12" width="100%" height="100%" :fill="v.wide ? 'url(#tvVibW)' : 'url(#tvVibS)'" />
                 </svg>
-                <svg v-for="(bd, bi) in fxByBar[bar.idx].bends" :key="'b' + bi" :x="bd.x + '%'" overflow="visible">
+                <svg aria-hidden="true" v-for="(bd, bi) in fxByBar[bar.idx].bends" :key="'b' + bi" :x="bd.x + '%'" overflow="visible">
                   <template v-if="bd.pre">
                     <path class="fxs" :d="`M14,${bd.y - 10} V${-FX_LANE + FX_LABEL + 7}`" />
                     <path class="ink" :d="`M10.5,${-FX_LANE + FX_LABEL + 8} L14,${-FX_LANE + FX_LABEL + 3} L17.5,${-FX_LANE + FX_LABEL + 8} Z`" />
@@ -768,7 +768,7 @@ const vLyricfit = {
                 </template>
                 <template v-for="(sp, spi) in fxByBar[bar.idx].spans" :key="'p' + spi">
                   <text v-if="sp.label" class="fxt" :x="sp.x1 + '%'" :y="-FX_LANE + FX_SPAN + 3.5" :transform="'translate(-6 0)'">{{ sp.label }}</text>
-                  <svg :x="sp.x1 + '%'" :width="Math.max(0.1, sp.x2 - sp.x1) + '%'" overflow="visible">
+                  <svg aria-hidden="true" :x="sp.x1 + '%'" :width="Math.max(0.1, sp.x2 - sp.x1) + '%'" overflow="visible">
                     <line class="fxd" :x1="sp.label ? sp.label.length * 5.6 + 2 : 0" x2="100%" :y1="-FX_LANE + FX_SPAN" :y2="-FX_LANE + FX_SPAN" />
                   </svg>
                   <line v-if="!sp.open" class="fxs thin" :x1="sp.x2 + '%'" :x2="sp.x2 + '%'" :y1="-FX_LANE + FX_SPAN - 4" :y2="-FX_LANE + FX_SPAN + 4" />
@@ -778,7 +778,7 @@ const vLyricfit = {
           </div>
           <!-- rhythm lane (memoised per bar): Bravura heads, stems up, beams at the
                stem tips, flags, dots, rests and "3" over triplets -->
-          <svg class="rhythm">
+          <svg aria-hidden="true" class="rhythm">
             <template v-for="(st, si) in rhythmByBar[bar.idx].stems" :key="si">
               <text v-if="st.rest" class="mus rest" :x="st.x + '%'" :y="R_LINE + st.restDy" text-anchor="middle">{{ st.glyph }}</text>
               <template v-else>
@@ -788,7 +788,7 @@ const vLyricfit = {
                 <text v-if="st.flag" class="mus" :x="st.x + '%'" :y="R_TOP" :transform="`translate(${STEM_OFF} 0)`">{{ st.flag }}</text>
               </template>
             </template>
-            <svg v-for="(bm, bmi) in rhythmByBar[bar.idx].beams" :key="'b' + bmi" :x="bm.x0 + '%'" :width="(bm.x1 - bm.x0) + '%'" overflow="visible">
+            <svg aria-hidden="true" v-for="(bm, bmi) in rhythmByBar[bar.idx].beams" :key="'b' + bmi" :x="bm.x0 + '%'" :width="(bm.x1 - bm.x0) + '%'" overflow="visible">
               <rect class="ink" :x="STEM_OFF" :y="bm.y" width="100%" :height="BT" />
               <rect class="ink" x="100%" :y="bm.y" :width="SW" :height="BT" :transform="`translate(${STEM_OFF} 0)`" />
             </svg>
@@ -883,14 +883,14 @@ const vLyricfit = {
 /* playback cursor: a 2px vertical line with a soft glow. Degree I's dots are
    red too now, but they are round and static — the glowing moving line reads
    apart from them. */
-.cursor { position: absolute; top: 0; left: 0; width: 2px; background: #ff2f2f;
-  box-shadow: 0 0 7px rgba(255, 47, 47, 0.65); border-radius: 2px;
+.cursor { position: absolute; top: 0; left: 0; width: 2px; background: var(--playing);
+  box-shadow: 0 0 7px color-mix(in srgb, var(--playing) 65%, transparent); border-radius: 2px;
   pointer-events: none; will-change: transform; z-index: 1; }
 /* Rhythm lane under the grid: Bravura glyphs (SMuFL) at a 6px staff space,
    drawn as SVG (see rhythm()). Rests keep the accent colour so a silent beat
    doesn't read as another note. */
 .rhythm { display: block; width: 100%; height: 46px; overflow: visible; }
-.mus { font-family: 'Bravura'; font-size: 24px; fill: var(--fg); }
+.mus { font-family: var(--font-music); font-size: 24px; fill: var(--fg); }
 .mus.rest { fill: var(--accent); }
 .mus.tup { font-size: 17px; fill: var(--muted); }
 .ink { fill: var(--fg); }

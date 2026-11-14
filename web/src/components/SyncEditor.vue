@@ -593,7 +593,7 @@ onUnmounted(() => {
           @click="selTid = t.id">{{ t.name }}</button>
       </span>
       <span class="se-info">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <circle cx="12" cy="12" r="9" /><line x1="12" y1="11" x2="12" y2="16.5" /><circle cx="12" cy="7.8" r="0.6" fill="currentColor" />
         </svg>
         <span class="se-tip">
@@ -605,9 +605,11 @@ onUnmounted(() => {
           <span><i>drag the START flag (bottom)</i> pin where playback begins</span>
           <span><i>right-click the START flag</i> clear it (back to bar 1)</span>
           <span><i>shift-drag</i> slide the whole grid (offset)</span>
-          <span><i>wheel</i> zoom · <i>drag</i> pan</span>
+          <span><i>wheel</i> zoom</span>
+          <span><i>drag</i> pan</span>
           <span><i>click labels / ruler</i> seek playback</span>
-          <span><i>Save</i> applies the draft · <i>Cancel</i> reverts</span>
+          <span><i>Save</i> applies the draft</span>
+          <span><i>Cancel</i> reverts</span>
         </span>
       </span>
       <span class="se-spacer"></span>
@@ -624,10 +626,10 @@ onUnmounted(() => {
     </div>
     <div ref="wrap" class="se-wrap" :style="{ cursor: hoverCursor }"
       @mousedown="onDown" @mousemove="onMove" @contextmenu="onCtxMenu" @wheel="onWheel">
-      <canvas ref="specCv" class="se-spec"></canvas>
-      <canvas ref="gridCv" class="se-grid"></canvas>
+      <canvas ref="specCv" class="se-spec" aria-hidden="true"></canvas>
+      <canvas ref="gridCv" class="se-grid" aria-label="Sync grid: bar lines over the audio"></canvas>
     </div>
-    <div v-if="dirty" class="muted small">Draft grid — not applied to playback until <b>Save</b>.</div>
+    <div v-if="dirty" class="muted small">Draft grid, not applied to playback until <b>Save</b>.</div>
   </div>
 </template>
 
@@ -641,11 +643,11 @@ onUnmounted(() => {
   padding: 2px 10px; font-size: 12px; cursor: pointer; border-radius: 12px;
   color: var(--muted); background: var(--card); border: 1px solid var(--border);
 }
-.se-ttag.on { color: #fff; background: var(--c); border-color: var(--c); }
+.se-ttag.on { color: var(--on-fill); background: var(--c); border-color: var(--c); }
 .se-ttag:hover:not(.on) { border-color: var(--c); color: var(--fg); }
 .se-btn { background: var(--card); color: var(--fg); border: 1px solid var(--border); border-radius: 4px; padding: 2px 8px; cursor: pointer; }
 .se-btn:hover:not(:disabled) { border-color: var(--accent); }
-.se-btn:disabled { opacity: 0.45; cursor: default; }
+.se-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .se-btn.on { border-color: var(--accent); color: var(--accent); }
 .se-bpm { font-size: 12px; color: var(--muted); }
 .se-bpm b { color: var(--accent); font-variant-numeric: tabular-nums; }
@@ -658,7 +660,7 @@ onUnmounted(() => {
   display: none; position: absolute; top: calc(100% + 6px); left: -8px; z-index: 30;
   width: max-content; max-width: 320px; padding: 8px 12px;
   background: var(--card); color: var(--fg); border: 1px solid var(--border);
-  border-radius: 8px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+  border-radius: 8px; box-shadow: 0 4px 18px var(--shade-2);
   font-size: 12px; line-height: 1.5;
 }
 .se-info:hover .se-tip { display: flex; flex-direction: column; gap: 1px; }
@@ -666,7 +668,7 @@ onUnmounted(() => {
 .se-tip i { font-style: normal; color: var(--accent); }
 .se-wrap {
   position: relative; width: 100%; height: 220px; overflow: hidden;
-  background: #06060a; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--well); border: 1px solid var(--border); border-radius: 6px;
   user-select: none; touch-action: none;
 }
 .se-spec { position: absolute; top: 0; left: 0; height: calc(100% - 34px); image-rendering: auto; }

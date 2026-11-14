@@ -133,17 +133,17 @@ function close() { shareDlg.open = false }
 
 <style scoped>
 .tsd-back { position: fixed; inset: 0; z-index: 1900; display: flex; align-items: center; justify-content: center;
-  background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(3px); }
+  background: var(--scrim); }
 .tsd { width: min(460px, 94vw); max-height: 86vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
   padding: 18px; background: var(--card); border: 1px solid var(--border); border-radius: 12px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45); font-size: 13px; }
+  box-shadow: 0 20px 60px var(--shade-3); font-size: 13px; }
 .tsd-head { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; }
 .tsd-head select { flex: 1; min-width: 0; }
 .tsd-x { margin-left: auto; padding: 0 6px; border: none; background: none; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
 .tsd-x:hover { color: var(--fg); }
 .tsd-hint, .tsd-empty { margin: 0; color: var(--muted); font-size: 12px; }
 .tsd-title { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding-bottom: 4px; border-bottom: 1px solid var(--border);
-  font-size: 11px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+  font-size: 11px; font-weight: 600; color: var(--muted); }
 .tsd-row { display: flex; align-items: center; gap: 8px; padding: 5px 4px; border-radius: 6px; }
 label.tsd-row, .tsd-pick { cursor: pointer; }
 label.tsd-row:hover { background: var(--bg); }
@@ -155,8 +155,8 @@ label.tsd-row:hover { background: var(--bg); }
   text-transform: none; letter-spacing: 0; font-weight: 400; }
 .tsd-link:hover { text-decoration: underline; }
 .tsd-link.danger { color: var(--muted); }
-.tsd-link.danger:hover { color: #e2555a; }
+.tsd-link.danger:hover { color: var(--danger); }
 .tsd-title .tsd-link { margin-left: auto; }
 .tsd-members { margin: 0 0 6px 24px; padding-left: 10px; border-left: 2px solid var(--border); }
-.tsd-err { margin: 6px 0 0; color: #e2555a; font-size: 12px; }
+.tsd-err { margin: 6px 0 0; color: var(--danger); font-size: 12px; }
 </style>

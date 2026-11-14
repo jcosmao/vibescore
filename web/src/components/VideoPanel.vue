@@ -100,7 +100,7 @@ function onKey(e) { if (e.key === 'Escape') closeCinema() }
           <span v-else class="vname" @click="play(v)">{{ v.name || 'clip' }}</span>
           <span class="spacer" />
           <span v-if="v.added_by" class="vby muted small" :title="'Uploaded by ' + v.added_by">{{ v.added_by }}</span>
-          <button v-if="canEdit(v)" class="vbtn" @click="editingId = v.id" title="Rename">✎</button>
+          <button v-if="canEdit(v)" class="vbtn" @click="editingId = v.id" title="Rename"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg></button>
           <button v-if="canEdit(v)" class="vbtn del" @click="onDelete(v)" title="Delete">×</button>
         </li>
       </ul>
@@ -125,7 +125,7 @@ function onKey(e) { if (e.key === 'Escape') closeCinema() }
           </div>
           <button class="cinema-close" @click="closeCinema" title="Close (Esc)">×</button>
         </div>
-        <video ref="videoEl" :src="fileUrl(active)" controls autoplay playsinline v-vfocus
+        <video ref="videoEl" :src="fileUrl(active)" controls playsinline v-vfocus @canplay.once="$event.target.play().catch(() => {})"
           @loadedmetadata="applyRate"></video>
       </div>
     </div>
@@ -147,7 +147,7 @@ function onKey(e) { if (e.key === 'Escape') closeCinema() }
 .vplay { display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: 28px; height: 28px; border: none; border-radius: 50%; background: none;
   cursor: pointer; transition: transform .1s, filter .1s; }
-.vplay:hover { transform: scale(1.12); filter: drop-shadow(0 0 3px rgba(245, 197, 24, 0.6)); }
+.vplay:hover { transform: scale(1.12); filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 60%, transparent)); }
 .vplay:active { transform: scale(0.95); }
 .vplay svg { display: block; }
 .vname { cursor: pointer; }
@@ -162,9 +162,9 @@ function onKey(e) { if (e.key === 'Escape') closeCinema() }
 
 /* cinema overlay: dim + blur the whole page, focus the clip */
 .cinema { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center;
-  background: rgba(0, 0, 0, 0.6); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); padding: 4vh 4vw; }
+  background: var(--scrim-strong); padding: 4vh 4vw; }
 .cinema-box { width: min(1100px, 92vw); max-height: 92vh; display: flex; flex-direction: column;
-  border-radius: 12px; overflow: hidden; box-shadow: 0 30px 90px rgba(0, 0, 0, 0.7); background: #000; }
+  border-radius: 12px; overflow: hidden; box-shadow: 0 30px 90px var(--shade-4); background: var(--well); }
 .cinema-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--card); }
 .cinema-title { color: var(--fg); font-weight: 600; }
 .cinema-speed { margin-left: auto; display: flex; align-items: center; gap: 6px; }
@@ -172,9 +172,9 @@ function onKey(e) { if (e.key === 'Escape') closeCinema() }
   border: 1px solid var(--border); border-radius: 6px; background: none; color: var(--fg); cursor: pointer;
   font-size: 16px; line-height: 1; padding: 0; }
 .cinema-speed .spd:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
-.cinema-speed .spd:disabled { opacity: .4; cursor: default; }
+.cinema-speed .spd:disabled { opacity: .4; cursor: not-allowed; }
 .cinema-speed .spd-val { min-width: 48px; text-align: center; color: var(--fg); font-variant-numeric: tabular-nums; font-size: 13px; }
 .cinema-close { background: none; border: none; color: var(--muted); font-size: 22px; cursor: pointer; line-height: 1; }
 .cinema-close:hover { color: var(--fg); }
-.cinema video { width: 100%; max-height: calc(92vh - 44px); background: #000; display: block; }
+.cinema video { width: 100%; max-height: calc(92vh - 44px); background: var(--well); display: block; }
 </style>

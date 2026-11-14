@@ -1211,7 +1211,7 @@ function tokenizeRow(row) {
           :disabled="!cw"
           :title="!cw ? 'Read-only access' : overriddenSet.has(nm) ? 'Edit voicing (overridden)' : 'Edit voicing'"
           @click="startChordEdit(nm, c)"
-        >✎</button>
+        ><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg></button>
 
         <div v-if="editChord === nm" class="annot-pop">
           <div class="annot-row">
@@ -1260,14 +1260,14 @@ function tokenizeRow(row) {
     <!-- line 2: transport, position, volume | tempo, metronome, loop, view | source, mixer, menus -->
     <div class="ctlrow">
     <IconToggle round @click="rewind" title="Back to the start">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <polygon points="19 20 9 12 19 4 19 20" /><line x1="5" y1="19" x2="5" y2="5" />
       </svg>
     </IconToggle>
     <PlayButton :playing="playing" :busy="busy" @click="togglePlay"
       title="Play / Pause — Space&#10;← → bar · ↑ ↓ section · Home start · M metronome" />
     <IconToggle round @click="stop" title="Stop (back to the selected bar, else bar 1)">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
         <rect x="6" y="6" width="12" height="12" rx="1" />
       </svg>
     </IconToggle>
@@ -1276,10 +1276,10 @@ function tokenizeRow(row) {
     <span class="volgrp">
       <button class="mrbtn" :class="{ on: songMuted }" @click="toggleSongMuted"
         :title="songMuted ? 'Unmute' : 'Mute'" aria-label="Mute">
-        <svg v-if="songMuted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg aria-hidden="true" v-if="songMuted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><line x1="22" y1="9" x2="16" y2="15" /><line x1="16" y1="9" x2="22" y2="15" />
         </svg>
-        <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg aria-hidden="true" v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" /><path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
         </svg>
       </button>
@@ -1291,17 +1291,17 @@ function tokenizeRow(row) {
       <b>{{ tempo }}</b><span class="tc-unit">BPM</span><span class="tc-snap">{{ activeTabName }}</span><span class="tc-caret">&#9662;</span>
     </button>
     <IconToggle :on="metronome" title="Metronome (M)" @click="metronome = !metronome">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M8 21h8l-2.2-15.5A1.5 1.5 0 0 0 12.3 4h-.6a1.5 1.5 0 0 0-1.5 1.5L8 21Z" /><path d="M6.5 16h11" /><path d="m12 14 4-7" />
       </svg>
     </IconToggle>
     <IconToggle :on="hasLoop" :disabled="loopEnd <= loopStart" title="Loop selected bars (drag across bars to select)" @click="toggleLoop">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14" /><path d="m7 22-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" />
       </svg>
     </IconToggle>
     <IconToggle v-if="songId != null && !publicToken" class="cuebtn" :on="cueEdit" title="Sound cues: place clicks on the grid" @click="cueEdit = !cueEdit">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M5 21V4" /><path d="M5 4h12l-2.5 4 2.5 4H5" />
       </svg>
     </IconToggle>
@@ -1309,12 +1309,12 @@ function tokenizeRow(row) {
       <button v-for="d in [[1, '1'], [2, '1/2'], [4, '1/4'], [3, '1/3']]" :key="d[0]"
         :class="{ on: cueDiv === d[0] }" @click="cueDiv = d[0]">{{ d[1] }}</button>
     </span>
-    <span class="muted" v-if="hasLoop">Loop: bar {{ loopStart }}–{{ loopEnd }} <button class="linkbtn" @click="clearLoop" title="Clear loop">clear</button></span>
+    <span class="muted" v-if="hasLoop">Loop: bar {{ loopStart }} to {{ loopEnd }} <button class="linkbtn" @click="clearLoop" title="Clear loop">clear</button></span>
     <span v-if="meta.has_tab" class="segtoggle seg-view" title="View">
       <button :class="{ on: !tabMode }" @click="tabMode && toggleTab()">♪ Chords</button>
       <button :class="{ on: tabMode }" :disabled="transposeNow !== 0" :title="tabToggleTitle"
         @click="!tabMode && transposeNow === 0 && toggleTab()">
-        <svg class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <svg aria-hidden="true" class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <line x1="3" y1="7" x2="21" y2="7" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="17" x2="21" y2="17" />
           <circle cx="9" cy="7" r="1.7" fill="currentColor" stroke="none" /><circle cx="15" cy="12" r="1.7" fill="currentColor" stroke="none" />
         </svg> Tab</button>
@@ -1331,14 +1331,14 @@ function tokenizeRow(row) {
     <input ref="trackFile" type="file" accept="audio/*,.ogx,.mogg,.mid,.midi,audio/midi,.zip,.tar.gz,.tgz,.gz" multiple @change="onLoadTrack" hidden />
     <IconToggle class="cfg-gear" :on="cfgOpen" @click="cfgOpen = !cfgOpen"
       :title="source === 'track' ? 'Backing track settings' : 'MIDI settings'">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2Z" />
         <circle cx="12" cy="12" r="3" />
       </svg>
     </IconToggle>
     <IconToggle v-if="wide" class="qmix-btn" :on="ui.quickMix" @click="toggleQuickMix"
       title="Quick mix: mute / solo / volume per track (X)">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
         <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />
       </svg>
     </IconToggle>
@@ -1353,7 +1353,7 @@ function tokenizeRow(row) {
       :idx="upload.idx" :count="upload.count" />
     <QueueButton />
     <IconToggle class="morectl" :on="menu === 'more'" title="More: transpose, chord grid, auto-scroll, EQ, shortcuts" @click="toggleMenu('more', $event)">
-      <svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" stroke="none">
         <circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" />
       </svg>
     </IconToggle>
@@ -1411,14 +1411,14 @@ function tokenizeRow(row) {
         ⇧ publish<span v-if="draftTracks.length"> ({{ draftTracks.length }})</span></button>
       <template v-if="adm">
         <RouterLink v-for="u in pendingReqs" :key="u" class="dp-req" :to="{ path: '/song/' + songId, query: { as: u } }"
-          :title="u + ' proposes their setup as default, click to listen'">🎧 {{ u }}</RouterLink>
+          :title="u + ' proposes their setup as default, click to listen'"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2" /><rect x="3" y="14" width="4" height="6" rx="1.5" /><rect x="17" y="14" width="4" height="6" rx="1.5" /></svg> {{ u }}</RouterLink>
       </template>
       <button v-else-if="!publicToken" class="dp-open" :class="{ on: reqPending }" @click="togglePromoteRequest"
         :title="reqPending ? 'Request sent, click to cancel it' : 'Ask an admin to adopt YOUR setup (mix/FX/sync/volumes/transpose) as the song default'">
         {{ reqPending ? '✓ default requested' : '→ propose as default' }}</button>
     </div>
     <p v-if="!hasMidi && !midiLoading" class="muted small">
-      No MIDI yet — Regenerate below, or upload one with “Replace .mid”.
+      No MIDI yet: regenerate below, or upload one with “Replace .mid”.
     </p>
     <div class="trow fields" v-if="midiLoading || midiErr">
       <span v-if="midiLoading" class="muted">Loading soundfont…</span>
@@ -1511,13 +1511,13 @@ function tokenizeRow(row) {
       <button @click="genMidi({ humanizer: regenHuman ? 'on' : 'off' })" :disabled="!cw || midiLoading" title="Regenerate from the score">Regenerate</button>
       <button v-if="hasBacking" class="toggle" :class="{ on: syncEditOpen }" @click="syncEditOpen = !syncEditOpen"
         title="Waveform sync editor — the tempo map warps MIDI playback and keeps audio overrides in sync">
-        <svg class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <svg aria-hidden="true" class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <path d="M2 12c2-5.5 4-5.5 6 0s4 5.5 6 0 4-5.5 6 0" />
         </svg> Sync</button>
       <label class="loadtrack repl" :class="{ disabled: !cw }">Replace .mid
         <input type="file" accept=".mid,.midi,audio/midi" @change="onLoadMidi" :disabled="!cw" hidden /></label>
       <button class="iconbtn danger" @click="removeMidi" :disabled="!cw" title="Remove MIDI backing" aria-label="Remove MIDI backing">
-        <svg class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg aria-hidden="true" class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
         </svg></button>
     </div>
@@ -1536,7 +1536,7 @@ function tokenizeRow(row) {
         ⇧ publish<span v-if="draftTracks.length"> ({{ draftTracks.length }})</span></button>
       <template v-if="adm">
         <RouterLink v-for="u in pendingReqs" :key="u" class="dp-req" :to="{ path: '/song/' + songId, query: { as: u } }"
-          :title="u + ' proposes their setup as default, click to listen'">🎧 {{ u }}</RouterLink>
+          :title="u + ' proposes their setup as default, click to listen'"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2" /><rect x="3" y="14" width="4" height="6" rx="1.5" /><rect x="17" y="14" width="4" height="6" rx="1.5" /></svg> {{ u }}</RouterLink>
       </template>
       <button v-else-if="!publicToken" class="dp-open" :class="{ on: reqPending }" @click="togglePromoteRequest"
         :title="reqPending ? 'Request sent, click to cancel it' : 'Ask an admin to adopt YOUR setup (mix/FX/sync/volumes/transpose) as the song default'">
@@ -1558,7 +1558,7 @@ function tokenizeRow(row) {
           @keydown.enter="commitEditStem(t.id, $event.target.value)" @blur="commitEditStem(t.id, $event.target.value)"
           v-focus placeholder="Track" />
         <span v-else class="pill" :style="{ background: stemColor(i) }"
-          @click="startEditStem(t.id)" :title="canEditTrack(t) ? 'Click to rename' : (t.added_by ? 'Uploaded by ' + t.added_by : trackName[t.id])">{{ trackName[t.id] || 'Track' }}<span v-if="isOverrideTid(t.id)" class="ovr-hint" title="Also replaces a MIDI channel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="1.5" /><line x1="9" y1="5" x2="9" y2="13" /><line x1="15" y1="5" x2="15" y2="13" /></svg></span></span>
+          @click="startEditStem(t.id)" :title="canEditTrack(t) ? 'Click to rename' : (t.added_by ? 'Uploaded by ' + t.added_by : trackName[t.id])">{{ trackName[t.id] || 'Track' }}<span v-if="isOverrideTid(t.id)" class="ovr-hint" title="Also replaces a MIDI channel"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="1.5" /><line x1="9" y1="5" x2="9" y2="13" /><line x1="15" y1="5" x2="15" y2="13" /></svg></span></span>
         <input class="stem-vol" type="range" min="0" max="1" step="0.005" :value="volPos(trackVol[t.id] ?? 1)" @input="setTrackVolume(t.id, posVol(Number($event.target.value)))" :title="fmtDb(trackVol[t.id] ?? 1)" />
         <span class="muted small vpct">{{ fmtDb(trackVol[t.id] ?? 1) }}</span>
         <button class="draft" :class="{ on: !t.published, ph: t.published && !adm }"
@@ -1567,19 +1567,19 @@ function tokenizeRow(row) {
         <button class="del" @click="removeTrack(t.id)" :disabled="!canEditTrack(t)" :title="canEditTrack(t) ? 'Remove this track' : 'Only the uploader can remove this'">×</button>
       </div>
     </div>
-    <div class="trow" v-if="source === 'track'"><span class="muted">{{ playing ? '▶' : '⏸' }} {{ posText }}</span></div>
+    <div class="trow" v-if="source === 'track'"><span class="muted">{{ playing ? 'Playing' : 'Paused' }} {{ posText }}</span></div>
     <div class="trow fields">
       <label>Offset <input class="txtfield" type="text" inputmode="numeric" v-model="offsetMs" :disabled="!cw" /> ms</label>
       <button class="toggle" :class="{ on: syncEditOpen }" @click="syncEditOpen = !syncEditOpen"
         title="Waveform sync editor — align the bar grid on the audio to build the tempo map (applies to MIDI playback too)">
-        <svg class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <svg aria-hidden="true" class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <path d="M2 12c2-5.5 4-5.5 6 0s4 5.5 6 0 4-5.5 6 0" />
         </svg> Sync</button>
       <label class="loadtrack repl" :class="{ disabled: !cw || upload.active }">+ Add track / MIDI<input type="file" accept="audio/*,.ogx,.mogg,.mid,.midi,audio/midi,.zip,.tar.gz,.tgz,.gz" multiple @change="onLoadTrack" :disabled="!cw || upload.active" hidden /></label>
     </div>
     </div>
     <div class="markers" v-if="syncEditOpen">
-      <div class="muted">Section markers — hit ⏺ at each section start. Times shown for the
+      <div class="muted">Section markers: hit the record button at each section start. Times shown for the
         <b>current tempo</b> ({{ Math.round(speed * 100) }}%). “Theory” = from tempo (bar 1 = 0s).</div>
       <div class="mrow mhead muted">
         <span>Section</span><span>Theory</span><span>Marked</span><span></span>
@@ -1597,7 +1597,7 @@ function tokenizeRow(row) {
           @change="onEditMarker(sec.start_bar, $event.target.value)"
         />
         <span class="mbtns">
-          <button @click="markSection(sec.start_bar)" :disabled="!cw" title="Mark current audio time">⏺</button>
+          <button @click="markSection(sec.start_bar)" :disabled="!cw" title="Mark current audio time"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="7" /></svg></button>
           <button v-if="markers[sec.start_bar] != null" class="del" @click="clearMarker(sec.start_bar)" :disabled="!cw" title="Clear">×</button>
         </span>
       </div>
@@ -1677,7 +1677,7 @@ function tokenizeRow(row) {
        plays), and the full transport/mixer above takes over. -->
   <div v-if="hasSong && !isCurrent" class="playthis-bar">
     <button class="playthis" @click="playThis" title="Play this song in the background player">
-      <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="6 4 20 12 6 20 6 4" /></svg>
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="6 4 20 12 6 20 6 4" /></svg>
       Play this song
     </button>
     <!-- read the tab without playing: the same view toggle the transport carries -->
@@ -1685,7 +1685,7 @@ function tokenizeRow(row) {
       <button :class="{ on: !tabMode }" @click="tabMode && toggleTab()">♪ Chords</button>
       <button :class="{ on: tabMode }" :disabled="transposeNow !== 0" :title="tabToggleTitle"
         @click="!tabMode && transposeNow === 0 && toggleTab()">
-        <svg class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <svg aria-hidden="true" class="bicon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <line x1="3" y1="7" x2="21" y2="7" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="17" x2="21" y2="17" />
           <circle cx="9" cy="7" r="1.7" fill="currentColor" stroke="none" /><circle cx="15" cy="12" r="1.7" fill="currentColor" stroke="none" />
         </svg> Tab</button>
@@ -1743,7 +1743,7 @@ function tokenizeRow(row) {
             @click.stop="startEdit(sec.start_bar + bi)"
             :title="!cw ? 'Read-only access' : annMap[sec.start_bar + bi] ? 'Annotation (click to edit)' : 'Add annotation'"
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
             </svg>
           </button>
@@ -1952,7 +1952,7 @@ function tokenizeRow(row) {
   padding: 3px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); }
 .ctlrow .posbox b { font-family: var(--mono); font-size: 17px; color: var(--accent); }
 .ctlrow .posbox b span { color: var(--muted); font-weight: 500; }
-.ctlrow .posbox small { font-family: var(--mono); font-size: 10px; color: var(--muted); }
+.ctlrow .posbox small { font-size: 10px; color: var(--muted); }
 .ctlrow .volgrp { display: inline-flex; align-items: center; gap: 6px; }
 .ctlrow .mrbtn { flex: none; display: inline-flex; align-items: center; justify-content: center;
   width: 28px; height: 26px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--card);
@@ -1971,7 +1971,7 @@ function tokenizeRow(row) {
   border: 1px solid var(--border); background: none; color: var(--muted); vertical-align: middle; }
 .dp-open:hover { color: var(--accent); border-color: var(--accent); }
 .dp-open.on { color: var(--accent); border-color: var(--accent); }
-.dp-req { margin-left: 8px; font-size: 11px; padding: 2px 9px; border-radius: 999px;
+.dp-req { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; font-size: 11px; padding: 2px 9px; border-radius: 999px;
   border: 1px solid var(--accent); color: var(--accent); text-decoration: none; vertical-align: middle; }
 .dp-req:hover { background: var(--accent); color: var(--on-accent); }
 
@@ -1984,7 +1984,7 @@ function tokenizeRow(row) {
 .eqrow .eqon.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
 /* draft/published marker on a stem row; always present (even blank) so the
    grid columns stay aligned from row to row */
-.cfgpanel .stem .draft { font-size: 9px; text-transform: uppercase; letter-spacing: 0.04em;
+.cfgpanel .stem .draft { font-size: 9px;
   padding: 1px 3px; border-radius: 6px; border: 1px solid var(--border); color: var(--muted);
   background: var(--card); white-space: nowrap; overflow: hidden; }
 .cfgpanel .stem .draft.on { border-color: var(--accent); color: var(--accent); }
@@ -2040,7 +2040,7 @@ function tokenizeRow(row) {
   gap: 4px;
   /* chord names in a condensed face, regular weight: long names (C#m7b5/G)
      still fit a narrow cell */
-  font-family: 'Roboto Condensed Variable', 'Inter Variable', sans-serif;
+  font-family: var(--font-chord);
   font-size: 20px;
   font-weight: 500;
   line-height: 1;
@@ -2048,7 +2048,7 @@ function tokenizeRow(row) {
   border-radius: 6px;
   white-space: nowrap;
   cursor: default;
-  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.18);
+  box-shadow: inset 0 -3px 0 var(--shade-1);
   /* short enough to still land on the beat, long enough that the lit tile fades
      in rather than strobing bar to bar */
   transition: background-color .09s linear, color .09s linear;
@@ -2064,7 +2064,7 @@ function tokenizeRow(row) {
   font-size: 16px;
   padding: 4px 2px;
   min-width: 0;
-  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.18);
+  box-shadow: inset 0 -2px 0 var(--shade-1);
 }
 /* No ring on the sounding chip inside a multi-chord bar: the lit tile colour
    now marks it, and a red ring inside the already-red-outlined bar was one
@@ -2085,7 +2085,7 @@ function tokenizeRow(row) {
 .chip-deg {
   font-size: 12px;
   font-weight: 800;
-  letter-spacing: .04em;
+
   line-height: 1;
   padding: 2px 7px;
   border-radius: 999px;
@@ -2112,10 +2112,10 @@ function tokenizeRow(row) {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 6px 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 8px 24px var(--shade-3);
 }
 .chord-float .annot-text { color: var(--fg); font-size: 12px; margin-bottom: 4px; max-width: 220px; white-space: pre-wrap; }
-.chord-float .pop-deg { text-align: center; font-size: 13px; font-weight: 800; letter-spacing: .04em; color: var(--fg); margin-bottom: 3px; }
+.chord-float .pop-deg { text-align: center; font-size: 13px; font-weight: 800; color: var(--fg); margin-bottom: 3px; }
 /* the hovered note's pitch + interval, above the stack's diagram */
 .chord-float .pop-note { text-align: center; font-size: 11px; color: var(--muted); margin-bottom: 3px; }
 .chord-float .pop-diagrams { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 90vw; }
@@ -2194,7 +2194,7 @@ h3 {
   border-radius: 6px;
   background: var(--card);
   color: var(--fg);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 1px 4px var(--shade-2);
   cursor: pointer;
   opacity: 0;
   transition: opacity .12s;
@@ -2231,7 +2231,7 @@ h3 {
   font-variant-numeric: tabular-nums; font-size: 13px; white-space: nowrap;
 }
 .tpsec.on .tpval { color: var(--accent); border-color: var(--accent); cursor: pointer; }
-.tpsec .tplbl { font-size: 10px; color: var(--muted); margin-right: 3px; text-transform: uppercase; letter-spacing: .04em; }
+.tpsec .tplbl { font-size: 10px; color: var(--muted); margin-right: 3px; }
 .tpsec.on .tplbl { color: inherit; opacity: .7; }
 
 /* sound cues. Positions run over an inset track (10px each side) so a cue on
@@ -2241,7 +2241,7 @@ h3 {
 .cuepins { bottom: -2px; height: 0; z-index: 3; }
 .cuepins i {
   position: absolute; bottom: 0; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%;
-  background: var(--accent); box-shadow: 0 0 0 2px var(--bg), 0 1px 3px rgba(0, 0, 0, .45);
+  background: var(--accent); box-shadow: 0 0 0 2px var(--bg), 0 1px 3px var(--shade-3);
 }
 .bar.cueing { padding-bottom: 22px; }
 .cuerail { bottom: 3px; height: 16px; pointer-events: auto; z-index: 2; }
@@ -2270,9 +2270,9 @@ h3 {
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 .bar.playing {
-  outline: 3px solid #ff2f2f;
+  outline: 3px solid var(--playing);
   outline-offset: 1px;
-  box-shadow: 0 0 9px rgba(255, 47, 47, 0.55);
+  box-shadow: 0 0 9px color-mix(in srgb, var(--playing) 55%, transparent);
   border-radius: 8px;
 }
 /* start bar (click-to-set play position) draws no ring of its own — the red
@@ -2331,16 +2331,16 @@ h3 {
 .playbar .tempochip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; font-size: 13px;
   border-radius: 8px; color: var(--fg); }
 .playbar .tempochip.on { border-color: var(--accent); background: var(--active-bg); }
-.playbar .tempochip b { font-family: var(--mono); }
+.playbar .tempochip b { font-variant-numeric: tabular-nums; }
 .playbar .tempochip .tc-unit, .playbar .tempochip .tc-caret { color: var(--muted); font-size: 11px; }
 .playbar .tempochip .tc-snap { color: var(--accent); font-size: 12px; }
 /* Tempo / More menus: floating panels (teleported to body) */
 .tmenu-veil { position: fixed; inset: 0; z-index: 1500; }
 .tmenu { position: fixed; z-index: 1501; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px;
   background: var(--card); border: 1px solid var(--border-strong); border-radius: 12px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, .45); font-size: 13px; color: var(--fg); }
+  box-shadow: 0 16px 40px var(--shade-3); font-size: 13px; color: var(--fg); }
 .tmenu .tm-title { font-weight: 600; }
-.tmenu .tm-label { font-size: 11px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+.tmenu .tm-label { font-size: 11px; font-weight: 600; color: var(--muted); }
 .tmenu .tm-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .tmenu .tm-item > span:first-child { flex: 1; }
 .tmenu .tm-sep { height: 1px; background: var(--border); }
@@ -2355,13 +2355,13 @@ h3 {
 /* segmented MIDI|Track and Chords|Tab toggle (the view toggle also sits in the
    "Play this song" bar, to read the tab without playing) */
 .playbar .segtoggle, .playthis-bar .segtoggle { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
-.playbar .segtoggle button, .playthis-bar .segtoggle button { border: none; border-radius: 0; padding: 5px 11px; color: var(--muted); background: transparent; }
+.playbar .segtoggle button, .playthis-bar .segtoggle button { border: none; border-radius: 0; min-height: 32px; padding: 5px 11px; color: var(--muted); background: transparent; }
 .playbar .segtoggle button + button, .playthis-bar .segtoggle button + button { border-left: 1px solid var(--border); }
 .playbar .segtoggle button.on, .playthis-bar .segtoggle button.on { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .playbar .segtoggle button:disabled, .playthis-bar .segtoggle button:disabled { color: var(--muted); opacity: 0.4; cursor: not-allowed; }
 /* active segment tinted by what it selects (source / view) */
-.playbar .seg-src button.on { background: var(--modec, var(--accent)); color: #14161a; }
-.playbar .seg-view button.on, .playthis-bar .seg-view button.on { background: var(--viewc, var(--accent)); color: #14161a; }
+.playbar .seg-src button.on { background: var(--modec, var(--accent)); color: var(--ink-on-color); }
+.playbar .seg-view button.on, .playthis-bar .seg-view button.on { background: var(--viewc, var(--accent)); color: var(--ink-on-color); }
 .playbar .segtoggle button:not(.on):not(:disabled):hover, .playthis-bar .segtoggle button:not(.on):not(:disabled):hover { background: var(--border); }
 /* the track picker under the "Play this song" bar: a card of its own, not docked */
 .readstrip { border: 1px solid var(--border); border-radius: 8px; margin: -4px 0 12px; }
@@ -2388,7 +2388,7 @@ h3 {
   padding: 3px 9px; border: 1px solid color-mix(in srgb, var(--c) 45%, var(--border)); border-radius: 999px;
   background: var(--bg); color: color-mix(in srgb, var(--c) 70%, var(--muted)); cursor: pointer; font-size: 12px;
 }
-.ttab.on { background: var(--c); color: #1a1a1a; font-weight: 600; border-color: var(--c); }
+.ttab.on { background: var(--c); color: var(--ink-on-color); font-weight: 600; border-color: var(--c); }
 .ttab.add { font-weight: 700; }
 .ttab .tdel { cursor: pointer; opacity: 0.7; }
 .ttab .tdel:hover { opacity: 1; }
@@ -2422,7 +2422,7 @@ h3 {
 /* name pill: colored tag, click to edit */
 .cfgpanel .stem .pill {
   display: inline-flex; align-items: center; cursor: pointer; justify-self: start;
-  padding: 2px 10px; border-radius: 999px; color: #fff; font-size: 12px; font-weight: 600;
+  padding: 2px 10px; border-radius: 999px; color: var(--on-fill); font-size: 12px; font-weight: 600;
   white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
 }
 .cfgpanel .stem .stem-vol { width: 100%; }
@@ -2479,7 +2479,7 @@ h3 {
 .midi-mixer .grip { cursor: grab; color: var(--muted); user-select: none; text-align: center; font-size: 13px; }
 .midi-mixer .grip:active { cursor: grabbing; }
 .midi-mixer .mrow.drop { outline: 1px dashed var(--accent); outline-offset: -1px; }
-.midi-mixer .pill { padding: 2px 8px; border-radius: 10px; color: #fff; font-size: 12px; line-height: 1.4;
+.midi-mixer .pill { padding: 2px 8px; border-radius: 10px; color: var(--on-fill); font-size: 12px; line-height: 1.4;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* track-colour dot, shared look with the backing-stem colour pill */
 .midi-mixer .mrow { padding: 2px 0; }
@@ -2489,9 +2489,9 @@ h3 {
 .midi-mixer .minst-btn:hover { border-color: var(--accent); }
 .midi-mixer .moct { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); }
 .midi-mixer .moct button { width: 18px; height: 18px; padding: 0; line-height: 1; border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 4px; cursor: pointer; }
-.midi-mixer .moct button:disabled { opacity: .3; cursor: default; }
+.midi-mixer .moct button:disabled { opacity: .3; cursor: not-allowed; }
 .midi-mixer .moct b { min-width: 12px; text-align: center; }
-.midi-headrow { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .3px; padding: 2px 0; }
+.midi-headrow { font-size: 10px; color: var(--muted); padding: 2px 0; }
 .midi-headrow span { text-align: center; }
 /* VU meter — shared by the MIDI and backing-track mixers */
 .vu { display: inline-block; width: 34px; height: 8px; border-radius: 3px; background: var(--border); overflow: hidden; }
@@ -2509,7 +2509,7 @@ h3 {
   width: 22px; height: 22px; border: 1px dashed var(--border); border-radius: 50%; background: none;
   color: var(--muted); font-size: 15px; line-height: 1; cursor: pointer; transition: color .1s, border-color .1s, transform .1s; }
 .midi-mixer .ovr-add:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); transform: scale(1.1); }
-.midi-mixer .ovr-add:disabled { opacity: .35; cursor: default; }
+.midi-mixer .ovr-add:disabled { opacity: .35; cursor: not-allowed; }
 /* bound-override tag: 🎵 name + remove × */
 .midi-mixer .ovr-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; min-width: 0;
   padding: 1px 4px 1px 6px; border-radius: 10px; color: var(--accent);
@@ -2518,13 +2518,13 @@ h3 {
 .midi-mixer .ovr-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 110px; }
 .midi-mixer .ovr-del { border: none; background: none; color: var(--accent); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 1px; opacity: .7; }
 .midi-mixer .ovr-del:hover { opacity: 1; color: var(--danger); }
-.midi-mixer .ovr-del:disabled { opacity: .3; cursor: default; }
+.midi-mixer .ovr-del:disabled { opacity: .3; cursor: not-allowed; }
 /* audio-override picker modal */
 .ovr-modal { position: fixed; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center;
-  background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(3px); }
+  background: var(--scrim); backdrop-filter: blur(3px); }
 .ovr-modal-box { width: min(360px, 92vw); max-height: 70vh; display: flex; flex-direction: column;
   background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45); }
+  box-shadow: 0 20px 60px var(--shade-3); }
 .ovr-modal-head { display: flex; align-items: center; padding: 12px 14px; font-weight: 600; color: var(--fg);
   border-bottom: 1px solid var(--border); }
 .ovr-modal-x { margin-left: auto; background: none; border: none; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
@@ -2584,7 +2584,7 @@ h3 {
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 6px 20px var(--shade-3);
   text-align: left;
 }
 .annot-text {

@@ -53,7 +53,7 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
   <span class="queue-wrap" ref="root">
     <button class="ico queue-btn" :class="{ on: open }" @click="toggle"
       :title="queue.length ? queue.length + ' in the playlist' : 'Playlist (empty)'">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <line x1="3" y1="6" x2="15" y2="6" /><line x1="3" y1="12" x2="15" y2="12" /><line x1="3" y1="18" x2="11" y2="18" />
         <polygon points="17 8 22 12 17 16" fill="currentColor" stroke="none" />
       </svg>
@@ -66,7 +66,7 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
         <button v-if="queue.length" class="linkbtn" @click="clearQueue">Clear</button>
       </div>
       <div v-if="!queue.length" class="qempty muted small">
-        Empty — add songs with “+ playlist” from the song list.
+        Empty: add songs with “+ playlist” from the song list.
       </div>
       <ul v-else class="qlist">
         <li v-for="(q, i) in queue" :key="i"
@@ -74,8 +74,8 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
           @dragover.prevent @drop="onDrop(i)">
           <span class="grip" draggable="true" @dragstart="dragIdx = i" @dragend="dragIdx = null" title="Drag to reorder">⠿</span>
           <button class="qplay" @click="playQueueAt(i)" :title="isCurrent(i) ? 'Playing' : 'Play now'">
-            <svg v-if="isCurrent(i)" class="qico eq" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="10" width="3" height="10"/><rect x="10.5" y="5" width="3" height="15"/><rect x="17" y="13" width="3" height="7"/></svg>
-            <svg v-else class="qico" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 5 19 12 7 19"/></svg>
+            <svg aria-hidden="true" v-if="isCurrent(i)" class="qico eq" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="10" width="3" height="10"/><rect x="10.5" y="5" width="3" height="15"/><rect x="17" y="13" width="3" height="7"/></svg>
+            <svg aria-hidden="true" v-else class="qico" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 5 19 12 7 19"/></svg>
           </button>
           <span class="qmeta" @click="playAndOpen(i)" title="Play + open the song sheet">
             <span class="qname">{{ q.title || 'Untitled' }}</span>
@@ -102,9 +102,9 @@ onUnmounted(() => document.removeEventListener('mousedown', onDocClick))
 .queue-pop { z-index: 60; width: 300px; /* position set inline (fixed, anchored to the button) */
   max-height: 60vh; overflow-y: auto; padding: 8px;
   background: var(--card); border: 1px solid var(--border); border-radius: 10px;
-  box-shadow: 0 8px 30px rgba(0,0,0,.4); }
+  box-shadow: 0 8px 30px var(--shade-3); }
 .qhead { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 8px; }
-.qtitle { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+.qtitle { font-size: 12px; color: var(--muted); }
 .linkbtn { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 12px; padding: 0; }
 .linkbtn:hover { color: var(--accent); }
 .qempty { padding: 6px 4px 4px; }

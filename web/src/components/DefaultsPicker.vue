@@ -113,11 +113,11 @@ function hasMine() { return versions.value.some((v) => v.user === auth.user) }
 </template>
 
 <style scoped>
-.dp-veil { position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,.45);
+.dp-veil { position: fixed; inset: 0; z-index: 90; background: var(--scrim);
   display: flex; align-items: center; justify-content: center; }
 .dp-modal { width: min(680px, 94vw); max-height: 78vh; overflow-y: auto;
   background: var(--card); border: 1px solid var(--border); border-radius: 12px;
-  box-shadow: 0 12px 40px rgba(0,0,0,.5); padding: 14px; font-size: 13px; color: var(--fg); }
+  box-shadow: 0 12px 40px var(--shade-3); padding: 14px; font-size: 13px; color: var(--fg); }
 .dp-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
 .dp-close { margin-left: auto; background: none; border: none; color: var(--muted); font-size: 20px; cursor: pointer; }
 .dp-close:hover { color: var(--fg); }
