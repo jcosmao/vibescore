@@ -192,9 +192,9 @@ const cue = await evalJs(
   "const t = document.querySelector('.cuebtn'); if (!t) return 'no cue toggle'; t.click(); return 'ok'", true)
 await sleep(500)
 const pinned = cue !== 'ok' ? cue : await evalJs(
-  "const s = document.querySelector('.cueslot'); if (!s) return 'no cue slot'; s.click(); return 'ok'", true)
+  "const s = document.querySelector('.cuestop'); if (!s) return 'no cue stop'; s.click(); return 'ok'", true)
 await sleep(1000)
-const shown = pinned !== 'ok' ? pinned : await evalJs("return document.querySelector('.cueslot.on') ? 'ok' : 'slot not marked'")
+const shown = pinned !== 'ok' ? pinned : await evalJs("return document.querySelector('.cuestop.on') ? 'ok' : 'stop not marked'")
 const saved = await (await fetch(`${base}/api/songs/${songId}/prefs`)).json()
 if (shown !== 'ok' || !(saved.cues && saved.cues.cues && saved.cues.cues.length === 1)) {
   console.error('FAIL: sound cue not pinned (' + shown + '), server has ' + JSON.stringify(saved.cues))

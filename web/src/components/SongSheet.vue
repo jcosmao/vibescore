@@ -1727,6 +1727,7 @@ function tokenizeRow(row) {
             startbar: startHere === sec.start_bar + bi,
             loop: inLoop(sec.start_bar + bi),
             loopsel: inSel(sec.start_bar + bi),
+            cueing: cueEditHere,
             pick: true,
           }"
           @mousedown="barDown(sec.start_bar + bi, $event)"
@@ -1774,18 +1775,20 @@ function tokenizeRow(row) {
             </template>
           </span>
 
-          <!-- sound cues: ticks where a cue sits; in edit mode one slot per
-               subdivision, click to pin / unpin -->
-          <span v-if="cueEditHere || cueMap[sec.start_bar + bi]" class="cuelane" :class="{ edit: cueEditHere }">
-            <template v-if="cueEditHere">
-              <button
-                v-for="i in cueSlots(b)" :key="i" class="cueslot"
-                :class="{ on: cueAt(sec.start_bar + bi, i - 1, cueSlots(b)), beat: (i - 1) % cueDiv === 0 }"
-                @mousedown.stop @mouseup.stop
-                @click.stop="toggleCue(sec.start_bar + bi, i - 1, cueSlots(b))"
-              ></button>
-            </template>
-            <i v-for="(c, k) in cueMap[sec.start_bar + bi]" :key="'t' + k" class="cuetick" :style="{ left: (c.num / c.den * 100) + '%' }"></i>
+          <!-- sound cues: a dot pinned on the tile's bottom edge; in edit mode a
+               rail under the bar with one stop per subdivision, click to pin / unpin -->
+          <span v-if="cueEditHere" class="cuerail">
+            <button
+              v-for="i in cueSlots(b)" :key="i" class="cuestop"
+              :class="{ on: cueAt(sec.start_bar + bi, i - 1, cueSlots(b)), beat: (i - 1) % cueDiv === 0 }"
+              :style="{ left: ((i - 1) / cueSlots(b) * 100) + '%', width: (100 / cueSlots(b)) + '%' }"
+              :title="cueAt(sec.start_bar + bi, i - 1, cueSlots(b)) ? 'Remove cue' : 'Add cue'"
+              @mousedown.stop @mouseup.stop
+              @click.stop="toggleCue(sec.start_bar + bi, i - 1, cueSlots(b))"
+            ><i></i></button>
+          </span>
+          <span v-if="cueMap[sec.start_bar + bi]" class="cuepins" :class="{ rail: cueEditHere }">
+            <i v-for="(c, k) in cueMap[sec.start_bar + bi]" :key="k" :style="{ left: (c.num / c.den * 100) + '%' }"></i>
           </span>
 
           <!-- annotation editor (opens on click of the marker) -->
@@ -2231,20 +2234,36 @@ h3 {
 .tpsec .tplbl { font-size: 10px; color: var(--muted); margin-right: 3px; text-transform: uppercase; letter-spacing: .04em; }
 .tpsec.on .tplbl { color: inherit; opacity: .7; }
 
-/* sound cues: a thin lane along the bottom of the bar */
-.cuelane { position: absolute; left: 2px; right: 2px; bottom: 0; height: 5px; pointer-events: none; }
-.cuetick { position: absolute; top: 0; bottom: 0; width: 3px; border-radius: 2px; background: var(--accent); }
-.cuelane.edit { height: 16px; display: flex; gap: 1px; pointer-events: auto; z-index: 2; }
-.cueslot {
-  flex: 1; min-width: 0; padding: 0; border: none; border-radius: 2px; cursor: pointer;
-  background: color-mix(in srgb, var(--fg) 14%, var(--card));
+/* sound cues. Positions run over an inset track (10px each side) so a cue on
+   the downbeat is not cut by the bar's edge. View: a pin straddling the tile's
+   bottom edge. Edit: the bar grows a rail underneath, one stop per subdivision. */
+.cuepins, .cuerail { position: absolute; left: 10px; right: 10px; pointer-events: none; }
+.cuepins { bottom: -2px; height: 0; z-index: 3; }
+.cuepins i {
+  position: absolute; bottom: 0; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%;
+  background: var(--accent); box-shadow: 0 0 0 2px var(--bg), 0 1px 3px rgba(0, 0, 0, .45);
 }
-.cueslot.beat { background: color-mix(in srgb, var(--fg) 30%, var(--card)); }
-.cueslot:hover { background: color-mix(in srgb, var(--accent) 55%, var(--card)); }
-.cueslot.on { background: var(--accent); }
-.cuelane.edit .cuetick { pointer-events: none; outline: 1px solid var(--card); }
+.bar.cueing { padding-bottom: 22px; }
+.cuerail { bottom: 3px; height: 16px; pointer-events: auto; z-index: 2; }
+.cuerail::before {
+  content: ''; position: absolute; left: -6px; right: -6px; top: 7px; height: 2px; border-radius: 1px;
+  background: color-mix(in srgb, var(--fg) 14%, transparent);
+}
+.cuestop {
+  position: absolute; top: 0; height: 16px; transform: translateX(-50%); padding: 0; border: none; background: none;
+  cursor: pointer; display: flex; align-items: center; justify-content: center;
+}
+.cuestop i {
+  width: 4px; height: 4px; border-radius: 50%; background: color-mix(in srgb, var(--fg) 38%, var(--bg));
+  transition: transform .12s, background .12s;
+}
+.cuestop.beat i { width: 7px; height: 7px; background: color-mix(in srgb, var(--fg) 62%, var(--bg)); }
+.cuestop:hover i { background: var(--accent); transform: scale(1.5); }
+.cuestop.on i { opacity: 0; } /* the pin sits here */
+.cuepins.rail { bottom: 6.5px; }
+.cuepins.rail i { box-shadow: 0 0 0 2px var(--bg), 0 0 7px color-mix(in srgb, var(--accent) 70%, transparent); }
 .cuerow input[type="range"] { width: 110px; }
-@media print { .cuelane { display: none; } }
+@media print { .cuepins, .cuerail { display: none; } }
 
 /* annotations */
 .bar.annotated {
