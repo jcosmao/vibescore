@@ -43,7 +43,8 @@ aligned above the lyrics — all colored by scale degree.
   a meter-aware metronome and count-in (per-bar signatures, dotted pulse in
   6/8, 9/8, 12/8), sound cues (single clicks pinned on any beat or
   subdivision of the grid, per user), auto-scroll, a floating transport with waveform seek and
-  looping, a 5-band master EQ, karaoke lyric highlighting, transposition. On a
+  looping, tap tempo (scaled through the tempo map, so sections keep their
+  relative tempos), a 5-band master EQ, karaoke lyric highlighting, transposition. On a
   wide screen a quick mix (mute / solo / volume per track) opens as a right
   sidebar with X or its transport button; the full mixer stays in the transport.
 - **App-wide player and playlist**: playback survives navigation; a

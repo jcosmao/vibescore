@@ -1,7 +1,7 @@
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { prefetchSoundfont, fetchPublicSoundfont } from './api.js'
 import { GM_NAMES } from './midiPlayer.js'
-import { fmtTime, colorFor, shortFont } from './playback/utils.js'
+import { fmtTime, colorFor, shortFont, parseSig } from './playback/utils.js'
 import { createEngine } from './playback/engine.js'
 import { createTimeline } from './playback/timeline.js'
 import { createMetronome } from './playback/metronome.js'
@@ -259,6 +259,26 @@ export function usePlayback({ props, view, meta, emit }) {
     },
   })
   pb.tempo = tempo // the metronome's count-in clicks at this rate
+  // Tap tempo: the tapped bpm is what the user hears at the CURRENT bar. With
+  // a tempo map (sync markers, or tempo changes in the MIDI file) that bar's
+  // own tempo differs from the song average the transport tempo is expressed
+  // in, so scale by average/local: every section keeps its ratio to the others.
+  function tapTempo(bpm) {
+    const fb = pb.flatBars.value
+    const i = Math.max(0, Math.min(fb.length - 1, pb.currentBarIdx.value || 0))
+    const beats = fb.length ? parseSig(fb[i].sig || '4/4')[0] : 0
+    let avg = 0
+    let barSec = 0
+    if (mapBpm.value > 0) {
+      avg = mapBpm.value
+      barSec = pb.indexToTime(i + 1) - pb.indexToTime(i)
+    } else if (pb.source.value === 'midi' && pb.midiBarTimes.length > i) {
+      avg = pb.midiBpm.value
+      barSec = (i + 1 < pb.midiBarTimes.length ? pb.midiBarTimes[i + 1] : pb.midiDur.value) - pb.midiBarTimes[i]
+    }
+    const local = barSec > 0 && beats ? beats * 60 / barSec : 0
+    tempo.value = avg > 0 && local > 0 ? bpm * avg / local : bpm
+  }
   // the source's "original" tempo, for the reset button.
   const tempoBase = computed(() => {
     if (pb.source.value === 'midi') return Math.round(mapBpm.value > 0 ? mapBpm.value : pb.midiBpm.value)
@@ -496,7 +516,7 @@ export function usePlayback({ props, view, meta, emit }) {
     playing: pb.playing, source: pb.source, bpm: pb.bpm, trackBpm: pb.trackBpm,
     metronome: pb.metronome, autoscroll: pb.autoscroll, startBar: pb.startBar, currentBar: pb.currentBar,
     countIn: pb.countIn, // drum-stick count-in before playback
-    tempo, tempoBase, // unified tempo across sources
+    tempo, tempoBase, tapTempo, // unified tempo across sources
     // loop region (shared across all sources)
     loopEnabled: pb.loopEnabled, loopStart: pb.loopStart, loopEnd: pb.loopEnd, hasLoop: pb.hasLoop,
     setLoopRegion: pb.setLoopRegion, clearLoop: pb.clearLoop, toggleLoop: pb.toggleLoop,

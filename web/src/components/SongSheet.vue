@@ -470,7 +470,7 @@ const litChip = computed(() => {
 
 // --- playback (synth / backing track / metronome / transport) ------------- //
 const {
-  playing, source, trackBpm, tempo, tempoBase, metronome, autoscroll, countIn, startBar, currentBar,
+  playing, source, trackBpm, tempo, tempoBase, tapTempo, metronome, autoscroll, countIn, startBar, currentBar,
   cfgOpen, fxEditing, songCur, songDur,
   songVol, setSongVol, songMuted, toggleSongMuted, seekSong,
   metroVol, clicks, cycleClick,
@@ -1615,7 +1615,7 @@ function tokenizeRow(row) {
     <div v-if="menu === 'tempo' && isCurrent" class="tmenu" :style="menuPos">
       <span class="tm-title">Tempo</span>
       <div class="tm-row">
-          <TempoStepper v-model:tempo="tempo" :base="tempoBase" />
+          <TempoStepper v-model:tempo="tempo" :base="tempoBase" @tap="tapTempo" />
       </div>
       <span class="tm-label">Snapshots (tempo map)</span>
       <div class="tm-row">
