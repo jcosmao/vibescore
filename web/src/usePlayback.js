@@ -69,6 +69,7 @@ export function usePlayback({ props, view, meta, emit }) {
     // showed Track — and Stop, routed by the visible source, couldn't kill it).
     playEpoch: 0,
     pausedAt: 0,           // backing position (s) while paused / before first play
+    midiSeekAt: null,      // MIDI seek made while paused/stopped, applied on the next play
     curSpeed: 1,           // speed captured when the running stems were started
     midiPlayer: null,      // the spessasynth player (built lazily)
     midiBarTimes: [],      // start time (s) of each play-order bar, from MIDI ticks
@@ -179,6 +180,7 @@ export function usePlayback({ props, view, meta, emit }) {
         pb.currentBarIdx.value = Math.max(0, Math.floor(f + 1e-3))
         pb.playheadFrac.value = Math.min(1, Math.max(0, f - Math.floor(f + 1e-3)))
         pb.midiCur.value = tt
+        pb.midiSeekAt = tt
       }
     } else if (pb.source.value === 'track' && pb.hasBacking.value) {
       pb.seekTo(t)
@@ -296,6 +298,7 @@ export function usePlayback({ props, view, meta, emit }) {
     // and overrides the start marker on the next Play (see startBacking's
     // pausedAt override) — restart must always drop it, not just on that path.
     pb.pausedAt = 0
+    pb.midiSeekAt = null
   }
   // Stop button: halt and park the cursor on the selection (the loop start, else
   // the highlighted start bar), or on bar 1 when nothing is selected, and bring
@@ -321,6 +324,7 @@ export function usePlayback({ props, view, meta, emit }) {
   }
 
   function onBarClick(absBar) {
+    pb.midiSeekAt = null
     pb.startBar.value = absBar
     pb.currentBar.value = absBar
     // move the tab cursor to the clicked bar immediately (incl. when paused).

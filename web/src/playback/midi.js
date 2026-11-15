@@ -874,7 +874,9 @@ export function createMidi(pb) {
     pb.midiPlayer.play()
     // seek AFTER play (live seek is robust; seeking while paused then playing can
     // schedule a buffer in the past -> "start time outside valid range").
-    const t = midiBarTime(pb.hasLoop.value ? pb.loopStart.value : pb.startBar.value)
+    const t = pb.midiSeekAt != null && !pb.hasLoop.value ? pb.midiSeekAt
+      : midiBarTime(pb.hasLoop.value ? pb.loopStart.value : pb.startBar.value)
+    pb.midiSeekAt = null
     if (t > 0.05) pb.midiPlayer.seq.currentTime = t
     pb.usingMidi = true
     pb.playing.value = true
@@ -904,7 +906,13 @@ export function createMidi(pb) {
   function startOrResumeMidi() {
     if (pb.midiPlayer && pb.usingMidi && !pb.playing.value) {
       pb.playEpoch++ // a resume also invalidates any start still in flight
-      pb.midiPlayer.play(); pb.playing.value = true; startMidiClock(); pb.resyncClicks(); pb.startClicks(); pb.startOverrides(); return
+      pb.midiPlayer.play()
+      // a seek made while paused only moved the display; apply it now (after
+      // play, see beginMidiPlayback)
+      const t = pb.midiSeekAt
+      pb.midiSeekAt = null
+      if (t != null) { pb.midiPlayer.seq.currentTime = t; midiCur.value = t }
+      pb.playing.value = true; startMidiClock(); pb.resyncClicks(); pb.startClicks(); pb.startOverrides(t != null ? t : undefined); return
     }
     startMidi()
   }
@@ -978,6 +986,7 @@ export function createMidi(pb) {
   // live player), so resetting the master fx can't overwrite the new song's saved
   // mix before ensureMidi() loads it.
   function resetMidiSong() {
+    pb.midiSeekAt = null
     hasMidi.value = !!pb.props.song?.has_midi
     midiCur.value = 0
     midiDur.value = 0
