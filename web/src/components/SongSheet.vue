@@ -2263,6 +2263,7 @@ h3 {
 .cuepins.rail { bottom: 6.5px; }
 .cuepins.rail i { box-shadow: 0 0 0 2px var(--bg), 0 0 7px color-mix(in srgb, var(--accent) 70%, transparent); }
 .cuerow input[type="range"] { width: 110px; }
+.cuerow .db { font-variant-numeric: tabular-nums; min-width: 6ch; text-align: right; }
 @media print { .cuepins, .cuerail { display: none; } }
 
 /* annotations */

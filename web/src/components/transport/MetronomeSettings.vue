@@ -21,8 +21,9 @@ defineEmits(['update:vol', 'cycle'])
 <style scoped>
 .metset { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
 .mvol { display: inline-flex; align-items: center; gap: 8px; }
-.mvol input { width: 120px; }
-.mvol .db { font-variant-numeric: tabular-nums; }
+.mvol input { width: 100px; }
+/* fixed width: "-40 dB" vs "0 dB" must not reflow the bottom-anchored tempo menu */
+.mvol .db { font-variant-numeric: tabular-nums; min-width: 6ch; text-align: right; }
 .beatrow { display: flex; gap: 5px; flex-wrap: wrap; }
 .beat {
   width: 28px; height: 28px; padding: 0; font-size: 12px; font-variant-numeric: tabular-nums;
