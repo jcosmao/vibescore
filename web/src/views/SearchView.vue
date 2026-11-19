@@ -143,6 +143,7 @@ async function saveTags(song, tags) {
   try {
     const res = await setSongTags(song.id, tags)
     song.tags = res.tags // server-normalised
+    song.tags_by = res.tags_by
     loadFacets()
   } catch (e) {
     song.tags = prev
@@ -450,7 +451,7 @@ const pageInfo = () => {
         <span class="c-tags" @click.stop>
           <span v-for="t in song.shared_tags" :key="t.owner + ':' + t.tag" class="stag shared" :title="'Shared by ' + t.owner">{{ t.tag }}</span>
           <span v-for="t in song.tags" :key="t" class="stag">
-            {{ t }}<button class="stag-x" @click="removeTag(song, t)" title="Remove tag">×</button>
+            {{ t }}<button v-if="!(song.tags_by && song.tags_by[t])" class="stag-x" @click="removeTag(song, t)" title="Remove tag">×</button>
           </span>
           <template v-if="!auth.enabled || auth.user">
             <input v-if="editingTagsId === song.id" class="stag-input" v-focus

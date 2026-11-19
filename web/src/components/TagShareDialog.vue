@@ -91,7 +91,7 @@ function close() { shareDlg.open = false }
         </div>
         <p v-if="!myTags.length" class="tsd-empty">You have no tag yet: add one to a song first.</p>
         <template v-else>
-          <p class="tsd-hint">People you share with see this tag and can put songs under it or take them off.</p>
+          <p class="tsd-hint">People you share with see this tag and can put songs under it. A song comes off only by whoever put it there, you included.</p>
 
           <div class="tsd-title">Users</div>
           <p v-if="!others.length" class="tsd-empty">Nobody else has signed in yet.</p>

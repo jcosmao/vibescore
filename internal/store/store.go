@@ -18,31 +18,32 @@ import (
 // to the collection root); the absolute path is reconstructed at serve time from
 // the server's --root, so the database stays portable.
 type Song struct {
-	ID             int64       `json:"id"`
-	RelPath        string      `json:"rel_path"`
-	Filename       string      `json:"filename"`
-	Title          string      `json:"title"`
-	Artist         string      `json:"artist"`
-	Album          string      `json:"album"`
-	TempoBPM       *int        `json:"tempo_bpm"`
-	TimeSignatures string      `json:"time_signatures"` // space-joined
-	Key            string      `json:"key"`
-	Bars           int         `json:"bars"`
-	Starred        bool        `json:"starred"`
-	Transpose      int         `json:"transpose"`
-	Note           string      `json:"note"`          // free-form markdown note for the song
-	Backing        string      `json:"backing"`       // legacy single backing filename, "" if none
-	BackingCount   int         `json:"backing_count"` // number of backing-track stems
-	BackingSync    string      `json:"backing_sync"`  // JSON sync data {offset, bpm, markers}
-	Format         string      `json:"format"`
-	Category       string      `json:"category"`              // "" = normal song, "pattern" = bass/drum pattern
-	PatternType    string      `json:"pattern_type"`          // for patterns: "bass" | "drum" | "" (the _patterns/<type>/ folder)
-	MidiMix        string      `json:"midi_mix"`              // JSON: per-song MIDI mixer state (master + per-channel)
-	ShareToken     string      `json:"-"`                     // public read-only share capability ("" = not shared)
-	Tags           []string    `json:"tags"`                  // the requesting user's personal tags; loaded from song_tags
-	SharedTags     []SharedTag `json:"shared_tags,omitempty"` // tags other users shared with the requesting user
-	Mtime          int64       `json:"-"`
-	Size           int64       `json:"-"`
+	ID             int64             `json:"id"`
+	RelPath        string            `json:"rel_path"`
+	Filename       string            `json:"filename"`
+	Title          string            `json:"title"`
+	Artist         string            `json:"artist"`
+	Album          string            `json:"album"`
+	TempoBPM       *int              `json:"tempo_bpm"`
+	TimeSignatures string            `json:"time_signatures"` // space-joined
+	Key            string            `json:"key"`
+	Bars           int               `json:"bars"`
+	Starred        bool              `json:"starred"`
+	Transpose      int               `json:"transpose"`
+	Note           string            `json:"note"`          // free-form markdown note for the song
+	Backing        string            `json:"backing"`       // legacy single backing filename, "" if none
+	BackingCount   int               `json:"backing_count"` // number of backing-track stems
+	BackingSync    string            `json:"backing_sync"`  // JSON sync data {offset, bpm, markers}
+	Format         string            `json:"format"`
+	Category       string            `json:"category"`              // "" = normal song, "pattern" = bass/drum pattern
+	PatternType    string            `json:"pattern_type"`          // for patterns: "bass" | "drum" | "" (the _patterns/<type>/ folder)
+	MidiMix        string            `json:"midi_mix"`              // JSON: per-song MIDI mixer state (master + per-channel)
+	ShareToken     string            `json:"-"`                     // public read-only share capability ("" = not shared)
+	Tags           []string          `json:"tags"`                  // the requesting user's personal tags; loaded from song_tags
+	TagsBy         map[string]string `json:"tags_by,omitempty"`     // own tags another user put on the song (tag -> user); only they can remove them
+	SharedTags     []SharedTag       `json:"shared_tags,omitempty"` // tags other users shared with the requesting user
+	Mtime          int64             `json:"-"`
+	Size           int64             `json:"-"`
 }
 
 // Store wraps the SQLite handle. SQLite allows only one writer at a time, so
@@ -152,6 +153,7 @@ CREATE TABLE IF NOT EXISTS song_tags (
   song_id INTEGER NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
   tag     TEXT NOT NULL,
   owner   TEXT NOT NULL DEFAULT '',
+  added_by TEXT NOT NULL DEFAULT '', -- who put a shared tag on the song ('' = owner); only they take it off
   PRIMARY KEY (song_id, owner, tag)
 );
 
@@ -292,6 +294,7 @@ WHERE backing <> '' AND id NOT IN (SELECT song_id FROM backing_tracks)`)
 		return nil, err
 	}
 	_, _ = db.Exec(`CREATE INDEX IF NOT EXISTS idx_song_tags_owner_tag ON song_tags(owner, tag)`)
+	_, _ = db.Exec(`ALTER TABLE song_tags ADD COLUMN added_by TEXT NOT NULL DEFAULT ''`)
 	return &Store{db: db}, nil
 }
 
@@ -786,12 +789,13 @@ func (s *Store) attachTags(user string, songs []Song) error {
 	args := []any{user}
 	for i := range songs {
 		songs[i].Tags = nil
+		songs[i].TagsBy = nil
 		idx[songs[i].ID] = i
 		ph = append(ph, '?', ',')
 		args = append(args, songs[i].ID)
 	}
 	// #nosec G202 -- the interpolated part is only a run of "?" placeholders; every id goes through args.
-	q := `SELECT song_id, tag FROM song_tags WHERE owner = ? AND song_id IN (` + string(ph[:len(ph)-1]) + `) ORDER BY tag COLLATE NOCASE`
+	q := `SELECT song_id, tag, added_by FROM song_tags WHERE owner = ? AND song_id IN (` + string(ph[:len(ph)-1]) + `) ORDER BY tag COLLATE NOCASE`
 	rows, err := s.db.Query(q, args...)
 	if err != nil {
 		return err
@@ -799,12 +803,18 @@ func (s *Store) attachTags(user string, songs []Song) error {
 	defer rows.Close()
 	for rows.Next() {
 		var id int64
-		var tag string
-		if err := rows.Scan(&id, &tag); err != nil {
+		var tag, by string
+		if err := rows.Scan(&id, &tag, &by); err != nil {
 			return err
 		}
 		if i, ok := idx[id]; ok {
 			songs[i].Tags = append(songs[i].Tags, tag)
+			if by != "" {
+				if songs[i].TagsBy == nil {
+					songs[i].TagsBy = map[string]string{}
+				}
+				songs[i].TagsBy[tag] = by
+			}
 		}
 	}
 	return rows.Err()
@@ -828,9 +838,20 @@ func (s *Store) Tags(id int64, user string) ([]string, error) {
 	return out, rows.Err()
 }
 
+// TagsBy returns owner's tags on one song that another user put there
+// (tag -> that user). Owner cannot remove those (see SetTags).
+func (s *Store) TagsBy(id int64, owner string) (map[string]string, error) {
+	songs := []Song{{ID: id}}
+	if err := s.attachTags(owner, songs); err != nil {
+		return nil, err
+	}
+	return songs[0].TagsBy, nil
+}
+
 // SetTags replaces owner's tag set on a song with tags (already normalised by
-// the caller). Other users' tags are separate rows and never touched. Returns
-// owner's resulting tags, sorted.
+// the caller). Other users' tags are separate rows and never touched, nor are
+// owner's shared tags someone else put on the song: only they take those off.
+// Returns owner's resulting tags, sorted.
 func (s *Store) SetTags(id int64, tags []string, owner string) ([]string, error) {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
@@ -839,7 +860,7 @@ func (s *Store) SetTags(id int64, tags []string, owner string) ([]string, error)
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(`DELETE FROM song_tags WHERE song_id = ? AND owner = ?`, id, owner); err != nil {
+	if _, err := tx.Exec(`DELETE FROM song_tags WHERE song_id = ? AND owner = ? AND added_by = ''`, id, owner); err != nil {
 		return nil, err
 	}
 	for _, t := range tags {

@@ -25,7 +25,8 @@ aligned above the lyrics — all colored by scale degree.
   mix/FX, backing volumes, sync, transpose, markdown note, video memos and
   tags (personal: nobody else sees them, read-only users included; a writer
   can share one of their tags with other users or with a group they manage,
-  who then see it and can put songs under it; Configuration > Sharing lists
+  who then see it and can put songs under it; only whoever put a song under a
+  shared tag takes it off; Configuration > Sharing lists
   and edits the shares). Admins can
   promote any user's setup as the song's shared default, or publish a draft
   setup in one click.

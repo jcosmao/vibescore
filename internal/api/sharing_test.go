@@ -67,12 +67,29 @@ func TestTagSharing(t *testing.T) {
 		t.Fatalf("carol editing alice's tag: got %d, want 403", code)
 	}
 
-	// bob may edit: removing the song takes it off alice's tag too.
-	if code, _ := call(e, http.MethodPut, song+"/shared-tags", "bob", "writers", `{"owner":"alice","tag":"live","on":false}`); code != http.StatusOK {
-		t.Fatalf("bob removing the song: got %d", code)
+	// only whoever put the tag on the song takes it off: bob cannot undo alice's.
+	if code, _ := call(e, http.MethodPut, song+"/shared-tags", "bob", "writers", `{"owner":"alice","tag":"live","on":false}`); code != http.StatusForbidden {
+		t.Fatalf("bob removing alice's tagging: got %d, want 403", code)
 	}
-	_, out = call(e, http.MethodGet, song, "alice", "writers", "")
-	if tags, _ := out["tags"].([]any); len(tags) != 0 {
+	call(e, http.MethodPut, song+"/tags", "alice", "writers", `{"tags":[]}`)
+	// bob tags it; alice, the tag's owner, cannot take bob's tagging off either.
+	_, out = call(e, http.MethodPut, song+"/shared-tags", "bob", "writers", `{"owner":"alice","tag":"live","on":true}`)
+	if st, _ := out["shared_tags"].([]any); len(st) != 1 || st[0].(map[string]any)["by"] != "bob" {
+		t.Fatalf("bob's tagging should be marked as his, got %v", out["shared_tags"])
+	}
+	_, out = call(e, http.MethodPut, song+"/tags", "alice", "writers", `{"tags":[]}`)
+	if tags, _ := out["tags"].([]any); len(tags) != 1 {
+		t.Fatalf("alice must not drop bob's tagging, got tags %v", out["tags"])
+	}
+	// (the song detail needs --root; the library listing carries the same fields)
+	row := listed(e, "alice", "")[0].(map[string]any)
+	if by, _ := row["tags_by"].(map[string]any); by["live"] != "bob" {
+		t.Fatalf("alice should see who put the tag, got tags_by %v", row["tags_by"])
+	}
+	if code, _ := call(e, http.MethodPut, song+"/shared-tags", "bob", "writers", `{"owner":"alice","tag":"live","on":false}`); code != http.StatusOK {
+		t.Fatalf("bob removing his own tagging: got %d", code)
+	}
+	if tags, _ := listed(e, "alice", "")[0].(map[string]any)["tags"].([]any); len(tags) != 0 {
 		t.Fatalf("alice's tag should be off the song, got %v", tags)
 	}
 	// the emptied tag is still listed for both sides

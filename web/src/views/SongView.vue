@@ -60,6 +60,7 @@ async function load(id) {
     addRecent(id, song.value.metadata || {})
     starred.value = !!song.value.starred
     tags.value = song.value.tags || []
+    tagsBy.value = song.value.tags_by || {}
     sharedTags.value = song.value.shared_tags || []
     annotations.value = await getAnnotations(id)
   } catch (e) {
@@ -81,6 +82,9 @@ async function toggleStar() {
 
 // --- personal tags: each user has their own set; nobody else sees them -------
 const tags = ref([])
+// own tags another user put on this song (tag -> user): only they take them off
+const tagsBy = ref({})
+const me = computed(() => auth.user || 'local')
 const addingTag = ref(false)
 const tagSuggestions = ref([]) // the caller's existing tags, for the datalist
 // Tags other users shared with the caller: [{ tag, owner }] on this song, and
@@ -108,7 +112,11 @@ async function openTagInput() {
 async function saveTags(next) {
   const prev = tags.value
   tags.value = next
-  try { tags.value = (await setSongTags(props.id, next)).tags || [] } catch (e) { tags.value = prev; error.value = String(e) }
+  try {
+    const r = await setSongTags(props.id, next)
+    tags.value = r.tags || []
+    tagsBy.value = r.tags_by || {}
+  } catch (e) { tags.value = prev; error.value = String(e) }
 }
 function addTag(name) {
   // Escape removes the focused input, which fires a blur first: skip that commit.
@@ -334,9 +342,10 @@ function goBack() {
         <div class="song-tags">
           <span v-for="t in tags" :key="t" class="stag">{{ t }}<button v-if="auth.canWrite" class="stag-x stag-share" @click="openShare(t)" :title="'Share ' + t + ' with other users'">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2" /><path d="M3 20a6 6 0 0 1 12 0" /><path d="M16 5.2a3.2 3.2 0 0 1 0 5.6" /><path d="M18 14.5a6 6 0 0 1 3 5.5" /></svg>
-          </button><button class="stag-x" @click="removeTag(t)" :title="'Remove ' + t">×</button></span>
+          </button><button v-if="!tagsBy[t]" class="stag-x" @click="removeTag(t)" :title="'Remove ' + t">×</button><span
+            v-else class="stag-owner" :title="'Put here by ' + tagsBy[t] + ': only they can take it off'">{{ tagsBy[t] }}</span></span>
           <span v-for="t in sharedTags" :key="t.owner + ':' + t.tag" class="stag shared" :title="'Shared by ' + t.owner">{{ t.tag }} <span class="stag-owner">{{ t.owner }}</span><button
-            v-if="auth.canWrite" class="stag-x" @click="setShared(t, false)" :title="'Take this song off ' + t.tag">×</button></span>
+            v-if="auth.canWrite && t.by === me" class="stag-x" @click="setShared(t, false)" :title="'Take this song off ' + t.tag">×</button></span>
           <input v-if="addingTag" class="stag-input" list="my-tags" v-focus placeholder="tag…"
             @keydown.enter="addTag($event.target.value)" @keydown.esc="cancelTag()" @blur="addTag($event.target.value)" />
           <button v-else class="tag-new" @click="openTagInput" title="Your personal tags (only you see them)">+ tag</button>

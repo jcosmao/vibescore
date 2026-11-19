@@ -413,6 +413,7 @@ type songEnvelope struct {
 	gpx.Song
 	Starred        bool                 `json:"starred"`
 	Tags           []string             `json:"tags,omitempty"` // the caller's personal tags; never in the public share
+	TagsBy         map[string]string    `json:"tags_by,omitempty"` // own tags another user put on the song (tag -> user)
 	SharedTags     []store.SharedTag    `json:"shared_tags,omitempty"` // tags other users shared with the caller
 	Transpose      int                  `json:"transpose"`
 	Note           string               `json:"note,omitempty"`
@@ -555,6 +556,7 @@ func (s *Server) getSong(c *echo.Context) error {
 	videos, _ := s.st.Videos(id)
 	attachments, _ := s.st.Attachments(id)
 	tags, _ := s.st.Tags(id, ident.owner()) // the caller's own, even in an admin preview
+	tagsBy, _ := s.st.TagsBy(id, ident.owner())
 	sharedTags, _ := s.st.SongSharedTags(id, ident.owner())
 	reqUsers, _ := s.st.PrefRequestUsers(id)
 	myReq := false
@@ -567,7 +569,7 @@ func (s *Server) getSong(c *echo.Context) error {
 		reqUsers = nil // the pending list is admin information
 	}
 	return c.JSON(http.StatusOK, songEnvelope{
-		Song: song, Starred: sg[0].Starred, Tags: tags, SharedTags: sharedTags, Transpose: transpose, Note: row.Note,
+		Song: song, Starred: sg[0].Starred, Tags: tags, TagsBy: tagsBy, SharedTags: sharedTags, Transpose: transpose, Note: row.Note,
 		BackingTracks: tracks, BackingSync: backingSync,
 		ChordOverrides: overridden, Format: row.Format, Filename: row.Filename,
 		Category: row.Category, PatternType: row.PatternType, MidiMix: midiMix,
@@ -2112,7 +2114,11 @@ func (s *Server) putSongTags(c *echo.Context) error {
 	if final == nil {
 		final = []string{}
 	}
-	return c.JSON(http.StatusOK, map[string]any{"id": id, "tags": final})
+	tagsBy, err := s.st.TagsBy(id, owner)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]any{"id": id, "tags": final, "tags_by": tagsBy})
 }
 
 // postTranspose sets the display transposition. Body: {"semitones": int}.

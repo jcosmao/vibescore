@@ -9,7 +9,9 @@ import (
 
 // Tag sharing. A tag stays its owner's: every (song, tag) row lives under the
 // owner in song_tags, and tag_shares lists who else may see AND edit it (add
-// or remove songs) — a user directly, or every member of a group. Groups are
+// songs, or remove the ones they added: song_tags.added_by records who put a
+// song under the tag, and only that user takes it off, the owner included)
+// — a user directly, or every member of a group. Groups are
 // app-managed (user_groups / user_group_members); their owner counts as a
 // member. users records who has signed in, so there is somebody to pick.
 
@@ -55,6 +57,7 @@ func sharedPairsArgs(user string) []any { return []any{user, user, user, user} }
 type SharedTag struct {
 	Tag   string `json:"tag"`
 	Owner string `json:"owner"`
+	By    string `json:"by,omitempty"` // who put it on the song ("" = the owner); only they take it off
 }
 
 // SharedTagFacet is a shared tag with its (non-pattern) song count.
@@ -87,6 +90,9 @@ type TagShare struct {
 
 // ErrNotOwner is returned when a group is edited by somebody else than its owner.
 var ErrNotOwner = errors.New("not the owner")
+
+// ErrNotTagger: a shared tag on a song is taken off only by whoever put it there.
+var ErrNotTagger = errors.New("only whoever put the tag on the song can remove it")
 
 // TouchUser records that user signed in (and their display name).
 func (s *Store) TouchUser(user, name string) error {
@@ -264,13 +270,32 @@ func (s *Store) SharedTagAccess(user, owner, tag string) (bool, error) {
 	return n > 0, err
 }
 
-// SetSharedTag puts (on) or removes a song under owner's tag. The caller has
-// already checked the acting user's access with SharedTagAccess.
-func (s *Store) SetSharedTag(songID int64, owner, tag string, on bool) error {
+// SetSharedTag puts (on) or removes a song under owner's tag on behalf of
+// user `by`, recorded as the tagger. Removal is the tagger's alone
+// (ErrNotTagger otherwise). The caller has already checked by's access with
+// SharedTagAccess.
+func (s *Store) SetSharedTag(songID int64, owner, tag, by string, on bool) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	if on {
-		return s.exec(`INSERT OR IGNORE INTO song_tags (song_id, tag, owner) VALUES (?, ?, ?)`, songID, tag, owner)
+		_, err := s.db.Exec(`INSERT OR IGNORE INTO song_tags (song_id, tag, owner, added_by) VALUES (?, ?, ?, ?)`, songID, tag, owner, by)
+		return err
 	}
-	return s.exec(`DELETE FROM song_tags WHERE song_id = ? AND tag = ? AND owner = ?`, songID, tag, owner)
+	res, err := s.db.Exec(`DELETE FROM song_tags WHERE song_id = ? AND tag = ? AND owner = ? AND added_by = ?`, songID, tag, owner, by)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		return nil
+	}
+	var left int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM song_tags WHERE song_id = ? AND tag = ? AND owner = ?`, songID, tag, owner).Scan(&left); err != nil {
+		return err
+	}
+	if left > 0 {
+		return ErrNotTagger
+	}
+	return nil
 }
 
 // SharedTagFacets lists the tags shared with user, with their (non-pattern)
@@ -338,7 +363,7 @@ func (s *Store) attachSharedTags(user string, songs []Song) error {
 	}
 	ph := strings.TrimSuffix(strings.Repeat("?,", len(songs)), ",")
 	// #nosec G202 -- the interpolated parts are a constant subquery and a run of "?" placeholders.
-	q := `SELECT t.song_id, t.tag, t.owner FROM song_tags t JOIN (` + sharedPairsSQL + `) p
+	q := `SELECT t.song_id, t.tag, t.owner, t.added_by FROM song_tags t JOIN (` + sharedPairsSQL + `) p
 	  ON p.owner = t.owner AND p.tag = t.tag WHERE t.song_id IN (` + ph + `) ORDER BY t.tag COLLATE NOCASE, t.owner`
 	rows, err := s.db.Query(q, args...)
 	if err != nil {
@@ -348,7 +373,7 @@ func (s *Store) attachSharedTags(user string, songs []Song) error {
 	for rows.Next() {
 		var id int64
 		var st SharedTag
-		if err := rows.Scan(&id, &st.Tag, &st.Owner); err != nil {
+		if err := rows.Scan(&id, &st.Tag, &st.Owner, &st.By); err != nil {
 			return err
 		}
 		if i, ok := idx[id]; ok {

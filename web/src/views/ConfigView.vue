@@ -187,7 +187,7 @@ onUnmounted(() => poll && clearInterval(poll))
 
     <section v-if="tab === 'sharing'">
       <h3>Shared tags</h3>
-      <p class="muted small">Your tags other users or groups can see, and put songs under or take them off.</p>
+      <p class="muted small">Your tags other users or groups can see, and put songs under. A song comes off only by whoever put it there.</p>
       <p v-if="!sharedRows.length" class="muted small">None of your tags is shared.</p>
       <table v-else class="reqtable">
         <tbody>

@@ -208,7 +208,10 @@ func (s *Server) putSongSharedTag(c *echo.Context) error {
 	if _, err := s.st.Get(id); err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "song not found")
 	}
-	if err := s.st.SetSharedTag(id, body.Owner, body.Tag, body.On); err != nil {
+	if err := s.st.SetSharedTag(id, body.Owner, body.Tag, user, body.On); err != nil {
+		if errors.Is(err, store.ErrNotTagger) {
+			return echo.NewHTTPError(http.StatusForbidden, err.Error())
+		}
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	tags, err := s.st.SongSharedTags(id, user)
