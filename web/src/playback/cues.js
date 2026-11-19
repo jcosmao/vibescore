@@ -95,8 +95,18 @@ export function createCues(pb) {
     return out.map((c) => c.t)
   }
 
+  // Manual count-in: cues pinned on the two bars drawn before the first one
+  // (written bars first-2 and first-1). Returned as bar offsets from the
+  // downbeat (e.g. -1.5); the count-in plays these instead of its own clicks.
+  function preRoll() {
+    const fb = pb.flatBars.value
+    if (!fb.length) return []
+    const first = fb[0].absBar
+    return cues.value.filter((c) => c.bar < first && c.bar >= first - 2).map((c) => c.bar - first + c.num / c.den)
+  }
+
   return {
     cues, cuesOn, cueVol, cueEdit, cueDiv,
-    toggleCue, clearCues, resetCuesSong, resyncCues, cuesDue,
+    toggleCue, clearCues, resetCuesSong, resyncCues, cuesDue, preRoll,
   }
 }

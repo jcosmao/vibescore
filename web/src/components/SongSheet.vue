@@ -470,7 +470,7 @@ const litChip = computed(() => {
 
 // --- playback (synth / backing track / metronome / transport) ------------- //
 const {
-  playing, source, trackBpm, tempo, tempoBase, tapTempo, metronome, autoscroll, countIn, startBar, currentBar,
+  playing, source, trackBpm, tempo, tempoBase, tapTempo, metronome, autoscroll, countIn, refSig, startBar, currentBar,
   cfgOpen, fxEditing, songCur, songDur,
   songVol, setSongVol, songMuted, toggleSongMuted, seekSong,
   metroVol, clicks, cycleClick,
@@ -516,6 +516,12 @@ const cueMap = computed(() => {
 })
 const cueEditHere = computed(() => isCurrent.value && cueEdit.value)
 const cueSlots = (b) => sigPulses(b.sig) * cueDiv.value
+// two pre-roll bars before the first one: cues pinned there are the count-in
+const preBars = computed(() => {
+  const first = (view.value.sections && view.value.sections[0] && view.value.sections[0].start_bar) || 1
+  return [first - 2, first - 1]
+})
+const showPre = computed(() => cueEditHere.value || preBars.value.some((b) => cueMap.value[b]))
 const cueAt = (bar, i, n) => (cueMap.value[bar] || []).some((c) => c.num * n === i * c.den)
 const barHere = computed(() => (isCurrent.value ? currentBar.value : 0))
 const startHere = computed(() => (isCurrent.value ? startBar.value : 0))
@@ -1714,6 +1720,28 @@ function tokenizeRow(row) {
     @chord-click="onTabChordClick" @voicing-click="onTabVoicingClick" />
 
   <template v-if="!tabMode">
+  <div v-if="showPre" class="section precount">
+    <h2>Count-in <span class="muted">{{ countIn ? '(cues here replace the count-in clicks)' : '(count-in is off)' }}</span></h2>
+    <div class="secrow" :style="{ '--gridw': (gridShare * 100) + '%' }">
+      <div class="barchords" :style="{ gridTemplateColumns: `repeat(${barsPerLine}, minmax(0, 1fr))` }">
+        <div class="bar" v-for="pre in preBars" :key="pre" :class="{ cueing: cueEditHere }">
+          <span class="chip empty" title="count-in bar">𝄽</span>
+          <span v-if="cueEditHere" class="cuerail">
+            <button
+              v-for="i in cueSlots({ sig: refSig })" :key="i" class="cuestop"
+              :class="{ on: cueAt(pre, i - 1, cueSlots({ sig: refSig })), beat: (i - 1) % cueDiv === 0 }"
+              :style="{ left: ((i - 1) / cueSlots({ sig: refSig }) * 100) + '%', width: (100 / cueSlots({ sig: refSig })) + '%' }"
+              :title="cueAt(pre, i - 1, cueSlots({ sig: refSig })) ? 'Remove cue' : 'Add cue'"
+              @click.stop="toggleCue(pre, i - 1, cueSlots({ sig: refSig }))"
+            ><i></i></button>
+          </span>
+          <span v-if="cueMap[pre]" class="cuepins" :class="{ rail: cueEditHere }">
+            <i v-for="(c, k) in cueMap[pre]" :key="k" :style="{ left: (c.num / c.den * 100) + '%' }"></i>
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
   <!-- sheet-current: the playback clock's autoscroll (scrollToBar) only targets
        the sheet of the CURRENT player song, never a merely-viewed one -->
   <div class="section" :class="{ 'sheet-current': isCurrent, 'sheet-playing': playingHere }" v-for="(sec, si) in view.sections" :key="si">

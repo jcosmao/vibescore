@@ -2,8 +2,8 @@ import { computed, ref, watch } from 'vue'
 import { parseSig, sigPulses } from './utils.js'
 
 // Metronome + count-in: the per-beat click pattern, the look-ahead click
-// scheduler shared by the backing-track and MIDI sources, and the one-bar
-// drum-stick count-in run before playback starts.
+// scheduler shared by the backing-track and MIDI sources, and the count-in run
+// before playback starts (one bar of drum sticks, or the user's pre-roll cues).
 export function createMetronome(pb) {
   // metronome: volume + per-beat click pattern (0 off, 1 click, 2 accent)
   const metroVol = ref(Number(localStorage.getItem('metroVol') ?? -14))
@@ -181,6 +181,8 @@ export function createMetronome(pb) {
   }
   // Schedules one bar of the reference meter's pulses (3 in 3/4, 2 in 6/8) at
   // the playback tempo, then calls done() on the pulse after the last click.
+  // When cues sit on the two pre-roll bars (cues.js preRoll), those play
+  // instead, over as many bars (1 or 2) as the earliest one needs.
   // Skips straight to done() when disabled, or when `atStart` is false — the
   // count-in only makes sense from the top of the piece, not when starting
   // mid-song.
@@ -196,9 +198,12 @@ export function createMetronome(pb) {
       const unit = pb.hasBacking.value ? 1 : 4 / den
       const spb = (60 / Math.max(20, Math.round(pb.tempo.value) || 90)) * unit * (num / total)
       const t0 = pb.actx.currentTime + 0.12
-      for (let k = 0; k < total; k++) countStick(t0 + k * spb)
+      const pre = pb.preRoll()
+      const bars = pre.length ? Math.ceil(-Math.min(...pre)) : 1
       // The downbeat is the pulse AFTER the last click — playback must sound there.
-      const downbeat = t0 + total * spb
+      const downbeat = t0 + bars * total * spb
+      if (pre.length) for (const p of pre) scheduleClick(downbeat + p * total * spb, false, true)
+      else for (let k = 0; k < total; k++) countStick(t0 + k * spb)
       // Fire done() a hair EARLY so each engine's own start latency lands the
       // first note ON the downbeat, not a gap after it: backing pins its buffer
       // to `downbeat` exactly (sample-accurate); the synth can't be scheduled, so

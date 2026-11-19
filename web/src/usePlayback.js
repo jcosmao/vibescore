@@ -515,7 +515,8 @@ export function usePlayback({ props, view, meta, emit }) {
     // transport state
     playing: pb.playing, source: pb.source, bpm: pb.bpm, trackBpm: pb.trackBpm,
     metronome: pb.metronome, autoscroll: pb.autoscroll, startBar: pb.startBar, currentBar: pb.currentBar,
-    countIn: pb.countIn, // drum-stick count-in before playback
+    countIn: pb.countIn, // count-in before playback (drum sticks, or the pre-roll cues)
+    refSig: pb.refSig, // the song's dominant meter (pre-roll bars are drawn in it)
     tempo, tempoBase, tapTempo, // unified tempo across sources
     // loop region (shared across all sources)
     loopEnabled: pb.loopEnabled, loopStart: pb.loopStart, loopEnd: pb.loopEnd, hasLoop: pb.hasLoop,

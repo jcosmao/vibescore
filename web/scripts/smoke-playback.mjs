@@ -192,7 +192,7 @@ const cue = await evalJs(
   "const t = document.querySelector('.cuebtn'); if (!t) return 'no cue toggle'; t.click(); return 'ok'", true)
 await sleep(500)
 const pinned = cue !== 'ok' ? cue : await evalJs(
-  "const s = document.querySelector('.cuestop'); if (!s) return 'no cue stop'; s.click(); return 'ok'", true)
+  "const s = document.querySelector('.section:not(.precount) .cuestop'); if (!s) return 'no cue stop'; s.click(); return 'ok'", true)
 await sleep(1000)
 const shown = pinned !== 'ok' ? pinned : await evalJs("return document.querySelector('.cuestop.on') ? 'ok' : 'stop not marked'")
 const saved = await (await fetch(`${base}/api/songs/${songId}/prefs`)).json()
@@ -201,6 +201,18 @@ if (shown !== 'ok' || !(saved.cues && saved.cues.cues && saved.cues.cues.length 
   process.exit(1)
 }
 console.log('· sound cue pinned and saved')
+
+// 4b. Pre-roll: the count-in bars before bar 1 take a cue too (bar first-2).
+const preOk = await evalJs(
+  "const s = document.querySelector('.precount .cuestop'); if (!s) return 'no pre-roll bar'; s.click(); return 'ok'", true)
+await sleep(1000)
+const saved2 = await (await fetch(`${base}/api/songs/${songId}/prefs`)).json()
+const preCue = saved2.cues && saved2.cues.cues && saved2.cues.cues.find((c) => c.bar < 1)
+if (preOk !== 'ok' || !preCue) {
+  console.error('FAIL: pre-roll cue not pinned (' + preOk + '), server has ' + JSON.stringify(saved2.cues))
+  process.exit(1)
+}
+console.log(`· pre-roll cue pinned on bar ${preCue.bar}`)
 
 // 5. Metronome and cue settings each open from their own caret, not the tempo menu.
 for (const [i, title] of [[0, 'Metronome'], [1, 'Sound cues']]) {
