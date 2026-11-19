@@ -1287,7 +1287,7 @@ function tokenizeRow(row) {
         @input="setSongVol(posVol(Number($event.target.value)))" :title="'Master volume ' + fmtDb(songVol)" />
     </span>
     <span class="vsep"></span>
-    <button class="tempochip" :class="{ on: menu === 'tempo' }" @click="toggleMenu('tempo', $event)" title="Tempo, snapshots, count-in">
+    <button class="tempochip" :class="{ on: menu === 'tempo' }" @click="toggleMenu('tempo', $event)" title="Tempo and snapshots">
       <b>{{ tempo }}</b><span class="tc-unit">BPM</span><span class="tc-snap">{{ activeTabName }}</span><span class="tc-caret">&#9662;</span>
     </button>
     <IconToggle :on="metronome" title="Metronome (M)" @click="metronome = !metronome">
@@ -1307,7 +1307,7 @@ function tokenizeRow(row) {
       </svg>
     </IconToggle>
     <button v-if="songId != null && !publicToken" class="subcaret" :class="{ on: menu === 'cue' }"
-      @click="toggleMenu('cue', $event)" title="Sound cues: playback and volume">&#9662;</button>
+      @click="toggleMenu('cue', $event)" title="Count-in, sound cues playback and volume">&#9662;</button>
     <span v-if="cueEdit" class="segtoggle" title="Cue grid: beat, half, quarter, triplet">
       <button v-for="d in [[1, '1'], [2, '1/2'], [4, '1/4'], [3, '1/3']]" :key="d[0]"
         :class="{ on: cueDiv === d[0] }" @click="cueDiv = d[0]">{{ d[1] }}</button>
@@ -1639,8 +1639,8 @@ function tokenizeRow(row) {
             <option v-for="t in tabs" :key="t.id" :value="t.id">{{ t.name }}</option>
           </select>
       </div>
-      <span class="tm-sep"></span>
-      <label class="tm-row tm-item"><span>Count-in (one bar)</span><input type="checkbox" v-model="countIn" /></label>
+      <!-- no cue button here (public share / unsaved song): count-in stays in this menu -->
+      <label v-if="songId == null || publicToken" class="tm-row tm-item"><span>Count-in (one bar)</span><input type="checkbox" v-model="countIn" /></label>
     </div>
     <div v-if="menu === 'metro' && isCurrent" class="tmenu" :style="menuPos">
       <span class="tm-title">Metronome</span>
@@ -1648,6 +1648,7 @@ function tokenizeRow(row) {
     </div>
     <div v-if="menu === 'cue' && isCurrent" class="tmenu" :style="menuPos">
       <span class="tm-title">Sound cues</span>
+      <label class="tm-row tm-item"><span>Count-in (one bar)</span><input type="checkbox" v-model="countIn" /></label>
       <label class="tm-row tm-item"><span>Play the cues</span><input type="checkbox" v-model="cuesOn" /></label>
       <div class="tm-row cuerow">
         <input type="range" min="-40" max="24" step="1" v-model.number="cueVol" title="Cue volume" />
