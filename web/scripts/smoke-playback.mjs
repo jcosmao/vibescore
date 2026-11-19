@@ -231,6 +231,19 @@ for (const [i, title] of [[0, 'Metronome'], [1, 'Sound cues']]) {
 }
 console.log('· metronome and cue settings open from their own caret')
 
+// 6. Configuration > Sharing renders (in-app navigation, the player keeps running).
+await evalJs("history.pushState({}, '', '/config?tab=sharing'); dispatchEvent(new PopStateEvent('popstate')); return 'ok'")
+let sharing = ''
+for (let i = 0; i < 20 && sharing !== 'ok'; i++) {
+  await sleep(250)
+  sharing = await evalJs("return [...document.querySelectorAll('.config h3')].some((h) => h.textContent === 'Shared tags') ? 'ok' : 'missing'")
+}
+if (sharing !== 'ok') {
+  console.error('FAIL: Configuration > Sharing did not render')
+  process.exit(1)
+}
+console.log('· configuration sharing tab renders')
+
 if (problems.length) {
   console.error('\nFAIL: playback threw\n  ' + [...new Set(problems)].join('\n  '))
   process.exit(1)

@@ -1,14 +1,15 @@
 <script setup>
 // Configuration, in tabs (?tab=): soundfont defaults, the MIDI library and
 // instrument tester (every user), setup requests, activity log, reindex, plus a
-// link to the API docs. Everything but the MIDI tab is admin-only.
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+// link to the API docs. Everything but the MIDI and Sharing tabs is admin-only.
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MidiTest from './MidiTest.vue'
 import UploadChip from '../components/UploadChip.vue'
 import { useUploads } from '../useUploads.js'
-import { reindex, reindexStatus, clearCache, prefetchSoundfont, soundfontInfo, selectSoundfont, setSoundfontKind, uploadSoundfont, deleteSoundfont, soundfontJobs, getMidiConfig, setMidiConfig, fetchAuditLog, auditDownloadUrl, listPrefRequests, rejectPrefRequest } from '../api.js'
+import { getUsers, getGroups, getTagShares, putTagShares, reindex, reindexStatus, clearCache, prefetchSoundfont, soundfontInfo, selectSoundfont, setSoundfontKind, uploadSoundfont, deleteSoundfont, soundfontJobs, getMidiConfig, setMidiConfig, fetchAuditLog, auditDownloadUrl, listPrefRequests, rejectPrefRequest } from '../api.js'
 import { auth } from '../auth.js'
+import { facets, loadFacets, shareDlg, openShare } from '../ui.js'
 import { showAlert, askConfirm } from '../dialog.js'
 
 const route = useRoute()
@@ -16,6 +17,7 @@ const router = useRouter()
 const tabs = computed(() => [
   ...(auth.admin ? [{ id: 'soundfont', label: 'Soundfont' }] : []),
   { id: 'midi', label: 'MIDI' },
+  ...(auth.canWrite ? [{ id: 'sharing', label: 'Sharing' }] : []),
   ...(auth.admin ? [
     { id: 'requests', label: 'Setup requests', count: prefReqs.value.length },
     { id: 'activity', label: 'Activity log' },
@@ -24,6 +26,29 @@ const tabs = computed(() => [
 ])
 const tab = computed(() => tabs.value.some((t) => t.id === route.query.tab) ? route.query.tab : tabs.value[0].id)
 function setTab(id) { router.replace({ query: { tab: id } }) }
+
+// --- shared tags: the caller's tags shared with users/groups. Editing goes
+// through TagShareDialog (mounted in App.vue); the list reloads when it closes.
+const sharedRows = ref([]) // [{ tag, count, targets: ['name', ...] }]
+async function loadSharedRows() {
+  if (!auth.canWrite) return
+  try {
+    const [u, g] = await Promise.all([getUsers(), getGroups()])
+    const userName = (id) => ((u.users || []).find((x) => x.user === id) || {}).name || id
+    const groupName = (id) => ((g.groups || []).find((x) => String(x.id) === id) || {}).name || ('group #' + id)
+    const mine = (facets.value.tags || []).filter((t) => t.shared)
+    sharedRows.value = await Promise.all(mine.map(async (t) => {
+      const shares = (await getTagShares(t.name)).shares || []
+      return { tag: t.name, count: t.count, targets: shares.map((x) => x.kind === 'group' ? groupName(x.target) + ' (group)' : userName(x.target)) }
+    }))
+  } catch (e) { showAlert(String(e)) }
+}
+onMounted(() => loadFacets().then(loadSharedRows))
+watch(() => shareDlg.open, (open) => { if (!open) loadFacets().then(loadSharedRows) })
+async function stopSharing(tag) {
+  if (!(await askConfirm(`Stop sharing "${tag}"? The others no longer see it.`))) return
+  try { await putTagShares(tag, []); await loadFacets(); await loadSharedRows() } catch (e) { showAlert(String(e)) }
+}
 
 // --- MIDI generation defaults ----------------------------------------------
 const midiCfg = ref({ engine: 'auto', humanizer: 'on', musescore: false })
@@ -159,6 +184,24 @@ onUnmounted(() => poll && clearInterval(poll))
     </div>
 
     <MidiTest v-if="tab === 'midi'" />
+
+    <section v-if="tab === 'sharing'">
+      <h3>Shared tags</h3>
+      <p class="muted small">Your tags other users or groups can see, and put songs under or take them off.</p>
+      <p v-if="!sharedRows.length" class="muted small">None of your tags is shared.</p>
+      <table v-else class="reqtable">
+        <tbody>
+          <tr v-for="r in sharedRows" :key="r.tag">
+            <td class="rq-user">{{ r.tag }}</td>
+            <td class="muted small">{{ r.count }} song{{ r.count === 1 ? '' : 's' }}</td>
+            <td>{{ r.targets.join(', ') }}</td>
+            <td><button class="btn sm" @click="openShare(r.tag)">Edit</button></td>
+            <td><button class="btn sm danger" @click="stopSharing(r.tag)">Stop sharing</button></td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="row"><button class="btn" @click="openShare()">Share a tag</button></div>
+    </section>
 
     <template v-if="auth.admin">
       <section v-show="tab === 'soundfont'">

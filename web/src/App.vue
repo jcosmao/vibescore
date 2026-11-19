@@ -76,6 +76,8 @@ function toggleTag(name, key = 'tag') {
   const cur = key === 'tag' ? activeTags.value : activeStags.value
   const next = cur.includes(name) ? cur.filter((t) => t !== name) : [...cur, name]
   const query = route.path === '/' ? { ...route.query } : { starred: '0' }
+  // a shared tag lists the owner's songs: the viewer's own starred filter would hide them
+  if (key === 'stag') query.starred = '0'
   delete query.offset
   if (next.length) query[key] = next
   else delete query[key]
