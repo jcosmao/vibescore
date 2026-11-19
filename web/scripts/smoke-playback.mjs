@@ -202,6 +202,23 @@ if (shown !== 'ok' || !(saved.cues && saved.cues.cues && saved.cues.cues.length 
 }
 console.log('· sound cue pinned and saved')
 
+// 5. Metronome and cue settings each open from their own caret, not the tempo menu.
+for (const [i, title] of [[0, 'Metronome'], [1, 'Sound cues']]) {
+  const r = await evalJs(
+    `const c = document.querySelectorAll('.subcaret')[${i}]; if (!c) return 'no caret'; c.click(); return 'ok'`, true)
+  await sleep(300)
+  const menu = r !== 'ok' ? r : await evalJs(
+    "const m = document.querySelector('.tmenu'); if (!m) return 'no menu';"
+    + " return m.querySelector('.tm-title').textContent + (m.querySelector('input[type=range]') ? '' : ' (no slider)')")
+  if (menu !== title) {
+    console.error(`FAIL: ${title} caret opened "${menu}"`)
+    process.exit(1)
+  }
+  await evalJs("document.querySelector('.tmenu-veil').click(); return 'ok'", true)
+  await sleep(200)
+}
+console.log('· metronome and cue settings open from their own caret')
+
 if (problems.length) {
   console.error('\nFAIL: playback threw\n  ' + [...new Set(problems)].join('\n  '))
   process.exit(1)

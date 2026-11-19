@@ -550,8 +550,8 @@ const menuPos = ref({})
 function toggleMenu(which, ev) {
   if (menu.value === which) { menu.value = ''; return }
   const r = ev.currentTarget.getBoundingClientRect()
-  const w = Math.min(which === 'tempo' ? 380 : 300, window.innerWidth - 16)
-  const x = which === 'tempo' ? r.left : r.right - w
+  const w = Math.min({ tempo: 380, metro: 340, cue: 340 }[which] || 300, window.innerWidth - 16)
+  const x = which === 'more' ? r.right - w : r.left
   menuPos.value = {
     left: Math.max(8, Math.min(x, window.innerWidth - w - 8)) + 'px',
     bottom: (window.innerHeight - r.top + 8) + 'px',
@@ -1287,7 +1287,7 @@ function tokenizeRow(row) {
         @input="setSongVol(posVol(Number($event.target.value)))" :title="'Master volume ' + fmtDb(songVol)" />
     </span>
     <span class="vsep"></span>
-    <button class="tempochip" :class="{ on: menu === 'tempo' }" @click="toggleMenu('tempo', $event)" title="Tempo, snapshots, count-in, click">
+    <button class="tempochip" :class="{ on: menu === 'tempo' }" @click="toggleMenu('tempo', $event)" title="Tempo, snapshots, count-in">
       <b>{{ tempo }}</b><span class="tc-unit">BPM</span><span class="tc-snap">{{ activeTabName }}</span><span class="tc-caret">&#9662;</span>
     </button>
     <IconToggle :on="metronome" title="Metronome (M)" @click="metronome = !metronome">
@@ -1295,6 +1295,7 @@ function tokenizeRow(row) {
         <path d="M8 21h8l-2.2-15.5A1.5 1.5 0 0 0 12.3 4h-.6a1.5 1.5 0 0 0-1.5 1.5L8 21Z" /><path d="M6.5 16h11" /><path d="m12 14 4-7" />
       </svg>
     </IconToggle>
+    <button class="subcaret" :class="{ on: menu === 'metro' }" @click="toggleMenu('metro', $event)" title="Metronome volume and click pattern">&#9662;</button>
     <IconToggle :on="hasLoop" :disabled="loopEnd <= loopStart" title="Loop selected bars (drag across bars to select)" @click="toggleLoop">
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14" /><path d="m7 22-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" />
@@ -1305,6 +1306,8 @@ function tokenizeRow(row) {
         <path d="M5 21V4" /><path d="M5 4h12l-2.5 4 2.5 4H5" />
       </svg>
     </IconToggle>
+    <button v-if="songId != null && !publicToken" class="subcaret" :class="{ on: menu === 'cue' }"
+      @click="toggleMenu('cue', $event)" title="Sound cues: playback and volume">&#9662;</button>
     <span v-if="cueEdit" class="segtoggle" title="Cue grid: beat, half, quarter, triplet">
       <button v-for="d in [[1, '1'], [2, '1/2'], [4, '1/4'], [3, '1/3']]" :key="d[0]"
         :class="{ on: cueDiv === d[0] }" @click="cueDiv = d[0]">{{ d[1] }}</button>
@@ -1638,9 +1641,15 @@ function tokenizeRow(row) {
       </div>
       <span class="tm-sep"></span>
       <label class="tm-row tm-item"><span>Count-in (one bar)</span><input type="checkbox" v-model="countIn" /></label>
-      <div class="tm-row tm-item"><span>Click</span><MetronomeSettings v-model:vol="metroVol" :clicks="clicks" @cycle="cycleClick" /></div>
-      <div class="tm-row tm-item cuerow"><span>Cues</span>
-        <input type="checkbox" v-model="cuesOn" title="Play the sound cues" />
+    </div>
+    <div v-if="menu === 'metro' && isCurrent" class="tmenu" :style="menuPos">
+      <span class="tm-title">Metronome</span>
+      <MetronomeSettings v-model:vol="metroVol" :clicks="clicks" @cycle="cycleClick" />
+    </div>
+    <div v-if="menu === 'cue' && isCurrent" class="tmenu" :style="menuPos">
+      <span class="tm-title">Sound cues</span>
+      <label class="tm-row tm-item"><span>Play the cues</span><input type="checkbox" v-model="cuesOn" /></label>
+      <div class="tm-row cuerow">
         <input type="range" min="-40" max="24" step="1" v-model.number="cueVol" title="Cue volume" />
         <span class="db">{{ cueVol }} dB</span>
         <button class="linkbtn" :disabled="!cues.length" @click="clearCues" title="Remove every cue of this song">clear ({{ cues.length }})</button>
@@ -2334,6 +2343,9 @@ h3 {
 .playbar .tempochip.on { border-color: var(--accent); background: var(--active-bg); }
 .playbar .tempochip b { font-variant-numeric: tabular-nums; }
 .playbar .tempochip .tc-unit, .playbar .tempochip .tc-caret { color: var(--muted); font-size: 11px; }
+/* settings caret glued to an IconToggle (metronome, cues) */
+.playbar .subcaret { margin-left: -6px; padding: 5px 3px; background: none; border: none; color: var(--muted); font-size: 10px; cursor: pointer; border-radius: 5px; }
+.playbar .subcaret:hover, .playbar .subcaret.on { color: var(--fg); }
 .playbar .tempochip .tc-snap { color: var(--accent); font-size: 12px; }
 /* Tempo / More menus: floating panels (teleported to body) */
 .tmenu-veil { position: fixed; inset: 0; z-index: 1500; }
