@@ -10,6 +10,7 @@ import AppDialog from './components/AppDialog.vue'
 import TagShareDialog from './components/TagShareDialog.vue'
 import ShortcutHelp from './components/ShortcutHelp.vue'
 import Icon from './components/Icon.vue'
+import NewsFeed from './components/NewsFeed.vue'
 
 // Create the global background player once, here in the app root's setup, so the
 // audio engine (and its keyboard/warm listeners) lives for the whole app session
@@ -121,6 +122,8 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
           <span class="rc-text"><span class="rc-title">{{ r.title }}</span><span class="rc-artist">{{ r.artist }}</span></span>
         </RouterLink>
       </div>
+
+      <NewsFeed />
 
       <div v-if="facets.tags && facets.tags.length" class="sb-tags">
         <span class="sb-title">My tags
@@ -290,7 +293,7 @@ const initial = computed(() => (auth.name || auth.user || '?').charAt(0).toUpper
 .rail .sb-toggle { margin-left: 0; }
 .rail .sb-brand .brand { display: none; }
 .rail .sb-brand .brand-ico { display: block; }
-.rail .sb-label, .rail .sb-count, .rail .sb-tags, .rail .ident-text, .rail .sb-recent { display: none; }
+.rail .sb-label, .rail .sb-count, .rail .sb-tags, .rail .ident-text, .rail .sb-recent, .rail .sb-news { display: none; }
 .rail .sb-nav a { padding: 10px; justify-content: center; }
 .rail .ident { padding: 4px; background: none; }
 .rail .sb-tools { flex-direction: column; align-items: center; }
@@ -322,7 +325,7 @@ main.has-playerbar { padding-bottom: calc(var(--playerbar-h, 110px) + 16px); }
   .rail .sb-brand .brand { display: block; }
   .rail .sb-brand .brand-ico { display: none; }
   .rail .sb-label, .rail .sb-count, .rail .ident-text { display: initial; }
-  .rail .sb-tags, .rail .sb-recent { display: flex; }
+  .rail .sb-tags, .rail .sb-recent, .rail .sb-news { display: flex; }
   .rail .sb-nav a { padding: 9px 12px; justify-content: flex-start; }
   .rail .ident { padding: 8px 10px; background: var(--card); }
   .rail .sb-tools { flex-direction: row; }
