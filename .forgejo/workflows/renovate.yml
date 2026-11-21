@@ -31,6 +31,11 @@ jobs:
       RENOVATE_PLATFORM: gitea
       RENOVATE_ENDPOINT: ${{ github.server_url }}/api/v1
       RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+      # Clone through the endpoint too. By default Renovate clones the API's
+      # clone_url (public https://git.cosmao.info), which the job container
+      # cannot reach (NAT hairpin: ls-remote timed out on port 443). The
+      # endpoint is the runner's internal URL, which works.
+      RENOVATE_GIT_URL: endpoint
       GITHUB_COM_TOKEN: ${{ secrets.GITHUB_COM_TOKEN }}
       RENOVATE_AUTODISCOVER: "false"
       RENOVATE_REPOSITORIES: ${{ github.repository }}
