@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/labstack/echo/v5"
 
@@ -93,6 +94,7 @@ func (s *Server) uploadVideo(c *echo.Context) error {
 	if err := s.st.SetVideoFilename(vid, fname); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
+	_ = s.st.AddNews(time.Now().Unix(), identityFromCtx(c).owner(), store.NewsVideo, id, vid, name)
 	v, _ := s.st.GetVideo(vid)
 	return c.JSON(http.StatusOK, v)
 }

@@ -234,6 +234,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if _, err := db.Exec(newsSchema); err != nil {
+		db.Close()
+		return nil, err
+	}
 	// Best-effort migrations for databases created before these columns existed.
 	_, _ = db.Exec(`ALTER TABLE audit_log ADD COLUMN detail TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE audit_log ADD COLUMN error TEXT NOT NULL DEFAULT ''`)

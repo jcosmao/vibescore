@@ -441,10 +441,15 @@ export function renameSoundfont(from, to) {
 export function setSoundfontKind(name, kind) {
   return getJSON('/api/soundfont/kind', 'soundfont kind failed', jsonOpts({ name, kind })) // { kinds }
 }
-// Admin: audit trail of mutating actions (user / ip / path / status). A non-empty
+// Library feed: scores, backing tracks, videos and files users added, newest first.
+export function fetchNews(limit = 30) {
+  // [{ id, ts, user, kind: song|backing|video|attachment, song_id, label, title, artist }]
+  return getJSON('/api/news?' + qs({ limit }), 'news failed')
+}
+// Admin: audit trail of API requests (user / ip / path / status). A non-empty
 // `user` filters to that user; the response also lists the distinct users.
 export function fetchAuditLog(limit = 100, offset = 0, user = '') {
-  // { entries: [{ id, ts, user, ip, method, path, status }], total, users }
+  // { entries: [{ id, ts, user, ip, method, path, status, detail, error }], total, users }
   return getJSON('/api/admin/audit?' + qs({ limit, offset, user }), 'audit log failed')
 }
 // Admin: URL that downloads the full audit trail (optionally one user) as JSON.

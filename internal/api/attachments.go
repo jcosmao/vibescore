@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/labstack/echo/v5"
 
@@ -109,6 +110,7 @@ func (s *Server) uploadAttachment(c *echo.Context) error {
 	if err := s.st.SetAttachmentFilename(aid, fname); err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
+	_ = s.st.AddNews(time.Now().Unix(), identityFromCtx(c).owner(), store.NewsAttachment, id, aid, name)
 	a, _ := s.st.GetAttachment(aid)
 	return c.JSON(http.StatusOK, a)
 }

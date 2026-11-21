@@ -217,6 +217,7 @@ func (s *Server) Register(e *echo.Echo) {
 	g.GET("/me", s.getMe)
 	g.GET("/admin/audit", s.getAuditLog)
 	g.GET("/admin/audit/download", s.downloadAuditLog)
+	g.GET("/news", s.getNews)
 	g.GET("/songs", s.searchSongs)
 	g.GET("/songs/:id", s.getSong)
 	g.POST("/songs/upload", s.uploadSong)
@@ -794,6 +795,7 @@ func (s *Server) storeBackingFile(songID int64, name, owner, path, ext string) (
 	if err := s.st.SetBackingTrackFilename(tid, fname); err != nil {
 		return store.BackingTrack{}, err
 	}
+	_ = s.st.AddNews(time.Now().Unix(), owner, store.NewsBacking, songID, tid, name)
 	return s.st.GetBackingTrack(tid)
 }
 
@@ -2227,6 +2229,7 @@ func (s *Server) uploadSong(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusUnprocessableEntity, "cannot parse file: "+err.Error())
 	}
 	s.tabs.Delete(id)
+	_ = s.st.AddNews(time.Now().Unix(), identityFromCtx(c).owner(), store.NewsSong, id, id, name)
 	return c.JSON(http.StatusOK, map[string]any{"id": id})
 }
 

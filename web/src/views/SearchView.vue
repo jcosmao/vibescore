@@ -6,6 +6,7 @@ import { ui, facets, loadFacets, shortKey } from '../ui.js'
 import { auth } from '../auth.js'
 import { player, usePlayer, playSong, enqueue } from '../player.js'
 import Icon from '../components/Icon.vue'
+import NewsFeed from '../components/NewsFeed.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -277,6 +278,9 @@ const FILTERS = [
   { k: 'sig', name: 'Time sig.' },
   { k: 'key', name: 'Key' },
 ]
+// the feed stays out of the way once the user is searching or filtering
+const browsing = computed(() => Object.keys(filters).every((k) => k === 'sort' || filters[k] === '')
+  && !selectedTags.value.length && !selectedStags.value.length)
 function isActive(k) {
   if (k === 'tempo') return filters.tempo_min !== '' || filters.tempo_max !== ''
   return filters[k] !== ''
@@ -322,6 +326,8 @@ const pageInfo = () => {
         :autofocus="!player.hasSong" />
       <kbd title="Press / anywhere to search">/</kbd>
     </label>
+
+    <NewsFeed v-if="browsing" />
 
     <div class="lib-tags" :class="{ always: !ui.sidebarOpen }"
       v-if="(facets.tags && facets.tags.length) || (facets.shared_tags && facets.shared_tags.length)">

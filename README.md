@@ -10,7 +10,9 @@ aligned above the lyrics — all colored by scale degree.
 
 - **Library**: search by title, artist, album, tempo, time signature, key and
   tags, with removable filter chips, sorting and pagination; filters live in the
-  URL. A collapsible sidebar (icon rail when collapsed) holds the navigation and
+  URL. Above the list, a collapsible "What's new" feed shows who added
+  which score, backing track, video or linked file (draft backing tracks only to
+  their uploader and the admins); it hides while a search or filter is active. A collapsible sidebar (icon rail when collapsed) holds the navigation and
   the personal tags, the recently opened songs and, bottom left, the
   Configuration page (tabs: soundfont, MIDI library and instrument tester,
   setup requests, activity log, reindex, API docs); theme and shortcut help sit
