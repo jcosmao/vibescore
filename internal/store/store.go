@@ -195,7 +195,7 @@ CREATE TABLE IF NOT EXISTS pref_requests (
   PRIMARY KEY (song_id, user)
 );
 
--- Audit trail of mutating API actions (admin-only view).
+-- Audit trail of API requests (admin-only view).
 CREATE TABLE IF NOT EXISTS audit_log (
   id     INTEGER PRIMARY KEY AUTOINCREMENT,
   ts     INTEGER NOT NULL,
@@ -203,7 +203,9 @@ CREATE TABLE IF NOT EXISTS audit_log (
   ip     TEXT NOT NULL DEFAULT '',
   method TEXT NOT NULL,
   path   TEXT NOT NULL,
-  status INTEGER NOT NULL
+  status INTEGER NOT NULL,
+  detail TEXT NOT NULL DEFAULT '',
+  error  TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts);
 `
@@ -233,6 +235,8 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	// Best-effort migrations for databases created before these columns existed.
+	_, _ = db.Exec(`ALTER TABLE audit_log ADD COLUMN detail TEXT NOT NULL DEFAULT ''`)
+	_, _ = db.Exec(`ALTER TABLE audit_log ADD COLUMN error TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN key TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN starred INTEGER NOT NULL DEFAULT 0`)
 	_, _ = db.Exec(`ALTER TABLE songs ADD COLUMN transpose INTEGER NOT NULL DEFAULT 0`)
@@ -335,7 +339,7 @@ func migrateTagsPerUser(db *sql.DB) error {
 
 func (s *Store) Close() error { return s.db.Close() }
 
-// AuditEntry is one logged mutating API action.
+// AuditEntry is one logged API request.
 type AuditEntry struct {
 	ID     int64  `json:"id"`
 	TS     int64  `json:"ts"` // unix seconds
@@ -344,13 +348,15 @@ type AuditEntry struct {
 	Method string `json:"method"`
 	Path   string `json:"path"`
 	Status int    `json:"status"`
+	Detail string `json:"detail"` // uploaded file names, when any
+	Error  string `json:"error"`  // error message returned to the client
 }
 
 // AddAudit appends an entry; roughly one write in fifty also trims the table
 // to the newest 20000 rows so it can't grow without bound.
 func (s *Store) AddAudit(e AuditEntry) error {
-	_, err := s.db.Exec(`INSERT INTO audit_log (ts, user, ip, method, path, status) VALUES (?,?,?,?,?,?)`,
-		e.TS, e.User, e.IP, e.Method, e.Path, e.Status)
+	_, err := s.db.Exec(`INSERT INTO audit_log (ts, user, ip, method, path, status, detail, error) VALUES (?,?,?,?,?,?,?,?)`,
+		e.TS, e.User, e.IP, e.Method, e.Path, e.Status, e.Detail, e.Error)
 	if err == nil && e.TS%50 == 0 {
 		_, _ = s.db.Exec(`DELETE FROM audit_log WHERE id NOT IN (SELECT id FROM audit_log ORDER BY id DESC LIMIT 20000)`)
 	}
@@ -363,7 +369,7 @@ func scanAuditRows(rows *sql.Rows) ([]AuditEntry, error) {
 	out := []AuditEntry{}
 	for rows.Next() {
 		var e AuditEntry
-		if err := rows.Scan(&e.ID, &e.TS, &e.User, &e.IP, &e.Method, &e.Path, &e.Status); err != nil {
+		if err := rows.Scan(&e.ID, &e.TS, &e.User, &e.IP, &e.Method, &e.Path, &e.Status, &e.Detail, &e.Error); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
@@ -391,7 +397,7 @@ func (s *Store) AuditLog(user string, limit, offset int) ([]AuditEntry, int, err
 		return nil, 0, err
 	}
 	// #nosec G202 -- `where` is a constant (""/ " WHERE user = ?"); the user value is a bound "?" in args.
-	rows, err := s.db.Query(`SELECT id, ts, user, ip, method, path, status FROM audit_log`+where+
+	rows, err := s.db.Query(`SELECT id, ts, user, ip, method, path, status, detail, error FROM audit_log`+where+
 		` ORDER BY id DESC LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err
@@ -409,7 +415,7 @@ func (s *Store) AuditExport(user string) ([]AuditEntry, error) {
 		args = append(args, user)
 	}
 	// #nosec G202 -- `where` is a constant (""/ " WHERE user = ?"); the user value is a bound "?" in args.
-	rows, err := s.db.Query(`SELECT id, ts, user, ip, method, path, status FROM audit_log`+where+` ORDER BY id DESC`, args...)
+	rows, err := s.db.Query(`SELECT id, ts, user, ip, method, path, status, detail, error FROM audit_log`+where+` ORDER BY id DESC`, args...)
 	if err != nil {
 		return nil, err
 	}

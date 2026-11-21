@@ -1,8 +1,11 @@
 package api
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/labstack/echo/v5"
@@ -10,30 +13,44 @@ import (
 	"vibescore/internal/store"
 )
 
-// auditMiddleware records every MUTATING /api request (who, from where, what,
-// result) into the audit_log table. Reads are not logged — they'd be pure
-// noise. Runs after authMiddleware so the resolved identity is available.
+// auditMiddleware records every /api request (who, from where, what, result,
+// error message, uploaded file names) into the audit_log table. It wraps the
+// auth middleware so rejected requests are recorded too; the identity that
+// middleware resolves is read back from the shared context afterwards.
 func (s *Server) auditMiddleware() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
 			err := next(c)
-			switch c.Request().Method {
-			case http.MethodGet, http.MethodHead, http.MethodOptions:
-				return err
-			}
 			_, status := echo.ResolveResponseStatus(c.Response(), err)
 			id := identityFromCtx(c)
 			user := id.User
 			if user == "" {
 				user = "local" // auth disabled / single-user mode
 			}
+			msg := ""
+			var he *echo.HTTPError
+			if errors.As(err, &he) {
+				msg = he.Message
+			} else if err != nil {
+				msg = err.Error()
+			}
+			var files []string
+			if mf := c.Request().MultipartForm; mf != nil {
+				for _, fhs := range mf.File {
+					for _, fh := range fhs {
+						files = append(files, fmt.Sprintf("%s (%d B)", fh.Filename, fh.Size))
+					}
+				}
+			}
 			_ = s.st.AddAudit(store.AuditEntry{
 				TS:     time.Now().Unix(),
 				User:   user,
 				IP:     c.RealIP(),
 				Method: c.Request().Method,
-				Path:   c.Request().URL.Path, // real path (with ids), not the route pattern
+				Path:   c.Request().URL.RequestURI(), // real path (with ids) and query, not the route pattern
 				Status: status,
+				Detail: strings.Join(files, ", "),
+				Error:  msg,
 			})
 			return err
 		}

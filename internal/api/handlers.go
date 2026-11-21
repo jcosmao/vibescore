@@ -175,6 +175,7 @@ func New(st *store.Store, root, uploadsDir, backingDir, soundfontDir, mscore str
 // Register mounts the API routes under /api on e.
 func (s *Server) Register(e *echo.Echo) {
 	g := e.Group("/api")
+	g.Use(s.auditMiddleware()) // outermost: also records requests the auth middleware rejects
 	g.Use(s.auth.authMiddleware(map[string]bool{
 		"/api/reindex":              true,
 		"/api/clearcache":           true,
@@ -213,7 +214,6 @@ func (s *Server) Register(e *echo.Echo) {
 		"/api/songs/:id/attachments/:aid": true,
 		"/api/songs/:id/prefs/request": true, // file/cancel your own promotion request
 	}))
-	g.Use(s.auditMiddleware()) // logs every mutating call (user / ip / path / status)
 	g.GET("/me", s.getMe)
 	g.GET("/admin/audit", s.getAuditLog)
 	g.GET("/admin/audit/download", s.downloadAuditLog)

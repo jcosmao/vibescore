@@ -125,6 +125,9 @@ and the group→role mapping are configurable:
 `--auth-groups-header` (`Remote-Groups`), `--auth-ro-group` / `--auth-rw-group`
 / `--auth-admin-group` (comma-separated, each also an env var) and
 `--auth-logout-url` for the link the UI redirects to.
+The audit log (Configuration > Activity log) records every `/api` request,
+reads and auth-rejected calls included, with user, IP, path and query, status,
+the error message returned and the names of uploaded files.
 The client IP recorded in the audit log comes from `X-Forwarded-For`, but only
 hops appended by trusted proxies (loopback, link-local, private ranges) count,
 so a client cannot spoof it by sending the header itself.

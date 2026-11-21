@@ -284,7 +284,7 @@ onUnmounted(() => poll && clearInterval(poll))
 
       <section v-show="tab === 'activity'">
         <h3>Activity log</h3>
-        <p class="muted small">Mutating API actions, newest first (user, IP, action, result). Kept to the last 20 000 entries.</p>
+        <p class="muted small">Every API request, newest first (user, IP, action, result, error, uploaded files). Kept to the last 20 000 entries.</p>
         <div class="row">
           <button class="btn" @click="loadAudit(true)">{{ audit.length ? 'Refresh' : 'Load' }}</button>
           <select v-if="auditUsers.length" v-model="auditUser" @change="onAuditUser" title="Filter by user">
@@ -301,7 +301,10 @@ onUnmounted(() => poll && clearInterval(poll))
               <td class="nowrap">{{ fmtTs(e.ts) }}</td>
               <td>{{ e.user }}</td>
               <td class="nowrap">{{ e.ip }}</td>
-              <td class="pathcell">{{ e.method }} {{ e.path }}</td>
+              <td class="pathcell">{{ e.method }} {{ e.path }}
+                <div v-if="e.detail" class="muted">{{ e.detail }}</div>
+                <div v-if="e.error" class="errmsg">{{ e.error }}</div>
+              </td>
               <td>{{ e.status }}</td>
             </tr>
           </tbody>
@@ -351,6 +354,7 @@ onUnmounted(() => poll && clearInterval(poll))
 .audit .nowrap { white-space: nowrap; }
 .audit .pathcell { font-family: ui-monospace, monospace; word-break: break-all; }
 .audit tr.err td { color: var(--danger); }
+.audit .errmsg { font-family: inherit; }
 .config .btn.danger:hover { border-color: var(--danger); color: var(--danger); }
 .config .btn.sm { padding: 3px 10px; font-size: 12px; }
 /* soundfont library list */
