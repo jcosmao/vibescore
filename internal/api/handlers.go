@@ -1272,7 +1272,9 @@ func cleanMscoreLog(s string) string {
 }
 
 func runMscore(bin, in, out string) error {
-	cmd := exec.Command(bin, "-o", out, in) // #nosec G204 -- no shell; bin is the trusted --mscore server config, in/out are server-derived paths
+	// -f: without it MuseScore refuses a score it finds corrupted (e.g. a bar
+	// holding 17/16 in 4/4) and exits 1320 with nothing on stdout/stderr.
+	cmd := exec.Command(bin, "-f", "-o", out, in) // #nosec G204 -- no shell; bin is the trusted --mscore server config, in/out are server-derived paths
 	var logbuf bytes.Buffer                 // capture stdout+stderr for diagnosis
 	cmd.Stdout = &logbuf
 	cmd.Stderr = &logbuf
