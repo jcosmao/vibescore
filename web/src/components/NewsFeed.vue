@@ -12,6 +12,7 @@ const KIND = {
 }
 
 const items = ref([])
+const loaded = ref(false)
 const expanded = ref(false)
 let stored = null
 try { stored = localStorage.getItem(KEY) } catch { /* storage blocked */ }
@@ -55,17 +56,18 @@ function ago(ts) {
 }
 
 onMounted(async () => {
-  try { items.value = await fetchNews() } catch { items.value = [] }
+  try { items.value = await fetchNews(); loaded.value = true } catch { items.value = [] }
 })
 </script>
 
 <template>
-  <section v-if="groups.length" class="news">
+  <section v-if="loaded" class="news">
     <button class="news-head" @click="toggle" :aria-expanded="open">
       <span class="news-title">What's new</span>
       <span class="muted news-caret">{{ open ? 'hide' : 'show' }}</span>
     </button>
-    <ul v-if="open">
+    <p v-if="open && !groups.length" class="muted news-empty">Nothing yet. New scores, backing tracks, videos and files will show here.</p>
+    <ul v-else-if="open">
       <li v-for="g in shown" :key="g.id">
         <span class="news-user">{{ g.user }}</span>
         {{ what(g) }}
@@ -90,6 +92,7 @@ onMounted(async () => {
 .news-song { color: var(--accent); text-decoration: none; }
 .news-song:hover { text-decoration: underline; }
 .news-ago { margin-left: 6px; font-size: 12px; white-space: nowrap; }
+.news-empty { margin: 8px 0 0; font-size: 13px; }
 .news-more { margin-top: 8px; padding: 0; background: none; border: none; color: var(--muted); font-size: 12px; cursor: pointer; }
 .news-more:hover { color: var(--fg); }
 </style>
