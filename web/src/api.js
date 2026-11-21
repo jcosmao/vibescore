@@ -405,7 +405,12 @@ export async function deleteMidi(id) {
 export async function generateMidi(id, opts = {}) {
   const r = await fetch(songMidiUrl(id) + '/generate?' + qs(opts), { method: 'POST' })
   // include the server's error body: it says WHY generation failed (no MuseScore…)
-  if (!r.ok) throw new Error('midi generate failed: ' + r.status + ' ' + (await r.text().catch(() => '')))
+  if (!r.ok) {
+    const body = await r.text().catch(() => '')
+    let msg = body
+    try { msg = JSON.parse(body).message || body } catch { /* not JSON */ }
+    throw new Error('midi generate failed: ' + r.status + ' ' + msg)
+  }
   return r.json()
 }
 

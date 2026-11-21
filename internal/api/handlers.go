@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -1271,15 +1272,67 @@ func cleanMscoreLog(s string) string {
 	return strings.Join(keep, "; ")
 }
 
+// mscoreLogNoise are ERROR lines MuseScore's own log file carries on every
+// run in the container (no crashpad, no plugins.json, the generic exit code).
+var mscoreLogNoise = []string{"CrashHandler::", "DiagnosticsModule::", "ExtensionsConfiguration::", "ConsoleApp::processConverter"}
+
+var htmlTag = regexp.MustCompile(`<[^>]+>`)
+
+// mscoreLogErrors returns the meaningful ERROR messages from the MuseScore log
+// files under dir (its XDG_DATA_HOME for one run). The real cause of a failed
+// conversion only lands there, never on stdout/stderr. Server paths are cut.
+func mscoreLogErrors(dir string) string {
+	files, _ := filepath.Glob(filepath.Join(dir, "MuseScore", "*", "logs", "*.log"))
+	var keep []string
+	for _, f := range files {
+		b, err := os.ReadFile(f) // #nosec G304 -- f is globbed under our own temp dir
+		if err != nil {
+			continue
+		}
+		for _, ln := range strings.Split(string(b), "\n") {
+			parts := strings.SplitN(ln, " | ", 5)
+			if len(parts) < 5 || strings.TrimSpace(parts[1]) != "ERROR" {
+				continue
+			}
+			noise := false
+			for _, n := range mscoreLogNoise {
+				if strings.HasPrefix(strings.TrimSpace(parts[3]), n) {
+					noise = true
+					break
+				}
+			}
+			if noise {
+				continue
+			}
+			msg := htmlTag.ReplaceAllString(parts[4], "")
+			if i := strings.Index(msg, ", path: "); i >= 0 {
+				msg = msg[:i]
+			}
+			keep = append(keep, strings.TrimSpace(msg))
+		}
+	}
+	return strings.Join(keep, "; ")
+}
+
 func runMscore(bin, in, out string) error {
 	// -f: without it MuseScore refuses a score it finds corrupted (e.g. a bar
 	// holding 17/16 in 4/4) and exits 1320 with nothing on stdout/stderr.
 	cmd := exec.Command(bin, "-f", "-o", out, in) // #nosec G204 -- no shell; bin is the trusted --mscore server config, in/out are server-derived paths
-	var logbuf bytes.Buffer                 // capture stdout+stderr for diagnosis
+	// a private XDG_DATA_HOME gives this run its own MuseScore log file
+	logDir, err := os.MkdirTemp("", "mscore-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(logDir) }()
+	cmd.Env = append(os.Environ(), "XDG_DATA_HOME="+logDir)
+	var logbuf bytes.Buffer // capture stdout+stderr for diagnosis
 	cmd.Stdout = &logbuf
 	cmd.Stderr = &logbuf
 	tail := func() string {
-		s := cleanMscoreLog(logbuf.String())
+		s := mscoreLogErrors(logDir)
+		if s == "" {
+			s = cleanMscoreLog(logbuf.String())
+		}
 		if s == "" {
 			s = "no diagnostic output"
 		}
