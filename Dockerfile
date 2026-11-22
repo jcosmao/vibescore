@@ -2,10 +2,10 @@
 
 # Prebuilt heavy base (Debian + MuseScore + Qt libs); see Dockerfile.base.
 # Global ARG so it can be used in the runtime FROM below.
-ARG BASE_IMAGE=jcosmao/musescore:4.7.3
+ARG BASE_IMAGE=jcosmao/musescore:4.7.3@sha256:b17c2f2ef51a52ccca0eec2bd05cc021f51eeca90f2015795e70702baa02398c
 
 # --- Stage 1: build the Vue SPA (embedded into the Go binary) ---
-FROM node:alpine AS web
+FROM node:alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS web
 # Build stamp: docker builds have no .git, so the hash is passed in explicitly
 # (falls back to "dev" when absent). See web/vite.config.js.
 ARG BUILD_STAMP=
