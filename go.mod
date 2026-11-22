@@ -8,7 +8,7 @@ go 1.26.11
 
 require (
 	github.com/beevik/etree v1.6.0
-	github.com/labstack/echo/v5 v5.4.4
+	github.com/labstack/echo/v5 v5.4.6
 	modernc.org/sqlite v1.51.0
 )
 
