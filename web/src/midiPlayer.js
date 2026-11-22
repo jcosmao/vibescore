@@ -423,16 +423,26 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
   // audio thread, which is heard as a stutter on the attack. Playing the preset
   // once forces the same decode, at a moment of our choosing.
   //
-  // Velocity 1 released immediately: the quietest note the format expresses, and
-  // over before its envelope opens. Keys are spread across the range because a
-  // preset maps different samples to different key zones — one note would only
-  // decode one zone. Each patch is primed once; `id` identifies it.
+  // Every key of the 88-key range, because multisampled banks map one sample per
+  // key (the Fender Jaguar does). Several velocities, because banks split each
+  // key into velocity layers with a different sample per layer: these four land
+  // in a distinct layer for both the common quartile split (32/64/96) and the
+  // 45/70/95 split. A key modifier with gain 0 makes the priming notes silent
+  // without touching the channel's mixer-owned controllers; the voice keeps the
+  // gain it was created with, so the modifier can be dropped right after.
+  // Each patch is primed once; `id` identifies it.
   const primed = new Set()
+  const PRIME_VELOCITIES = [20, 58, 83, 112]
   function primeChannel(g, id) {
     if (!id || primed.has(id)) return
     primed.add(id)
-    for (let k = 28; k <= 92; k += 8) {
-      try { synth.noteOn(g, k, 1); synth.noteOff(g, k) } catch { /* channel gone */ }
+    const km = synth.keyModifierManager
+    for (let k = 21; k <= 108; k++) {
+      try {
+        km.addModifier(g, k, { gain: 0 })
+        for (const v of PRIME_VELOCITIES) { synth.noteOn(g, k, v); synth.noteOff(g, k) }
+        km.deleteModifier(g, k)
+      } catch { /* channel gone */ }
     }
   }
 
