@@ -27,8 +27,8 @@ jobs:
     container:
       image: renovate/renovate:latest
     env:
-      # Talk to this Forgejo instance (Gitea-compatible platform).
-      RENOVATE_PLATFORM: gitea
+      # Talk to this Forgejo instance.
+      RENOVATE_PLATFORM: forgejo
       RENOVATE_ENDPOINT: ${{ github.server_url }}/api/v1
       RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
       # Clone through the endpoint too. By default Renovate clones the API's
