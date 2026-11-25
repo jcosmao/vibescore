@@ -740,6 +740,7 @@ export function createMidi(pb) {
   }
   async function ensureMidi() {
     if (pb.midiPlayer) return
+    if (pb.props.songId == null && !pb.pubTok) return // no song loaded yet (app-root warm-up)
     if (midiBuildPromise) return midiBuildPromise
     midiBuildPromise = buildMidiPlayer()
     try { await midiBuildPromise } finally { midiBuildPromise = null }
