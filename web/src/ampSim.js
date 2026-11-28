@@ -91,6 +91,8 @@ export const AMP_MODELS = {
 export const AMP_MODEL_IDS = Object.keys(AMP_MODELS)
 
 const k01 = (v, d) => Math.max(0, Math.min(1, (v == null ? d : v) / 100))
+// level knob in dB: 50 = unity, +/-12 dB at the ends, 0 = mute
+export const levelGain = (v) => { const k = k01(v, 50); return k ? Math.pow(10, (k - 0.5) * 24 / 20) : 0 }
 
 function biquad(ctx, type, f, q, g = 0) {
   const b = ctx.createBiquadFilter()
@@ -150,7 +152,7 @@ export function createTubeScreamer(ctx) {
       // (only what's above 720 Hz is clipped), so no single compensation fits;
       // at level 50 a lightly driven note sits near the dry loudness, driven
       // mids a few dB over (the TS as a mid boost)
-      output.gain.value = (k01(c.level, 50) * 2) * 0.4
+      output.gain.value = levelGain(c.level) * 0.4
     },
   }
 }
@@ -203,7 +205,7 @@ export function createAmp(ctx) {
       // it's part of the sound) so level 50 stays near the dry loudness
       const stage1 = curveRms(pre.curve, REF_AMP)
       const stage2 = curveRms(power.curve, Math.min(1, stage1 * Math.SQRT2 * 0.35))
-      output.gain.value = (k01(c.level, 50) * 2) * (REF_RMS / Math.max(1e-3, stage2))
+      output.gain.value = levelGain(c.level) * (REF_RMS / Math.max(1e-3, stage2))
     },
   }
 }

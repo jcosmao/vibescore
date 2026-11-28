@@ -6,7 +6,7 @@
 import { reactive } from 'vue'
 import { WorkletSynthesizer, Sequencer } from 'spessasynth_lib'
 import { lightAudio } from './device.js'
-import { createTubeScreamer, createAmp } from './ampSim.js'
+import { createTubeScreamer, createAmp, levelGain } from './ampSim.js'
 import { BasicMIDI } from 'spessasynth_core'
 import workletURL from 'spessasynth_lib/dist/spessasynth_processor.min.js?url'
 
@@ -652,7 +652,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
     //     tube:  { on, drive, tone, level (50 = unity) } — Tube Screamer,
     //     mod:   { on, type: 'chorus'|'tremolo'|'phaser', rate, depth, mix },
     //     eq:    { on, bass, mid, treble (50 = flat, +/-15 dB) },
-    //     vol:   { on, level (50 = unity, up to 2x) },
+    //     vol:   { on, level (50 = unity, +/-12 dB) },
     //     delay: { on, time, fb, mix },
     //     reverb:{ on, type: 'hall'|'plate'|'spring', size, mix } }
     // null / all-off restores the dry routing.
@@ -708,7 +708,7 @@ export async function createMidiPlayer(midiBuf, sf2Buf, ctx, output) {
         p.eqOut.gain.value = dB(c.eq.treble, 50)
       }
       if (c.vol && c.vol.on) {
-        p.vol.gain.value = k01(c.vol.level, 50) * 2 // 0..2x, 50 = unity
+        p.vol.gain.value = levelGain(c.vol.level)
       }
       let wetSum = 0
       if (c.delay && c.delay.on) {

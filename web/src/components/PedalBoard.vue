@@ -79,7 +79,7 @@ function patch(stage, part) { emit('patch', stage, part) }
       <button class="fxhead" @click="patch('vol', { on: !cfg.vol.on })" title="Volume pedal — the deliberate boost">Vol</button>
       <span class="fxknobs">
         <span class="fxk"><Knob :model-value="cfg.vol.level" @update:model-value="patch('vol', { level: $event })"
-          :min="0" :max="100" :default="50" color="var(--deg-3)" title="Volume — 50 = unity, up to 2x" /><b>Level</b></span>
+          :min="0" :max="100" :default="50" color="var(--deg-3)" title="Volume — 50 = unity, +/-12 dB" /><b>Level</b></span>
       </span>
     </span>
     <span class="fxpedal p-delay" :class="{ on: cfg.delay.on }">
