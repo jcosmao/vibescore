@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
 # Prebuilt heavy base (Debian + MuseScore + Qt libs); see Dockerfile.base.
 # Global ARG so it can be used in the runtime FROM below.
