@@ -36,6 +36,9 @@ jobs:
       # cannot reach (NAT hairpin: ls-remote timed out on port 443). The
       # endpoint is the runner's internal URL, which works.
       RENOVATE_GIT_URL: endpoint
+      # Renovate derives the author from GET /user, but the bot's email comes
+      # back undefined there ("renovate <undefined>" fails RFC5322 validation).
+      RENOVATE_GIT_AUTHOR: "renovate <renovate@k3s>"
       GITHUB_COM_TOKEN: ${{ secrets.GITHUB_COM_TOKEN }}
       RENOVATE_AUTODISCOVER: "false"
       RENOVATE_REPOSITORIES: ${{ github.repository }}
