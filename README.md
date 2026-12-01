@@ -100,6 +100,21 @@ The audit log (Configuration > Activity log) records every `/api` request,
 rejected ones included. Client IPs come from `X-Forwarded-For`, trusting only
 hops appended by loopback, link-local or private-range proxies.
 
+### Recommended soundfonts
+
+No soundfont is bundled. Download one, extract it if needed, then upload it in
+**Configuration > Soundfont** (admin). Set single-instrument banks to
+**Specific**: they are only used as per-channel overrides.
+
+| Soundfont | Use | License |
+| --- | --- | --- |
+| **[Live HQ Natural GM 3.0](https://musical-artifacts.com/artifacts/1176)** ([download](https://drive.google.com/file/d/1D7MLTSUrMV1ptEQQkGRMa3JT0aTqQm-g/view?usp=sharing)) | Full GM, recommended; large | CC BY |
+| **[Alex's GM 1.3](https://musical-artifacts.com/artifacts/1390)** ([`.sf2`](https://musical-artifacts.com/artifacts/1390/alex_gm.sf2)) | Full GM, recommended; live sound | CC BY 3.0 |
+| [MuseScore General](https://musescore.org/en/handbook/3/soundfonts-and-sfz-files) ([`.sf3`, 40 MB](https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/MuseScore_General.sf3), [`.sf2`, 216 MB](https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/MuseScore_General.sf2)) | Full GM, lightweight as `.sf3` | [MIT](https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/MuseScore_General_License.md) |
+| [GeneralUser GS](https://schristiancollins.com/generaluser.php) | Full GM/GS | Custom, see its license |
+| [FreePats Clean Electric Guitar](https://freepats.zenvoid.org/ElectricGuitar/clean-electric-guitar.html) (`.7z`) | Clean guitar, good with the amp sim | CC0 |
+| [Fender Jaguar](https://musical-artifacts.com/artifacts/3184) | Electric guitar | Listed as CC BY 3.0, description says GPL |
+
 ### Docker
 
 The app image is built on a prebuilt base, `jcosmao/musescore:4.7.3`
