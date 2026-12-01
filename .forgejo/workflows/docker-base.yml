@@ -18,10 +18,6 @@ on:
         required: true
         default: https://github.com/musescore/MuseScore/releases/download/v4.7.3/MuseScore-Studio-4.7.3.260608135-x86_64.AppImage
 
-permissions:
-  contents: read
-  packages: write
-
 jobs:
   base:
     runs-on: docker

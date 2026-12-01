@@ -10,10 +10,6 @@ on:
   pull_request:
   workflow_dispatch:
 
-permissions:
-  contents: read
-  packages: write
-
 env:
   # Prebuilt MuseScore runtime base the app image FROMs, built by
   # docker-base.yml and pulled from this instance's registry. The Docker Hub
