@@ -170,6 +170,5 @@ Forgejo Actions (`.forgejo/workflows/`):
 ## API
 
 REST API under `/api`. With the server running, the interactive docs (Redoc)
-are at **http://localhost:8080/api/docs**, and the raw spec at
-`/api/openapi.yaml`. Source schema:
-[`internal/api/openapi.yaml`](internal/api/openapi.yaml).
+are at **http://localhost:8080/api/docs** and the raw spec at
+`/api/openapi.json`. Both are generated from the registered routes.
