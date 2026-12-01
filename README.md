@@ -2,89 +2,58 @@
 
 Indexes a collection of Guitar Pro (`.gpx` / `.gp` / `.gp5`) files and renders
 each one as a simplified lead sheet: chord diagrams, a bar grid, and chords
-aligned above the lyrics — all colored by scale degree.
+aligned above the lyrics, all colored by scale degree.
 
 ![VibeScore screenshot](assets/screenshot.png)
 
 ## Features
 
-- **Library**: search by title, artist, album, tempo, time signature, key and
-  tags, with removable filter chips, sorting and pagination; filters live in the
-  URL. A collapsible sidebar (icon rail when collapsed) holds the navigation and
-  the personal tags, the recently opened songs, a "What's new" list (who added
-  which score, backing track, video or linked file; draft backing tracks only to
-  their uploader and the admins) and, bottom left, the
-  Configuration page (tabs: soundfont, MIDI library and instrument tester,
-  setup requests, activity log, reindex, API docs); theme and shortcut help sit
-  top right. On a phone the sidebar becomes a
-  drawer behind a bottom tab bar. Each row is a link (Ctrl/middle-click opens a
-  tab) with Play and Add-to-playlist buttons on hover.
-- **Pattern library**: bass/drum patterns under `_patterns/<type>/` are
-  indexed apart from the songs: kept out of the library and its filters.
+- **Library**: search and filter by title, artist, album, tempo, time
+  signature, key and tags (filters live in the URL). The sidebar holds
+  navigation, tags, recent songs and a "What's new" list.
+- **Song view**: chords colored by degree, scale strip with fingerings, bar
+  grid with diagrams lifted from the tab, engraved rhythm lane, and a
+  **tablature mode** with interval coloring and playing techniques. The key is
+  inferred from the chords played, not the notated signature.
+- **Playback**: MIDI, synth bass and backing tracks synced to the bar grid,
+  meter-aware metronome and count-in, sound cues pinned on the grid, looping,
+  tap tempo, transposition, master EQ, karaoke lyrics, quick mix (`X`). An
+  app-wide player and playlist survive navigation.
+- **Tempo map**: a waveform sync editor (offset, tempo, section markers,
+  START/END) drives MIDI and MP3 playback together.
+- **In-browser MIDI synth** (SpessaSynth): `.sf2`/`.sf3`/`.dls` soundfonts with
+  optional `.sf3` compression, and a pedalboard per channel (compressor, Tube
+  Screamer, amp sim, modulation, EQ, volume, delay, reverb) with dB-tapered
+  level knobs and named presets. Mixer edits are kept only after "Save mix".
+- **Backing tracks**: multichannel files (`.ogx`, unencrypted `.mogg`, any audio
+  with more than 2 channels) are split into stems; `.zip` / `.tar.gz` archives
+  upload as one track per audio file. A stem can replace a MIDI channel, synced
+  and loudness-matched.
+- **MIDI generation** via MuseScore when no `.mid` exists; failures show
+  MuseScore's own error.
+- **Multi-user**: stars, mix/FX, sync, transpose, notes, video memos and tags
+  are per user. Writers can share tags with users or with groups they manage;
+  admins can promote a user's setup as the song's default.
+- **Linked files**: PDF sheet music and photos, visible to everyone and on the
+  public share.
 - **Public read-only sharing**: `/share/<token>` links (chart + playback
   only). See [`PUBLIC_SHARE.md`](PUBLIC_SHARE.md).
-- **Multi-user practice state**: each user keeps their own starred list, MIDI
-  mix/FX, backing volumes, sync, transpose, markdown note, video memos and
-  tags (personal: nobody else sees them, read-only users included; a writer
-  can share one of their tags with other users or with a group they manage,
-  who then see it and can put songs under it; only whoever put a song under a
-  shared tag takes it off; Configuration > Sharing lists
-  and edits the shares). Admins can
-  promote any user's setup as the song's shared default, or publish a draft
-  setup in one click.
-- **Linked files**: PDF sheet music and photos attached to a song (Files tab),
-  visible to everyone and on the public share; added by any user, renamed or
-  deleted by their uploader or an admin.
-- **Key detection** inferred from the chords actually played, not the file's
-  notated signature.
-- **Song view**: scale strip with fingerings, chords colored by degree, bar
-  grid with diagrams lifted from the tab itself, a **tablature mode** with
-  per-note interval coloring, a rhythm lane in real engraved notes (Bravura
-  font), and the playing techniques stored in the file (hammer-on / pull-off,
-  slides, bends, vibrato, palm mute, let ring, harmonics, grace notes, tapping,
-  accents and staccato).
-- **Playback**: synth bass, a backing track synced to the bar grid,
-  a meter-aware metronome and count-in (per-bar signatures, dotted pulse in
-  6/8, 9/8, 12/8), sound cues (single clicks pinned on any beat or
-  subdivision of the grid, per user; cues on the two bars drawn before bar 1
-  make a custom count-in), auto-scroll, a floating transport with waveform seek and
-  looping, tap tempo (scaled through the tempo map, so sections keep their
-  relative tempos), a 5-band master EQ, karaoke lyric highlighting, transposition. On a
-  wide screen a quick mix (mute / solo / volume per track) opens as a right
-  sidebar with X or its transport button; the full mixer stays in the transport.
-- **App-wide player and playlist**: playback survives navigation; a
-  persistent player bar and playlist popover manage the queue.
-- **In-browser MIDI synth** (SpessaSynth): upload `.sf2`/`.sf3`/`.dls`
-  soundfonts, optional server-side `.sf3` compression, a pedalboard FX chain
-  per channel (compressor, Tube Screamer, amp sim with Fender Deluxe Reverb /
-  Blues Junior / Vox AC30 / Marshall Plexi voicings and cabinet, modulation,
-  EQ, delay, reverb), named presets (save, rename, overwrite, delete). The
-  instrument picker applies each pick live and stays open; mixer edits are
-  kept only once saved ("Save mix"), a reload brings back the saved mix.
-- **Multitrack import**: a multichannel file (`.ogx`, unencrypted Rock Band
-  `.mogg`, any audio with more than 2 channels) is split server-side with
-  ffmpeg into one stem per instrument: silent channels dropped, stereo pairs
-  kept together, stems named by channel for renaming.
-- **Stem archives**: a `.zip` / `.tar.gz` of audio files uploads as one track
-  per supported file (named after it); other members are skipped.
-- **Per-channel MP3 overrides**: bind a backing stem to a MIDI channel,
-  synced and loudness-matched.
-- **Global tempo map**: a waveform sync editor (offset/tempo/section
-  markers, START/END points) drives MIDI and MP3 playback together.
-- **Per-song extras**: favourite, bar annotations, fingering overrides,
-  display transposition, markdown note.
-- **MIDI generation** on demand via MuseScore when no `.mid` exists.
-- **Mobile-friendly**, light/dark theme in three palettes (default, Gruvbox Material, Catppuccin), download original source file.
-- **Extensible formats**: container decoding (BCFZ/BCFS/zip/raw gpif) and
-  GPIF parsing 100% in Go — single static binary, no cgo.
+- **Per-song extras**: bar annotations, fingering overrides, original file
+  download.
+- **Pattern library**: bass/drum patterns under `_patterns/<type>/` are indexed
+  apart from the songs.
+- **Mobile-friendly**, light/dark theme in three palettes (default, Gruvbox
+  Material, Catppuccin).
+- **Pure Go parsing** (BCFZ/BCFS/zip/raw GPIF): single static binary, no cgo.
 
 ## Install
 
-Requires **Go ≥ 1.26** (pinned in `go.mod`) and **Node ≥ 18**.
+Requires **Go >= 1.26.11** (pinned in `go.mod`) and **Node 22.22+ (22.x) or
+24.11+**.
 
-Optional, feature by feature: **MuseScore** for `.gp*` → `.mid` generation
-(`--mscore`) and **ffmpeg** for `.sf2` → `.sf3` compression. Both are
-detected at startup; missing just disables that feature.
+Optional: **MuseScore** (set with `--mscore`) for `.mid` generation, and
+**ffmpeg** / **ffprobe** (found on `PATH`) for `.sf3` compression and multitrack
+splitting. Without them, only those features are disabled.
 
 ```sh
 # 1. Build the frontend (embedded into the server binary)
@@ -106,43 +75,38 @@ make serve ROOT=~/path/to/GuitarPro DB=vibescore.db
 
 ### Server flags
 
-Every flag below also reads an environment variable of the same name in caps
-with underscores where noted; `--help` lists them all.
+Environment variables are in parentheses; `--help` lists every flag.
 
 | Flag | Default | What it does |
 | --- | --- | --- |
 | `--db` | `vibescore.db` | SQLite index database |
-| `--root` | — | collection root (also enables `POST /api/reindex`) |
+| `--root` | - | collection root (also enables `POST /api/reindex`) |
 | `--addr` | `:8080` | listen address |
 | `--backing` | `<db dir>/backing` | uploaded backing stems |
-| `--soundfont-dir` (`SOUNDFONT_DIR`) | `<db dir>/soundfonts` | uploaded `.sf2`/`.sf3` banks |
+| `--soundfont-dir` (`SOUNDFONT_DIR`) | `<db dir>/soundfonts` | uploaded `.sf2`/`.sf3`/`.dls` banks |
 | `--uploads-dir` (`UPLOADS_DIR`) | `<root>/_uploads` | where UI-uploaded scores land when the root is read-only |
-| `--mscore` (`MSCORE`) | — | MuseScore binary for `.mid` generation (empty disables it) |
-| `--max-upload` (`MAX_UPLOAD`) | `2G` | max request body size (bytes, or `K`/`M`/`G`/`T` suffix) — raise it for large soundfonts |
+| `--mscore` (`MSCORE`) | - | MuseScore binary for `.mid` generation (empty disables it) |
+| `--max-upload` (`MAX_UPLOAD`) | `2G` | max request body size (bytes, or `K`/`M`/`G`/`T` suffix); raise it for large soundfonts |
 | `--dev` | off | permissive CORS for the Vite dev server |
 
-Identity comes from a trusted SSO proxy in front of the app; the header names
-and the group→role mapping are configurable:
-`--auth-user-header` (`Remote-User`), `--auth-name-header` (`Remote-Name`),
-`--auth-groups-header` (`Remote-Groups`), `--auth-ro-group` / `--auth-rw-group`
-/ `--auth-admin-group` (comma-separated, each also an env var) and
-`--auth-logout-url` for the link the UI redirects to.
+Identity comes from a trusted SSO proxy in front of the app. Headers and
+group-to-role mapping are configurable (each flag also reads an env var):
+`--auth-user-header` (default `Remote-User`), `--auth-name-header`
+(`Remote-Name`), `--auth-groups-header` (`Remote-Groups`), `--auth-ro-group` /
+`--auth-rw-group` / `--auth-admin-group` (comma-separated) and
+`--auth-logout-url`.
+
 The audit log (Configuration > Activity log) records every `/api` request,
-reads and auth-rejected calls included, with user, IP, path and query, status,
-the error message returned and the names of uploaded files.
-The client IP recorded in the audit log comes from `X-Forwarded-For`, but only
-hops appended by trusted proxies (loopback, link-local, private ranges) count,
-so a client cannot spoof it by sending the header itself.
+rejected ones included. Client IPs come from `X-Forwarded-For`, trusting only
+hops appended by loopback, link-local or private-range proxies.
 
 ### Docker
 
-`Dockerfile` is multi-stage: it builds the SPA and a static, cgo-free server
-binary, then copies it into a prebuilt base image (`Dockerfile.base`: Debian
-slim + headless MuseScore under xvfb + `ffmpeg`). Build the base once, then
-the app:
+The app image is built on a prebuilt base, `jcosmao/musescore:4.7.3`
+(`Dockerfile.base`: Debian slim, headless MuseScore, ffmpeg), pinned by digest
+and pulled automatically:
 
 ```sh
-docker build -f Dockerfile.base -t jcosmao/vibescore-base .   # rarely
 docker build -t vibescore .
 
 docker run -p 8080:8080 \
@@ -151,23 +115,18 @@ docker run -p 8080:8080 \
   vibescore
 ```
 
-- Mount the collection at `/music` (read-only is fine).
-- The `/data` volume holds the index database, uploaded backing stems and
-  uploaded soundfonts.
-- `make docker` / `make docker-base` / `make docker-all` wrap the same builds
-  and pushes (Docker Hub, `jcosmao/vibescore`).
-- CI builds and pushes the image on every push to master
-  (`.forgejo/workflows/ci.yml`, under kaniko — the runner has no Docker
-  daemon). The base image has its own manual workflow,
-  `.forgejo/workflows/docker-base.yml`.
-- First run: the index is empty — click **Réindexer** in the UI (or
-  `POST /api/reindex`) to scan the collection.
+- `/music` is the collection (read-only is fine); `/data` holds the database,
+  backing stems and soundfonts.
+- First run: the index is empty. Use **Configuration > Reindex** (admin) or
+  `POST /api/reindex`.
+- `make docker` / `make docker-base` build the app / base image;
+  `make docker-all` builds and pushes both to Docker Hub.
 
 ### Frontend development
 
 ```sh
 make dev                 # terminal 1: Go API with permissive CORS (:8080)
-cd web && npm run dev    # terminal 2: Vite (proxies /api → :8080)
+cd web && npm run dev    # terminal 2: Vite (proxies /api to :8080)
 ```
 
 ### Checks
@@ -178,12 +137,20 @@ make security    # govulncheck, gosec, golangci-lint, npm audit (mirrors CI)
 make smoke       # drives a headless browser through Play, fails on any JS error
 ```
 
-`make smoke` is the only check that **executes** the page — it indexes
-`testdata/` into a throwaway database, opens a song, clicks Play and fails on
-any exception. Needs chromium or chrome on `PATH` (or `CHROME=/path/to/binary`);
-without one it skips, unless `SMOKE_REQUIRE_BROWSER=1` is set (CI sets it).
-CI runs `go test -race` and the smoke test in its `test` job, and only deploys once
-it and the security jobs pass.
+`make smoke` is the only check that **executes** the page. It needs chromium or
+chrome on `PATH` (or `CHROME=/path/to/binary`) and skips without one, unless
+`SMOKE_REQUIRE_BROWSER=1` is set (as in CI).
+
+### CI
+
+Forgejo Actions (`.forgejo/workflows/`):
+
+- `ci.yml`: security checks, `go test -race` and the smoke test on every push to
+  master and PR. On master, also builds and pushes the image to the Forgejo
+  registry (kaniko), then deploys once every job passes.
+- `docker-base.yml`: manual build of the base image.
+- `renovate.yml`: nightly dependency and Docker digest updates, with a 7-day
+  cooldown (except security fixes).
 
 ## API
 

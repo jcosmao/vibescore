@@ -27,7 +27,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /vibescore ./cmd/server
 
 # --- Stage 3: runtime — FROM the prebuilt base (Debian + MuseScore + Qt libs).
 # The base rarely changes, so app rebuilds don't re-download/extract MuseScore.
-# Build it once: docker build -f Dockerfile.base -t jcosmao/vibescore-base .
+# Build it once: docker build -f Dockerfile.base -t jcosmao/musescore:4.7.3 .
 FROM ${BASE_IMAGE}
 # The base image already drops to `app`; /usr/local/bin is root-owned, so take
 # root back for the copy and hand it straight back below.
