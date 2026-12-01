@@ -43,7 +43,7 @@ defineProps({ barClass: { type: String, default: '' } })
   padding: 10px 16px 12px;
   /* frosted glass: translucent card + blur */
   background: color-mix(in srgb, var(--card) 82%, transparent);
-  backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px);
+  backdrop-filter: blur(9px);
   border: none; border-top: 2px solid var(--modec, var(--border)); border-radius: 0;
   font-size: 13px; color: var(--muted);
 }

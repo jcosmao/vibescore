@@ -2340,7 +2340,7 @@ h3 {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   padding: 6px 16px;
   background: color-mix(in srgb, var(--card) 88%, transparent);
-  backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px);
+  backdrop-filter: blur(9px);
   border-top: 1px solid var(--border);
   font-size: 12px; color: var(--muted);
 }
